@@ -1,0 +1,31 @@
+services:
+  mock-api:
+    build:
+      context: .
+      args:
+        MOCK_API_PREFIX: ${MOCK_API_PREFIX:-/mock}
+        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-}
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      MOCK_API_PREFIX: ${MOCK_API_PREFIX:-/mock}
+      NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-}
+      DATABASE_PATH: /app/data/mock-api.sqlite
+    volumes:
+      - mock-api-data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000'+(process.env.NEXT_PUBLIC_BASE_PATH||'')+'/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  mock-api-data:

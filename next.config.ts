@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   basePath: (() => {
     const segments = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").split("/").filter(Boolean);
     return segments.length ? `/${segments.join("/")}` : undefined;

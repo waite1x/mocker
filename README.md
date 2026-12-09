@@ -14,6 +14,16 @@ pnpm dev
 
 Open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. Set a different `PORT` when starting Next.js to change the listening port.
 
+## Docker deployment
+
+Build and start the production container with Docker Compose:
+
+```sh
+docker compose up --build -d
+```
+
+Open `http://localhost:3000`. Compose stores the SQLite database in the persistent `mock-api-data` volume. To stop the service while keeping its data, run `docker compose down`. To change the host port, set `PORT` in `.env`. `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH` are build-time settings; set them in `.env` and rebuild with `docker compose up --build -d` after changing either value.
+
 ## Configuration
 
 | Variable | Default | Notes |
