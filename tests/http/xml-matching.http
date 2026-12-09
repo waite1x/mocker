@@ -1,0 +1,100 @@
+@baseUrl = http://localhost:3000
+
+### Create a disposable endpoint and its XML matching variants (run once)
+POST {{baseUrl}}/api/endpoints/import
+Content-Type: application/json
+
+{
+  "endpoints": [
+    {
+      "name": "HTTP XML matching example",
+      "description": "Created by tests/http/xml-matching.http",
+      "enabled": true,
+      "method": "POST",
+      "path": "/__http-test__/xml-orders",
+      "variants": [
+        {
+          "name": "Strict XML match",
+          "enabled": true,
+          "query": [
+            { "key": "case", "operator": "equals", "value": "strict" },
+            { "key": "region", "operator": "equals", "value": "cn" }
+          ],
+          "headers": [
+            { "key": "X-XML-Test", "operator": "equals", "value": "yes" }
+          ],
+          "bodyFormat": "xml",
+          "body": [
+            { "key": "order.@_id", "operator": "equals", "value": "A-1001" },
+            { "key": "order.items.item[0].@_sku", "operator": "equals", "value": "SKU-RED" },
+            { "key": "order.items.item[0].#text", "operator": "equals", "value": "2" },
+            { "key": "order.items.item[*].@_sku", "operator": "contains", "value": "SKU-" }
+          ],
+          "status": 201,
+          "responseType": "json",
+          "responseBody": "{\n  \"matched\": \"strict-xml\"\n}",
+          "responseHeaders": {
+            "X-Matched-Variant": "strict-xml"
+          }
+        },
+        {
+          "name": "XML fallback match",
+          "enabled": true,
+          "query": [
+            { "key": "case", "operator": "equals", "value": "fallback" }
+          ],
+          "headers": [],
+          "bodyFormat": "xml",
+          "body": [
+            { "key": "order.@_id", "operator": "exists" }
+          ],
+          "status": 200,
+          "responseType": "json",
+          "responseBody": "{\n  \"matched\": \"xml-fallback\"\n}",
+          "responseHeaders": {
+            "X-Matched-Variant": "xml-fallback"
+          }
+        }
+      ]
+    }
+  ]
+}
+
+### Strict match: expects 201 and X-Matched-Variant: strict-xml
+POST {{baseUrl}}/mock/__http-test__/xml-orders?case=strict&region=cn
+Content-Type: application/xml
+X-XML-Test: yes
+
+<order id="A-1001">
+  <items>
+    <item sku="SKU-RED">2</item>
+    <item sku="SKU-BLUE">1</item>
+  </items>
+</order>
+### Fallback match: expects 200 and X-Matched-Variant: xml-fallback
+POST {{baseUrl}}/mock/__http-test__/xml-orders?case=fallback
+Content-Type: application/xml
+
+<order id="A-1001">
+  <items>
+    <item sku="SKU-GREEN">3</item>
+  </items>
+</order>
+
+### Body mismatch: expects 404 because the strict XML conditions do not match
+POST {{baseUrl}}/mock/__http-test__/xml-orders?case=strict&region=cn
+Content-Type: application/xml
+X-XML-Test: yes
+
+<order id="A-1001">
+  <items>
+    <item sku="SKU-BLACK">2</item>
+  </items>
+</order>
+
+### Invalid XML: expects 404 because invalid XML cannot satisfy body conditions
+POST {{baseUrl}}/mock/__http-test__/xml-orders?case=strict&region=cn
+Content-Type: application/xml
+X-XML-Test: yes
+
+<order id="A-1001"><items><item sku="SKU-RED">2</items></order>

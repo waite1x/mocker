@@ -41,6 +41,8 @@ For a subpath deployment, set both `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH`
 
 ## API routes
 
+`tests/http/xml-matching.http` contains a REST Client request sequence for importing a sample XML mock and checking strict matches, fallback matches, body mismatches, and invalid XML. Run the import request once, then run the runtime requests individually. The sample endpoint uses the reserved path `/__http-test__/xml-orders`.
+
 - `GET /api/endpoints`: list endpoints; filters: `search`, `method`, `enabled`.
 - `POST /api/endpoints`: create a unique method/path endpoint; duplicates return 409.
 - `GET /api/endpoints/:id`, `PUT /api/endpoints/:id`, `DELETE /api/endpoints/:id`.
