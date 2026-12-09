@@ -1,69 +1,37 @@
-import Image from "next/image";
+import Link from "next/link";
+import { Activity, ArrowRight, Braces, CircleAlert, Plus } from "lucide-react";
+import { getDashboard } from "@/lib/mock-repository";
+import { appBasePath, mockPrefix } from "@/lib/utils";
+import { PageHeading } from "@/components/page-heading";
+import { MethodBadge } from "@/components/method-badge";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-export default function Home() {
-  return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+export const dynamic = "force-dynamic";
+
+export default async function Home() {
+  const stats = await getDashboard();
+  const baseUrl = `${appBasePath()}${mockPrefix()}`;
+  return <>
+    <PageHeading title="总览" description="查看 Mock 服务运行情况和最近收到的请求。" actions={<Button render={<Link href="/mocks/new" />}><Plus />新建 Mock API</Button>} />
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Stat title="API 接口总数" value={stats.endpoints} detail={`${stats.enabledEndpoints} 个接口已启用 · ${stats.variants} 条条件响应`} icon={<Braces className="size-4 text-muted-foreground" />} />
+      <Stat title="累计请求" value={stats.requests} detail="最近 5,000 条请求记录" icon={<Activity className="size-4 text-muted-foreground" />} />
+      <Stat title="错误响应" value={stats.errors} detail="状态码 ≥ 400" icon={<CircleAlert className="size-4 text-muted-foreground" />} />
+      <Card><CardHeader className="pb-2"><CardTitle className="text-sm font-medium">Mock 服务入口</CardTitle></CardHeader><CardContent><code className="break-all text-sm">{baseUrl}/...</code><p className="mt-2 text-xs text-muted-foreground">按接口创建顺序匹配路径，接口内按条件响应顺序检查</p></CardContent></Card>
     </div>
-  );
+    <Card className="mt-6">
+      <CardHeader className="flex flex-row items-center justify-between"><CardTitle className="text-base">最近请求</CardTitle><Button variant="ghost" size="sm" render={<Link href="/requests" />}>查看全部<ArrowRight /></Button></CardHeader>
+      <CardContent>
+        {stats.recent.length ? <div className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>方法</TableHead><TableHead>请求路径</TableHead><TableHead>匹配规则</TableHead><TableHead>状态码</TableHead><TableHead>耗时</TableHead><TableHead>时间</TableHead></TableRow></TableHeader><TableBody>{stats.recent.map((log) => <TableRow key={log.id}><TableCell><MethodBadge method={log.method} /></TableCell><TableCell className="max-w-72 truncate font-mono text-xs">{log.path}</TableCell><TableCell className="max-w-48 truncate">{log.matchedRuleName ?? <span className="text-muted-foreground">未匹配</span>}</TableCell><TableCell><Badge variant={log.status >= 400 ? "destructive" : "secondary"}>{log.status}</Badge></TableCell><TableCell>{log.durationMs} ms</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{new Date(log.createdAt).toLocaleString("zh-CN")}</TableCell></TableRow>)}</TableBody></Table></div> : <div className="flex flex-col items-center gap-2 py-12 text-center"><Activity className="size-8 text-muted-foreground" /><p className="font-medium">还没有请求记录</p><p className="text-sm text-muted-foreground">通过 Mock 入口发送请求后，记录会显示在这里。</p><Button variant="outline" render={<Link href="/mocks" />}>管理 Mock API</Button></div>}
+      </CardContent>
+    </Card>
+  </>;
 }
+
+function Stat({ title, value, detail, icon }: { title: string; value: number; detail: string; icon: React.ReactNode }) {
+  return <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">{title}</CardTitle>{icon}</CardHeader><CardContent><div className="text-2xl font-semibold">{value.toLocaleString("zh-CN")}</div><p className="mt-1 text-xs text-muted-foreground">{detail}</p></CardContent></Card>;
+}
+

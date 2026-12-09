@@ -1,36 +1,72 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Mock API Studio
 
-## Getting Started
+Self-hosted API mock service and rule manager built with Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4 and shadcn/ui components. The interface and management APIs are unauthenticated by design.
 
-First, run the development server:
+## Run locally
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
+Requirements: Node.js 20.9+ and pnpm.
+
+```sh
+pnpm install
+Copy-Item .env.example .env.local # PowerShell; use cp on macOS/Linux
 pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. Set a different `PORT` when starting Next.js to change the listening port.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Configuration
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Default | Notes |
+| --- | --- | --- |
+| `PORT` | `3000` | Listening port used by `next start` / `next dev`. |
+| `HOSTNAME` | `0.0.0.0` | Listening address. |
+| `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. It is compiled into the Next.js rewrites, so rebuild after changing it. |
+| `NEXT_PUBLIC_BASE_PATH` | empty | Optional application subpath, for example `/tools/mock`. Must be set before building. |
+| `DATABASE_PATH` | `data/mock-api.sqlite` | SQLite database file; relative paths are resolved from the working directory. Keep this file on persistent storage. |
 
-## Learn More
+For a subpath deployment, set both `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH` before `pnpm build`. The mock endpoint is then `<origin><base path><mock prefix>`.
 
-To learn more about Next.js, take a look at the following resources:
+## Features
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Create, edit, enable/disable, search and filter first-level endpoints.
+- Enforce a unique `(method, path)` pair. Each endpoint has independently ordered and toggleable conditional responses.
+- Import and export nested endpoint and response sets as JSON.
+- Match method, path, query parameters, case-insensitive request headers, and JSON or XML request body fields.
+- Path syntax: `:id` or `*` matches one segment; `**` matches zero or more segments.
+- Body field syntax: JSON `$.user.id`, `$.items[*].sku`, `$.items[0].sku`; XML `order.id`, `order.item[0].@_sku`, `order.item[0].#text`.
+- Conditions support equals, contains, regular expressions and exists. Conditions in a group use AND; wildcard body selectors match when any selected value satisfies the condition.
+- Return JSON, XML, text, an uploaded file (up to 5 MB), or an empty body. JSON and XML responses are validated before saving, and the matching Content-Type is added automatically unless overridden.
+- Endpoints are checked in creation order; within an endpoint the first enabled matching response wins. If none match, the next matching endpoint is checked. Unmatched requests return JSON 404.
+- Browse request logs, filter and paginate them, clear logs, and check `/api/health`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## API routes
 
-## Deploy on Vercel
+- `GET /api/endpoints`: list endpoints; filters: `search`, `method`, `enabled`.
+- `POST /api/endpoints`: create a unique method/path endpoint; duplicates return 409.
+- `GET /api/endpoints/:id`, `PUT /api/endpoints/:id`, `DELETE /api/endpoints/:id`.
+- `PATCH /api/endpoints/:id/toggle`: `{ "enabled": false }`.
+- `POST /api/endpoints/:id/variants`: add a condition response.
+- `GET /api/endpoints/:id/variants/:variantId`, `PUT`, `DELETE`.
+- `PATCH /api/endpoints/:id/variants/:variantId/toggle`.
+- `POST /api/endpoints/:id/variants/reorder`: reorder the response conditions.
+- `POST /api/endpoints/bulk`: `{ "ids": ["..."] }` bulk delete.
+- `GET /api/endpoints/export`; `POST /api/endpoints/import`: import/export nested endpoint bundles.
+- `GET /api/requests`: filters `search`, `method`, `status=success|error`, `page`, `limit`.
+- `DELETE /api/requests`: clear request history.
+- `GET /api/dashboard`, `GET /api/health`.
+- Runtime mocks are served under `MOCK_API_PREFIX` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Storage and deployment
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+SQLite is stored as a normal file and written atomically after each change. This implementation keeps the SQLite database in a single Node.js process; run one application instance with a persistent writable volume. For multi-replica deployments, replace the storage adapter with a shared database. Request bodies are limited to 1 MB, uploaded response files to 5 MB, and the newest 5,000 request logs are retained.
+
+Management endpoints have no authentication, as requested. Deploy on a trusted development network or put network access controls in front of the application.
+
+## Checks
+
+```sh
+pnpm typecheck
+pnpm test
+pnpm lint
+pnpm build
+```
