@@ -10,8 +10,18 @@ export type MockEndpoint = {
   enabled: boolean;
   method: HttpMethod;
   path: string;
+  folderId: string | null;
   variantCount: number;
   enabledVariantCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MockFolder = {
+  id: string;
+  parentId: string | null;
+  name: string;
+  endpointCount: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -62,6 +72,7 @@ export const EMPTY_ENDPOINT = {
   enabled: true,
   method: "GET" as HttpMethod,
   path: "/example",
+  folderId: "",
 };
 
 export const EMPTY_VARIANT = {

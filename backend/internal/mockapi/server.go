@@ -1,6 +1,7 @@
 package mockapi
 
 import (
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,10 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.GET("/health", s.health)
 	api.GET("/config", s.getConfig)
 	api.GET("/dashboard", s.dashboard)
+	api.GET("/folders", s.listFolders)
+	api.POST("/folders", s.createFolder)
+	api.PUT("/folders/:id", s.updateFolder)
+	api.DELETE("/folders/:id", s.deleteFolder)
 	api.GET("/endpoints", s.listEndpoints)
 	api.POST("/endpoints", s.createEndpoint)
 	api.GET("/endpoints/export", s.exportEndpoints)
@@ -127,12 +132,86 @@ func (s *Server) dashboard(c *gin.Context) {
 }
 
 func (s *Server) listEndpoints(c *gin.Context) {
-	data, err := s.store.ListEndpoints(c.Query("search"), c.Query("method"), c.Query("enabled"))
+	var data []Endpoint
+	var err error
+	if c.Request.URL.Query().Has("folderId") {
+		data, err = s.store.ListEndpointsInFolder(c.Query("search"), c.Query("method"), c.Query("enabled"), c.Query("folderId"))
+	} else {
+		data, err = s.store.ListEndpoints(c.Query("search"), c.Query("method"), c.Query("enabled"))
+	}
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Could not load endpoints"})
 		return
 	}
 	c.JSON(200, gin.H{"data": data})
+}
+
+func (s *Server) listFolders(c *gin.Context) {
+	folders, err := s.store.ListFolders()
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not load folders"})
+		return
+	}
+	c.JSON(200, gin.H{"data": folders})
+}
+
+func (s *Server) createFolder(c *gin.Context) {
+	var input FolderInput
+	if err := decodeBody(c, 1<<20, &input); err != nil {
+		writeFailure(c, err)
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 {
+		writeFailure(c, failure{422, "Folder name must contain 1 to 100 characters", nil})
+		return
+	}
+	folder, err := s.store.CreateFolder(input)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(404, gin.H{"error": "Parent folder not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not create folder"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": folder})
+}
+
+func (s *Server) updateFolder(c *gin.Context) {
+	var input FolderInput
+	if err := decodeBody(c, 1<<20, &input); err != nil {
+		writeFailure(c, err)
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 {
+		writeFailure(c, failure{422, "Folder name must contain 1 to 100 characters", nil})
+		return
+	}
+	updated, err := s.store.RenameFolder(c.Param("id"), input.Name)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not rename folder"})
+		return
+	}
+	if !updated {
+		c.JSON(404, gin.H{"error": "Folder not found"})
+		return
+	}
+	c.JSON(200, gin.H{"success": true})
+}
+
+func (s *Server) deleteFolder(c *gin.Context) {
+	deleted, err := s.store.DeleteFolder(c.Param("id"))
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not delete folder"})
+		return
+	}
+	if !deleted {
+		c.JSON(404, gin.H{"error": "Folder not found"})
+		return
+	}
+	c.JSON(200, gin.H{"success": true})
 }
 
 func (s *Server) createEndpoint(c *gin.Context) {
@@ -144,6 +223,17 @@ func (s *Server) createEndpoint(c *gin.Context) {
 	if err := validateEndpoint(&input); err != nil {
 		writeFailure(c, err)
 		return
+	}
+	if input.FolderID != nil && *input.FolderID != "" && *input.FolderID != "root" {
+		exists, err := s.store.FolderExists(*input.FolderID)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Could not validate folder"})
+			return
+		}
+		if !exists {
+			c.JSON(404, gin.H{"error": "Folder not found"})
+			return
+		}
 	}
 	item, err := s.store.CreateEndpoint(input)
 	if err != nil {
@@ -175,6 +265,17 @@ func (s *Server) updateEndpoint(c *gin.Context) {
 	if err := validateEndpoint(&input); err != nil {
 		writeFailure(c, err)
 		return
+	}
+	if input.FolderID != nil && *input.FolderID != "" && *input.FolderID != "root" {
+		exists, err := s.store.FolderExists(*input.FolderID)
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Could not validate folder"})
+			return
+		}
+		if !exists {
+			c.JSON(404, gin.H{"error": "Folder not found"})
+			return
+		}
 	}
 	item, found, err := s.store.UpdateEndpoint(c.Param("id"), input)
 	if err != nil {
@@ -392,6 +493,18 @@ func (s *Server) importEndpoints(c *gin.Context) {
 			writeFailure(c, withPrefix(err, fmt.Sprintf("endpoints[%d]", i)))
 			return
 		}
+		if len(input.Endpoints[i].FolderPath) > 20 {
+			writeFailure(c, failure{422, "Folder paths may contain at most 20 levels", nil})
+			return
+		}
+		for j, name := range input.Endpoints[i].FolderPath {
+			name = strings.TrimSpace(name)
+			if name == "" || utf8.RuneCountInString(name) > 100 {
+				writeFailure(c, failure{422, fmt.Sprintf("endpoints[%d].folderPath[%d] must contain 1 to 100 characters", i, j), nil})
+				return
+			}
+			input.Endpoints[i].FolderPath[j] = name
+		}
 		if len(input.Endpoints[i].Variants) > 500 {
 			writeFailure(c, failure{422, "Too many response variants", nil})
 			return
@@ -403,7 +516,23 @@ func (s *Server) importEndpoints(c *gin.Context) {
 			}
 		}
 	}
-	if err := s.store.ImportEndpoints(input.Endpoints); err != nil {
+	var folderID *string
+	if c.Request.URL.Query().Has("folderId") {
+		value := c.Query("folderId")
+		if value != "" && value != "root" {
+			exists, err := s.store.FolderExists(value)
+			if err != nil {
+				c.JSON(500, gin.H{"error": "Could not validate folder"})
+				return
+			}
+			if !exists {
+				c.JSON(404, gin.H{"error": "Folder not found"})
+				return
+			}
+			folderID = &value
+		}
+	}
+	if err := s.store.ImportEndpointsInFolder(input.Endpoints, folderID); err != nil {
 		writeStoreError(c, err)
 		return
 	}

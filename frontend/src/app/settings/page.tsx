@@ -30,6 +30,8 @@ export default function SettingsPage() {
       <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead>{t("common.endpoint")}</TableHead><TableHead>{t("common.requestMethod")}</TableHead><TableHead>{t("settings.purpose")}</TableHead></TableRow></TableHeader><TableBody>
         <ApiRow path="/api/endpoints" method="GET / POST" text={t("settings.listSearch")} />
         <ApiRow path="/api/endpoints/:id" method="GET / PUT / DELETE" text={t("settings.readUpdate")} />
+        <ApiRow path="/api/folders" method="GET / POST" text={t("settings.folderListCreate")} />
+        <ApiRow path="/api/folders/:id" method="PUT / DELETE" text={t("settings.folderRenameDelete")} />
         <ApiRow path="/api/endpoints/:id/variants" method="POST" text={t("settings.addConditional")} />
         <ApiRow path="/api/endpoints/:id/variants/:variantId" method="GET / PUT / DELETE" text={t("settings.readUpdateDelete")} />
         <ApiRow path="/api/endpoints/:id/variants/reorder" method="POST" text={t("settings.reorderResponse")} />

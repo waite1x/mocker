@@ -12,6 +12,7 @@ type Endpoint struct {
 	Enabled             bool      `json:"enabled"`
 	Method              string    `json:"method"`
 	Path                string    `json:"path"`
+	FolderID            *string   `json:"folderId"`
 	VariantCount        int       `json:"variantCount"`
 	EnabledVariantCount int       `json:"enabledVariantCount"`
 	CreatedAt           time.Time `json:"createdAt"`
@@ -19,11 +20,26 @@ type Endpoint struct {
 }
 
 type EndpointInput struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Enabled     bool   `json:"enabled"`
-	Method      string `json:"method"`
-	Path        string `json:"path"`
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	Enabled     bool    `json:"enabled"`
+	Method      string  `json:"method"`
+	Path        string  `json:"path"`
+	FolderID    *string `json:"folderId"`
+}
+
+type Folder struct {
+	ID            string    `json:"id"`
+	ParentID      *string   `json:"parentId"`
+	Name          string    `json:"name"`
+	EndpointCount int       `json:"endpointCount"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+}
+
+type FolderInput struct {
+	Name     string  `json:"name"`
+	ParentID *string `json:"parentId"`
 }
 
 type MatchCondition struct {
@@ -48,7 +64,9 @@ type VariantInput struct {
 func (input *VariantInput) UnmarshalJSON(data []byte) error {
 	type plain VariantInput
 	value := plain{Enabled: true, Query: []MatchCondition{}, Headers: []MatchCondition{}, BodyFormat: "json", Body: []MatchCondition{}, ResponseHeaders: map[string]string{}}
-	if err := json.Unmarshal(data, &value); err != nil { return err }
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
 	*input = VariantInput(value)
 	return nil
 }
@@ -86,6 +104,7 @@ type EndpointDetail struct {
 	Enabled     bool             `json:"enabled"`
 	Method      string           `json:"method"`
 	Path        string           `json:"path"`
+	FolderID    *string          `json:"folderId"`
 	CreatedAt   time.Time        `json:"createdAt"`
 	UpdatedAt   time.Time        `json:"updatedAt"`
 	Variants    []VariantSummary `json:"variants"`
@@ -93,13 +112,16 @@ type EndpointDetail struct {
 
 type EndpointBundle struct {
 	EndpointInput
-	Variants []VariantInput `json:"variants"`
+	FolderPath []string       `json:"folderPath,omitempty"`
+	Variants   []VariantInput `json:"variants"`
 }
 
 func (bundle *EndpointBundle) UnmarshalJSON(data []byte) error {
 	type plain EndpointBundle
 	value := plain{EndpointInput: EndpointInput{Enabled: true}, Variants: []VariantInput{}}
-	if err := json.Unmarshal(data, &value); err != nil { return err }
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
 	*bundle = EndpointBundle(value)
 	return nil
 }
