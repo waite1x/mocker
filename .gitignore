@@ -13,9 +13,9 @@
 # testing
 /coverage
 
-# next.js
+# frontend build
+/web/dist/
 /.next/
-/out/
 
 # production
 /build
@@ -42,5 +42,6 @@ yarn-error.log*
 
 # typescript
 *.tsbuildinfo
-next-env.d.ts
 .idea
+/mock-api
+/mock-api.exe

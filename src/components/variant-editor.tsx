@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Plus, Save, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
@@ -21,7 +20,7 @@ const responseTypes: ResponseType[] = ["json", "xml", "text", "file", "empty"];
 type VariantForm = Omit<MockVariant, "id" | "endpointId" | "position" | "createdAt" | "updatedAt">;
 
 export function VariantEditor({ endpointId, variantId }: { endpointId: string; variantId?: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [endpoint, setEndpoint] = useState<MockEndpointDetail | null>(null);
   const [form, setForm] = useState<VariantForm>({ ...EMPTY_VARIANT });
   const [headerRows, setHeaderRows] = useState<Array<[string, string]>>([]);
@@ -57,7 +56,7 @@ export function VariantEditor({ endpointId, variantId }: { endpointId: string; v
     try {
       const payload = { ...form, responseHeaders: Object.fromEntries(headerRows.filter(([key]) => key.trim()).map(([key, value]) => [key.trim(), value])) };
       await api(variantId ? `/api/endpoints/${endpointId}/variants/${variantId}` : `/api/endpoints/${endpointId}/variants`, { method: variantId ? "PUT" : "POST", body: JSON.stringify(payload) });
-      toast.success(variantId ? "条件响应已更新" : "条件响应已添加"); router.push(`/mocks/${endpointId}`);
+      toast.success(variantId ? "条件响应已更新" : "条件响应已添加"); navigate(`/mocks/${endpointId}`);
     } catch (error) { toast.error(error instanceof Error ? error.message : "保存失败"); }
     finally { setSaving(false); }
   }
@@ -71,10 +70,10 @@ export function VariantEditor({ endpointId, variantId }: { endpointId: string; v
   }
 
   if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">正在加载条件响应…</div>;
-  if (!endpoint) return <div className="py-12 text-center"><p className="font-medium">找不到父级 API</p><Button className="mt-4" variant="outline" render={<Link href="/mocks" />}>返回列表</Button></div>;
+  if (!endpoint) return <div className="py-12 text-center"><p className="font-medium">找不到父级 API</p><Button className="mt-4" variant="outline" render={<Link to="/mocks" />}>返回列表</Button></div>;
 
   return <form onSubmit={save} className="space-y-5">
-    <PageHeading title={variantId ? "编辑条件响应" : "添加条件响应"} description="第二级设置匹配条件以及命中后的响应内容。" actions={<Button variant="outline" render={<Link href={`/mocks/${endpointId}`} />}><ArrowLeft />返回接口</Button>} />
+    <PageHeading title={variantId ? "编辑条件响应" : "添加条件响应"} description="第二级设置匹配条件以及命中后的响应内容。" actions={<Button variant="outline" render={<Link to={`/mocks/${endpointId}`} />}><ArrowLeft />返回接口</Button>} />
     <Card><CardHeader><CardTitle className="text-base">所属接口</CardTitle><CardDescription>请求方法和路径在第一级接口中定义，这里只配置条件和响应。</CardDescription></CardHeader><CardContent className="flex flex-wrap items-center gap-3"><Badge variant="outline" className="font-mono">{endpoint.method}</Badge><code className="text-sm">{endpoint.path}</code><span className="text-sm text-muted-foreground">{endpoint.name}</span></CardContent></Card>
     <Card><CardHeader><CardTitle className="text-base">条件响应信息</CardTitle><CardDescription>同一组内所有条件都要满足；无条件时作为默认响应。按接口页的优先级顺序检查。</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
       <Field label="条件响应名称"><Input value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={100} /></Field>
@@ -97,7 +96,7 @@ export function VariantEditor({ endpointId, variantId }: { endpointId: string; v
         {headerRows.map(([key, value], index) => <div className="flex gap-2" key={index}><Input aria-label="Header 名称" placeholder="Cache-Control" value={key} onChange={(event) => setHeaderRows((rows) => rows.map((row, i) => i === index ? [event.target.value, row[1]] : row))} /><Input aria-label="Header 值" placeholder="Header 值" value={value} onChange={(event) => setHeaderRows((rows) => rows.map((row, i) => i === index ? [row[0], event.target.value] : row))} /><Button type="button" variant="ghost" size="icon" aria-label="删除 Header" onClick={() => setHeaderRows((rows) => rows.filter((_, i) => i !== index))}><Trash2 /></Button></div>)}
       </div>
     </CardContent></Card>
-    <div className="flex justify-end gap-2"><Button type="button" variant="outline" render={<Link href={`/mocks/${endpointId}`} />}>取消</Button><Button type="submit" disabled={saving}><Save />{saving ? "保存中…" : "保存条件响应"}</Button></div>
+    <div className="flex justify-end gap-2"><Button type="button" variant="outline" render={<Link to={`/mocks/${endpointId}`} />}>取消</Button><Button type="submit" disabled={saving}><Save />{saving ? "保存中…" : "保存条件响应"}</Button></div>
   </form>;
 }
 

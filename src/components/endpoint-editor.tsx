@@ -1,7 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { Link, useNavigate } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -19,7 +18,7 @@ import { PageHeading } from "@/components/page-heading";
 const methods: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 
 export function EndpointEditor({ id }: { id?: string }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [form, setForm] = useState({ ...EMPTY_ENDPOINT });
   const [detail, setDetail] = useState<MockEndpointDetail | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
@@ -44,7 +43,7 @@ export function EndpointEditor({ id }: { id?: string }) {
     try {
       const response = await api<{ data: { id: string } }>(id ? `/api/endpoints/${id}` : "/api/endpoints", { method: id ? "PUT" : "POST", body: JSON.stringify(form) });
       toast.success(id ? "接口信息已更新" : "接口已创建");
-      if (!id) router.push(`/mocks/${response.data.id}`); else await reload();
+      if (!id) navigate(`/mocks/${response.data.id}`); else await reload();
     } catch (error) { toast.error(error instanceof Error ? error.message : "保存失败"); }
     finally { setSaving(false); }
   }
@@ -57,7 +56,7 @@ export function EndpointEditor({ id }: { id?: string }) {
 
   async function deleteEndpoint() {
     if (!id || !window.confirm("删除接口后，其下所有条件响应和请求匹配配置都会一起删除。继续吗？")) return;
-    try { await api(`/api/endpoints/${id}`, { method: "DELETE" }); toast.success("接口已删除"); router.push("/mocks"); }
+    try { await api(`/api/endpoints/${id}`, { method: "DELETE" }); toast.success("接口已删除"); navigate("/mocks"); }
     catch (error) { toast.error(error instanceof Error ? error.message : "删除失败"); }
   }
 
@@ -83,7 +82,7 @@ export function EndpointEditor({ id }: { id?: string }) {
 
   if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">正在加载接口…</div>;
   return <div className="space-y-6">
-    <PageHeading title={id ? "接口设置" : "新建 API"} description="第一级定义唯一的请求方法和路径；条件与响应在下方单独管理。" actions={<Button variant="outline" render={<Link href="/mocks" />}><ArrowLeft />返回列表</Button>} />
+    <PageHeading title={id ? "接口设置" : "新建 API"} description="第一级定义唯一的请求方法和路径；条件与响应在下方单独管理。" actions={<Button variant="outline" render={<Link to="/mocks" />}><ArrowLeft />返回列表</Button>} />
     <form onSubmit={save}>
       <Card><CardHeader><CardTitle className="text-base">第一级 · 请求接口</CardTitle><CardDescription>每个请求方法和路径组合只能建立一个接口。相同接口的不同参数条件请添加为多个条件响应。</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
         <Field label="接口名称"><Input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required maxLength={100} /></Field>
@@ -95,13 +94,13 @@ export function EndpointEditor({ id }: { id?: string }) {
       </CardContent></Card>
     </form>
 
-    {id && detail && <Card><CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base">第二级 · 条件响应</CardTitle><CardDescription>同一接口下按顺序检查条件，使用第一条启用且匹配的响应。</CardDescription></div><Button render={<Link href={`/mocks/${id}/variants/new`} />}><Plus />添加条件响应</Button></CardHeader><CardContent>
-      {!detail.variants.length ? <div className="rounded-md border border-dashed p-8 text-center"><p className="font-medium">这个接口还没有条件响应</p><p className="mt-1 text-sm text-muted-foreground">添加一个响应后，接口即可返回 Mock 内容。</p><Button className="mt-4" render={<Link href={`/mocks/${id}/variants/new`} />}><Plus />添加第一个响应</Button></div> : <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead className="w-16">顺序</TableHead><TableHead>条件响应</TableHead><TableHead>匹配条件</TableHead><TableHead>响应</TableHead><TableHead>状态</TableHead><TableHead className="w-40" /></TableRow></TableHeader><TableBody>{detail.variants.map((variant, index) => <TableRow key={variant.id}>
+    {id && detail && <Card><CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base">第二级 · 条件响应</CardTitle><CardDescription>同一接口下按顺序检查条件，使用第一条启用且匹配的响应。</CardDescription></div><Button render={<Link to={`/mocks/${id}/variants/new`} />}><Plus />添加条件响应</Button></CardHeader><CardContent>
+      {!detail.variants.length ? <div className="rounded-md border border-dashed p-8 text-center"><p className="font-medium">这个接口还没有条件响应</p><p className="mt-1 text-sm text-muted-foreground">添加一个响应后，接口即可返回 Mock 内容。</p><Button className="mt-4" render={<Link to={`/mocks/${id}/variants/new`} />}><Plus />添加第一个响应</Button></div> : <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead className="w-16">顺序</TableHead><TableHead>条件响应</TableHead><TableHead>匹配条件</TableHead><TableHead>响应</TableHead><TableHead>状态</TableHead><TableHead className="w-40" /></TableRow></TableHeader><TableBody>{detail.variants.map((variant, index) => <TableRow key={variant.id}>
         <TableCell><div className="flex items-center gap-1"><Button type="button" variant="ghost" size="icon-xs" aria-label="上移" disabled={index === 0} onClick={() => void moveVariant(index, -1)}><ArrowUp /></Button><Button type="button" variant="ghost" size="icon-xs" aria-label="下移" disabled={index === detail.variants.length - 1} onClick={() => void moveVariant(index, 1)}><ArrowDown /></Button></div></TableCell>
-        <TableCell><Link href={`/mocks/${id}/variants/${variant.id}`} className="font-medium hover:underline">{variant.name}</Link>{index === 0 && variant.enabled && <Badge className="ml-2" variant="secondary">优先</Badge>}</TableCell>
+        <TableCell><Link to={`/mocks/${id}/variants/${variant.id}`} className="font-medium hover:underline">{variant.name}</Link>{index === 0 && variant.enabled && <Badge className="ml-2" variant="secondary">优先</Badge>}</TableCell>
         <TableCell className="max-w-64 text-xs text-muted-foreground">{summarizeConditions(variant)}</TableCell><TableCell><Badge variant="outline">{variant.responseType.toUpperCase()}</Badge><span className="ml-2 text-xs text-muted-foreground">{variant.status}</span></TableCell>
         <TableCell><Switch checked={variant.enabled} onCheckedChange={(value) => void toggleVariant(variant, value)} aria-label={`${variant.enabled ? "停用" : "启用"} ${variant.name}`} /></TableCell>
-        <TableCell><div className="flex items-center justify-end gap-1"><Button type="button" variant="outline" size="sm" render={<Link href={`/mocks/${id}/variants/${variant.id}`} />}>编辑</Button><Button type="button" variant="ghost" size="icon-sm" aria-label="删除条件响应" onClick={() => void removeVariant(variant)}><Trash2 /></Button></div></TableCell>
+        <TableCell><div className="flex items-center justify-end gap-1"><Button type="button" variant="outline" size="sm" render={<Link to={`/mocks/${id}/variants/${variant.id}`} />}>编辑</Button><Button type="button" variant="ghost" size="icon-sm" aria-label="删除条件响应" onClick={() => void removeVariant(variant)}><Trash2 /></Button></div></TableCell>
       </TableRow>)}</TableBody></Table></div>}
       <p className="mt-3 text-xs text-muted-foreground">接口入口：<code>{form.method} {form.path}</code> · 同一路径的多个条件响应依次匹配。</p>
     </CardContent></Card>}

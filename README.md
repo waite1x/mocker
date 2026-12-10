@@ -1,18 +1,18 @@
 # Mock API Studio
 
-Self-hosted API mock service and rule manager built with Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4 and shadcn/ui components. The interface and management APIs are unauthenticated by design.
+Self-hosted API mock service with a React 19 + Vite frontend and a Go + Gin backend. The frontend is embedded into the Go executable, which serves both the management UI and the mock API. SQLite stores configuration and request history.
 
 ## Run locally
 
-Requirements: Node.js 20.9+ and pnpm.
+Requirements: Node.js 22+, pnpm, and Go 1.27+.
 
 ```sh
 pnpm install
-Copy-Item .env.example .env.local # PowerShell; use cp on macOS/Linux
-pnpm dev
+Copy-Item .env.example .env # PowerShell; use cp on macOS/Linux
+pnpm build
 ```
 
-Open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. Set a different `PORT` when starting Next.js to change the listening port.
+Run `.\mock-api.exe` on Windows or `./mock-api` on macOS/Linux, then open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. `pnpm build` builds the React assets and embeds them in the Go executable. For frontend development, first run `pnpm build:web`, then run the Go server on port 8080 and `pnpm dev` in another terminal; Vite proxies API calls to Go.
 
 ## Docker deployment
 
@@ -28,9 +28,9 @@ Open `http://localhost:3000`. Compose stores the SQLite database in the persiste
 
 | Variable | Default | Notes |
 | --- | --- | --- |
-| `PORT` | `3000` | Listening port used by `next start` / `next dev`. |
+| `PORT` | `3000` | Listening port used by the Go server. |
 | `HOSTNAME` | `0.0.0.0` | Listening address. |
-| `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. It is compiled into the Next.js rewrites, so rebuild after changing it. |
+| `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. Set it before building the frontend bundle. |
 | `NEXT_PUBLIC_BASE_PATH` | empty | Optional application subpath, for example `/tools/mock`. Must be set before building. |
 | `DATABASE_PATH` | `data/mock-api.sqlite` | SQLite database file; relative paths are resolved from the working directory. Keep this file on persistent storage. |
 
@@ -70,7 +70,7 @@ For a subpath deployment, set both `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH`
 
 ## Storage and deployment
 
-SQLite is stored as a normal file and written atomically after each change. This implementation keeps the SQLite database in a single Node.js process; run one application instance with a persistent writable volume. For multi-replica deployments, replace the storage adapter with a shared database. Request bodies are limited to 1 MB, uploaded response files to 5 MB, and the newest 5,000 request logs are retained.
+SQLite is stored as a normal file and committed with SQLite transactions. Run one Go server instance with a persistent writable volume. For multi-replica deployments, replace the storage layer with a shared database. Request bodies are limited to 1 MB, uploaded response files to 5 MB, and the newest 5,000 request logs are retained.
 
 Management endpoints have no authentication, as requested. Deploy on a trusted development network or put network access controls in front of the application.
 

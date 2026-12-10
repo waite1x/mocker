@@ -6,11 +6,15 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function mockPrefix() {
-  const segments = (process.env.MOCK_API_PREFIX ?? "/mock").split("/").filter(Boolean);
+  const segments = (import.meta.env.VITE_MOCK_API_PREFIX ?? "/mock").split("/").filter(Boolean);
   return segments.length ? `/${segments.join("/")}` : "/mock";
 }
 
 export function appBasePath() {
-  const segments = (process.env.NEXT_PUBLIC_BASE_PATH ?? "").split("/").filter(Boolean);
+  const segments = (import.meta.env.VITE_BASE_PATH ?? "").split("/").filter(Boolean);
   return segments.length ? `/${segments.join("/")}` : "";
+}
+
+export function appUrl(path: string) {
+  return `${appBasePath()}${path.startsWith("/") ? path : `/${path}`}`;
 }

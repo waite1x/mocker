@@ -1,7 +1,9 @@
 .git
 .git-sha256-probe
-.next
 node_modules
+web/dist
+mock-api
+mock-api.exe
 data
 coverage
 tests
@@ -12,7 +14,6 @@ skills
 *.tsbuildinfo
 Dockerfile*
 docker-compose*.yml
-compose*.yaml
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*

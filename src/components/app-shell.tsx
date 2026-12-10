@@ -1,7 +1,4 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, useLocation } from "react-router-dom";
 import { Activity, Braces, CircleHelp, House, Layers3, Settings2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -13,7 +10,7 @@ const navItems = [
 ];
 
 export function AppShell({ children, endpoint }: { children: React.ReactNode; endpoint: string }) {
-  const pathname = usePathname();
+  const { pathname } = useLocation();
   return (
     <div className="min-h-screen md:flex">
       <aside className="flex w-full shrink-0 flex-col border-b bg-muted/30 md:fixed md:inset-y-0 md:w-60 md:border-b-0 md:border-r">
@@ -25,7 +22,7 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
           {navItems.map(({ href, label, icon: Icon }) => {
             const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
             return (
-              <Link key={href} href={href} aria-current={active ? "page" : undefined} className={cn("inline-flex h-9 shrink-0 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:w-full", active && "bg-accent text-accent-foreground")}>
+              <Link key={href} to={href} aria-current={active ? "page" : undefined} className={cn("inline-flex h-9 shrink-0 items-center gap-2 rounded-md px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground md:w-full", active && "bg-accent text-accent-foreground")}>
                 <Icon className="size-4" />{label}
               </Link>
             );

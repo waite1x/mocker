@@ -1,0 +1,139 @@
+package mockapi
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type Endpoint struct {
+	ID                  string    `json:"id"`
+	Name                string    `json:"name"`
+	Description         string    `json:"description"`
+	Enabled             bool      `json:"enabled"`
+	Method              string    `json:"method"`
+	Path                string    `json:"path"`
+	VariantCount        int       `json:"variantCount"`
+	EnabledVariantCount int       `json:"enabledVariantCount"`
+	CreatedAt           time.Time `json:"createdAt"`
+	UpdatedAt           time.Time `json:"updatedAt"`
+}
+
+type EndpointInput struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Enabled     bool   `json:"enabled"`
+	Method      string `json:"method"`
+	Path        string `json:"path"`
+}
+
+type MatchCondition struct {
+	Key      string `json:"key"`
+	Operator string `json:"operator"`
+	Value    string `json:"value,omitempty"`
+}
+
+type VariantInput struct {
+	Name            string            `json:"name"`
+	Enabled         bool              `json:"enabled"`
+	Query           []MatchCondition  `json:"query"`
+	Headers         []MatchCondition  `json:"headers"`
+	BodyFormat      string            `json:"bodyFormat"`
+	Body            []MatchCondition  `json:"body"`
+	Status          int               `json:"status"`
+	ResponseType    string            `json:"responseType"`
+	ResponseBody    string            `json:"responseBody"`
+	ResponseHeaders map[string]string `json:"responseHeaders"`
+}
+
+func (input *VariantInput) UnmarshalJSON(data []byte) error {
+	type plain VariantInput
+	value := plain{Enabled: true, Query: []MatchCondition{}, Headers: []MatchCondition{}, BodyFormat: "json", Body: []MatchCondition{}, ResponseHeaders: map[string]string{}}
+	if err := json.Unmarshal(data, &value); err != nil { return err }
+	*input = VariantInput(value)
+	return nil
+}
+
+type Variant struct {
+	VariantInput
+	ID         string    `json:"id"`
+	EndpointID string    `json:"endpointId"`
+	Position   int       `json:"position"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+type VariantSummary struct {
+	ID              string           `json:"id"`
+	EndpointID      string           `json:"endpointId"`
+	Name            string           `json:"name"`
+	Enabled         bool             `json:"enabled"`
+	Query           []MatchCondition `json:"query"`
+	Headers         []MatchCondition `json:"headers"`
+	BodyFormat      string           `json:"bodyFormat"`
+	Body            []MatchCondition `json:"body"`
+	Status          int              `json:"status"`
+	ResponseType    string           `json:"responseType"`
+	Position        int              `json:"position"`
+	CreatedAt       time.Time        `json:"createdAt"`
+	UpdatedAt       time.Time        `json:"updatedAt"`
+	ResponsePreview string           `json:"responsePreview"`
+}
+
+type EndpointDetail struct {
+	ID          string           `json:"id"`
+	Name        string           `json:"name"`
+	Description string           `json:"description"`
+	Enabled     bool             `json:"enabled"`
+	Method      string           `json:"method"`
+	Path        string           `json:"path"`
+	CreatedAt   time.Time        `json:"createdAt"`
+	UpdatedAt   time.Time        `json:"updatedAt"`
+	Variants    []VariantSummary `json:"variants"`
+}
+
+type EndpointBundle struct {
+	EndpointInput
+	Variants []VariantInput `json:"variants"`
+}
+
+func (bundle *EndpointBundle) UnmarshalJSON(data []byte) error {
+	type plain EndpointBundle
+	value := plain{EndpointInput: EndpointInput{Enabled: true}, Variants: []VariantInput{}}
+	if err := json.Unmarshal(data, &value); err != nil { return err }
+	*bundle = EndpointBundle(value)
+	return nil
+}
+
+type RequestLog struct {
+	ID              string    `json:"id"`
+	Method          string    `json:"method"`
+	Path            string    `json:"path"`
+	Status          int       `json:"status"`
+	MatchedRuleID   *string   `json:"matchedRuleId"`
+	MatchedRuleName *string   `json:"matchedRuleName"`
+	DurationMs      int       `json:"durationMs"`
+	CreatedAt       time.Time `json:"createdAt"`
+}
+
+type MatchRequest struct {
+	Method   string
+	Path     string
+	Query    map[string][]string
+	Headers  map[string][]string
+	BodyText string
+}
+
+type MatchResult struct {
+	Endpoint Endpoint
+	Variant  Variant
+}
+
+type Dashboard struct {
+	Endpoints        int          `json:"endpoints"`
+	EnabledEndpoints int          `json:"enabledEndpoints"`
+	Variants         int          `json:"variants"`
+	EnabledVariants  int          `json:"enabledVariants"`
+	Requests         int          `json:"requests"`
+	Errors           int          `json:"errors"`
+	Recent           []RequestLog `json:"recent"`
+}
