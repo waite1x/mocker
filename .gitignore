@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/frontend/node_modules
 /.pnp
 .pnp.*
 .yarn/*
@@ -14,7 +15,9 @@
 /coverage
 
 # frontend build
-/web/dist/
+/frontend/dist/
+/backend/web/dist/*
+!/backend/web/dist/placeholder.txt
 /.next/
 
 # production
@@ -36,6 +39,7 @@ yarn-error.log*
 
 # local mock database and temporary snapshots
 /data/*.sqlite*
+/backend/data/*.sqlite*
 
 # vercel
 .vercel

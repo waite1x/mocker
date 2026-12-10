@@ -4,5 +4,5 @@ import "embed"
 
 // Files embeds the Vite build into the server executable.
 //
-//go:embed dist
+//go:embed all:dist
 var Files embed.FS

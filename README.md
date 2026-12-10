@@ -1,18 +1,20 @@
 # Mock API Studio
 
-Self-hosted API mock service with a React 19 + Vite frontend and a Go + Gin backend. The frontend is embedded into the Go executable, which serves both the management UI and the mock API. SQLite stores configuration and request history.
+Self-hosted API mock service with an independent React 19 + Vite frontend and Go + Gin backend. The frontend is embedded into the Go executable, which serves both the management UI and the mock API. SQLite stores configuration and request history.
+
+The project layout is split into `frontend/` for the React application and `backend/` for the Go module. The root `package.json` provides commands that coordinate both projects.
 
 ## Run locally
 
 Requirements: Node.js 22+, pnpm, and Go 1.27+.
 
 ```sh
-pnpm install
+pnpm --dir frontend install --frozen-lockfile
 Copy-Item .env.example .env # PowerShell; use cp on macOS/Linux
 pnpm build
 ```
 
-Run `.\mock-api.exe` on Windows or `./mock-api` on macOS/Linux, then open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. `pnpm build` builds the React assets and embeds them in the Go executable. For frontend development, first run `pnpm build:web`, then run the Go server on port 8080 and `pnpm dev` in another terminal; Vite proxies API calls to Go.
+Run `.\mock-api.exe` on Windows or `./mock-api` on macOS/Linux, then open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. Root `pnpm build` builds the frontend, copies its output into the Go embed directory, and creates one executable. For frontend development, start the Go API with `pnpm start:backend` and the Vite server with `pnpm dev`; Vite proxies API calls to Go.
 
 ## Docker deployment
 
@@ -77,6 +79,7 @@ Management endpoints have no authentication, as requested. Deploy on a trusted d
 ## Checks
 
 ```sh
+pnpm --dir frontend install --frozen-lockfile
 pnpm typecheck
 pnpm test
 pnpm lint

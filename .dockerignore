@@ -1,7 +1,9 @@
 .git
 .git-sha256-probe
 node_modules
-web/dist
+frontend/node_modules
+frontend/dist
+backend/web/dist
 mock-api
 mock-api.exe
 data

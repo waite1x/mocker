@@ -8,7 +8,8 @@ const normalize = (value: string) => {
   return parts.length ? `/${parts.join("/")}` : "";
 };
 export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd(), "");
+  const envDir = fileURLToPath(new URL("..", import.meta.url));
+  const env = loadEnv(mode, envDir, "");
   const basePath = normalize(env.VITE_BASE_PATH ?? env.NEXT_PUBLIC_BASE_PATH ?? "");
   const mockPrefix = normalize(env.VITE_MOCK_API_PREFIX ?? env.MOCK_API_PREFIX ?? "/mock") || "/mock";
   return {
@@ -19,13 +20,14 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [react(), tailwindcss()],
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
-    build: { outDir: "web/dist", emptyOutDir: true },
+    envDir,
+    build: { outDir: "dist", emptyOutDir: true },
     server: {
       host: "0.0.0.0",
       port: 5173,
       proxy: {
-        [`${basePath}/api`]: "http://127.0.0.1:8080",
-        [`${basePath}${mockPrefix}`]: "http://127.0.0.1:8080",
+        [`${basePath}/api`]: "http://127.0.0.1:3000",
+        [`${basePath}${mockPrefix}`]: "http://127.0.0.1:3000",
       },
     },
   };

@@ -1,24 +1,24 @@
 FROM node:22-alpine AS frontend
 
-WORKDIR /app
+WORKDIR /src/frontend
 RUN corepack enable
-COPY package.json pnpm-lock.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
-COPY . .
+COPY frontend/ ./
 
 ARG MOCK_API_PREFIX=/mock
 ARG NEXT_PUBLIC_BASE_PATH=
 ENV MOCK_API_PREFIX=${MOCK_API_PREFIX}
 ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
-RUN pnpm build:web
+RUN pnpm build
 
 FROM golang:1.27-alpine AS backend
 
-WORKDIR /src
-COPY go.mod go.sum ./
+WORKDIR /src/backend
+COPY backend/go.mod backend/go.sum ./
 RUN go mod download
-COPY . .
-COPY --from=frontend /app/web/dist ./web/dist
+COPY backend/ ./
+COPY --from=frontend /src/frontend/dist ./web/dist
 RUN mkdir -p /out && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/mock-api ./cmd/server
 
 FROM alpine:3.22 AS runner

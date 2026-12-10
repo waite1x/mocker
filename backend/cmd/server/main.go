@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	_ = godotenv.Load(".env.local", ".env")
+	_ = godotenv.Load("../.env.local", "../.env", ".env.local", ".env")
 	config := mockapi.LoadConfig()
 	store, err := mockapi.OpenStore(config.DatabasePath)
 	if err != nil {

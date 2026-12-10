@@ -1,5 +1,5 @@
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(...tseslint.configs.recommended, {
-  ignores: ["web/dist/**", "node_modules/**"],
+  ignores: ["dist/**", "node_modules/**"],
 });
