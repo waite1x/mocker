@@ -54,6 +54,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.GET("/health", s.health)
 	api.GET("/config", s.getConfig)
 	api.GET("/dashboard", s.dashboard)
+	api.GET("/tree", s.managementTree)
 	api.GET("/folders", s.listFolders)
 	api.POST("/folders", s.createFolder)
 	api.PUT("/folders/:id", s.updateFolder)
@@ -131,6 +132,15 @@ func (s *Server) dashboard(c *gin.Context) {
 	c.JSON(200, result)
 }
 
+func (s *Server) managementTree(c *gin.Context) {
+	tree, err := s.store.ManagementTree()
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not load API tree"})
+		return
+	}
+	c.JSON(200, gin.H{"data": tree})
+}
+
 func (s *Server) listEndpoints(c *gin.Context) {
 	var data []Endpoint
 	var err error
@@ -168,7 +178,7 @@ func (s *Server) createFolder(c *gin.Context) {
 	}
 	folder, err := s.store.CreateFolder(input)
 	if errors.Is(err, sql.ErrNoRows) {
-		c.JSON(404, gin.H{"error": "Parent folder not found"})
+		c.JSON(404, gin.H{"error": "Parent folder or API not found"})
 		return
 	}
 	if err != nil {

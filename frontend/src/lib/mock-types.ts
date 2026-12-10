@@ -20,11 +20,24 @@ export type MockEndpoint = {
 export type MockFolder = {
   id: string;
   parentId: string | null;
+  parentEndpointId: string | null;
   name: string;
   endpointCount: number;
   createdAt: string;
   updatedAt: string;
 };
+
+export type MockTreeEndpoint = {
+  id: string;
+  name: string;
+  method: HttpMethod;
+  path: string;
+  enabled: boolean;
+  folderId: string | null;
+  variants: Array<{ id: string; name: string; enabled: boolean; position: number }>;
+};
+
+export type MockManagementTree = { folders: MockFolder[]; endpoints: MockTreeEndpoint[] };
 
 export type MockVariant = {
   id: string;

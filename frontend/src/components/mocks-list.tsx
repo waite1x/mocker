@@ -1,95 +1,57 @@
-"use client";
+﻿"use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, Download, Ellipsis, FileUp, Folder, FolderOpen, FolderPlus, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Braces, ChevronDown, ChevronRight, Download, Ellipsis, FileUp, Folder, FolderOpen, FolderPlus, GitBranch, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
-import type { MockEndpoint, MockFolder } from "@/lib/mock-types";
+import type { MockFolder, MockManagementTree, MockTreeEndpoint } from "@/lib/mock-types";
+import { EndpointEditor } from "@/components/endpoint-editor";
+import { VariantEditor } from "@/components/variant-editor";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PageHeading } from "@/components/page-heading";
-import { MethodBadge } from "@/components/method-badge";
 import { appUrl } from "@/lib/utils";
 import { usePreferences } from "@/lib/preferences";
 
-const ROOT_FOLDER = "root";
+const ROOT = "root";
+
+type TreeSelection =
+  | { type: "root" }
+  | { type: "folder"; id: string }
+  | { type: "endpoint"; id: string }
+  | { type: "variant"; id: string; endpointId: string }
+  | { type: "newEndpoint"; folderId: string }
+  | { type: "newVariant"; endpointId: string };
+
+type TreeAction = "folder" | "endpoint" | "variant";
 
 export function MocksList() {
   const { t } = usePreferences();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const selectedFolderId = searchParams.get("folderId") || ROOT_FOLDER;
-  const [folders, setFolders] = useState<MockFolder[]>([]);
-  const [endpoints, setEndpoints] = useState<MockEndpoint[]>([]);
-  const [search, setSearch] = useState("");
-  const [method, setMethod] = useState("all");
-  const [enabled, setEnabled] = useState("all");
-  const [selected, setSelected] = useState<string[]>([]);
+  const [tree, setTree] = useState<MockManagementTree>({ folders: [], endpoints: [] });
+  const [selection, setSelection] = useState<TreeSelection>({ type: "root" });
   const [loading, setLoading] = useState(true);
-  const query = useMemo(() => {
-    const params = new URLSearchParams({ folderId: selectedFolderId });
-    if (search) params.set("search", search);
-    if (method !== "all") params.set("method", method);
-    if (enabled !== "all") params.set("enabled", enabled);
-    return params;
-  }, [search, method, enabled, selectedFolderId]);
 
-  async function reload() {
+  async function reloadTree() {
     try {
-      const result = await api<{ data: MockEndpoint[] }>(`/api/endpoints?${query}`);
-      setEndpoints(result.data);
-      setSelected([]);
+      const result = await api<{ data: MockManagementTree }>("/api/tree");
+      setTree(result.data);
     } catch (error) { toast.error(error instanceof Error ? error.message : t("common.failedLoad")); }
     finally { setLoading(false); }
   }
 
-  async function reloadFolders() {
-    try {
-      const result = await api<{ data: MockFolder[] }>("/api/folders");
-      setFolders(result.data);
-    } catch (error) { toast.error(error instanceof Error ? error.message : t("folders.failedLoad")); }
-  }
+  useEffect(() => { void reloadTree(); }, []);
 
-  useEffect(() => {
-    let active = true;
-    api<{ data: MockFolder[] }>("/api/folders").then((result) => { if (active) setFolders(result.data); })
-      .catch((error) => { if (active) toast.error(error instanceof Error ? error.message : t("folders.failedLoad")); });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-    api<{ data: MockEndpoint[] }>(`/api/endpoints?${query}`).then((result) => { if (active) { setEndpoints(result.data); setSelected([]); } })
-      .catch((error) => { if (active) toast.error(error instanceof Error ? error.message : t("common.failedLoad")); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [query]);
-
-  function selectFolder(folderId: string) {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current);
-      if (folderId === ROOT_FOLDER) next.delete("folderId");
-      else next.set("folderId", folderId);
-      return next;
-    });
-  }
-
-  async function createFolder() {
+  async function createFolder(parent: { folderId?: string; endpointId?: string } = {}) {
     const name = window.prompt(t("folders.namePrompt"));
     if (name === null || !name.trim()) return;
-    const parentId = selectedFolderId === ROOT_FOLDER ? null : selectedFolderId;
     try {
-      const result = await api<{ data: MockFolder }>("/api/folders", { method: "POST", body: JSON.stringify({ name, parentId }) });
-      await reloadFolders();
-      selectFolder(result.data.id);
+      const result = await api<{ data: MockFolder }>("/api/folders", {
+        method: "POST",
+        body: JSON.stringify({ name, parentId: parent.folderId ?? null, parentEndpointId: parent.endpointId ?? null }),
+      });
+      await reloadTree();
+      setSelection({ type: "folder", id: result.data.id });
       toast.success(t("folders.created"));
     } catch (error) { toast.error(error instanceof Error ? error.message : t("folders.createFailed")); }
   }
@@ -99,7 +61,7 @@ export function MocksList() {
     if (name === null || !name.trim() || name.trim() === folder.name) return;
     try {
       await api(`/api/folders/${folder.id}`, { method: "PUT", body: JSON.stringify({ name }) });
-      await reloadFolders();
+      await reloadTree();
       toast.success(t("folders.renamed"));
     } catch (error) { toast.error(error instanceof Error ? error.message : t("folders.renameFailed")); }
   }
@@ -108,105 +70,148 @@ export function MocksList() {
     if (!window.confirm(t("folders.deleteConfirm", { name: folder.name }))) return;
     try {
       await api(`/api/folders/${folder.id}`, { method: "DELETE" });
-      await reloadFolders();
-      if (selectedFolderId === folder.id) selectFolder(folder.parentId || ROOT_FOLDER);
+      await reloadTree();
+      if (selection.type === "folder" && selection.id === folder.id) {
+        setSelection(folder.parentId ? { type: "folder", id: folder.parentId } : folder.parentEndpointId ? { type: "endpoint", id: folder.parentEndpointId } : { type: "root" });
+      }
       toast.success(t("folders.deleted"));
     } catch (error) { toast.error(error instanceof Error ? error.message : t("folders.deleteFailed")); }
   }
 
-  async function toggle(endpoint: MockEndpoint, value: boolean) {
-    try { await api(`/api/endpoints/${endpoint.id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled: value }) }); setEndpoints((items) => items.map((item) => item.id === endpoint.id ? { ...item, enabled: value } : item)); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("common.updateFailed")); }
+  async function toggleEndpoint(endpoint: MockTreeEndpoint) {
+    try {
+      await api(`/api/endpoints/${endpoint.id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled: !endpoint.enabled }) });
+      await reloadTree();
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("common.updateFailed")); }
   }
 
-  async function removeSelected() {
-    if (!window.confirm(t("mocks.confirmDelete", { count: selected.length }))) return;
-    try { await api("/api/endpoints/bulk", { method: "POST", body: JSON.stringify({ ids: selected }) }); toast.success(t("mocks.deletedCount", { count: selected.length })); await reload(); await reloadFolders(); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("mocks.bulkDelete")); }
+  async function toggleVariant(endpointId: string, variant: MockTreeEndpoint["variants"][number]) {
+    try {
+      await api(`/api/endpoints/${endpointId}/variants/${variant.id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled: !variant.enabled }) });
+      await reloadTree();
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.failedUpdate")); }
+  }
+
+  async function removeVariant(endpointId: string, variant: MockTreeEndpoint["variants"][number]) {
+    if (!window.confirm(t("endpoint.deleteResponse", { name: variant.name }))) return;
+    try {
+      await api(`/api/endpoints/${endpointId}/variants/${variant.id}`, { method: "DELETE" });
+      if (selection.type === "variant" && selection.id === variant.id) setSelection({ type: "endpoint", id: endpointId });
+      await reloadTree();
+      toast.success(t("endpoint.responseVariant"));
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed")); }
+  }
+
+  async function moveVariant(endpoint: MockTreeEndpoint, variantId: string, offset: number) {
+    const variants = [...endpoint.variants].sort((a, b) => a.position - b.position);
+    const index = variants.findIndex((item) => item.id === variantId);
+    const target = index + offset;
+    if (index < 0 || target < 0 || target >= variants.length) return;
+    [variants[index], variants[target]] = [variants[target], variants[index]];
+    try {
+      await api(`/api/endpoints/${endpoint.id}/variants/reorder`, { method: "POST", body: JSON.stringify({ ids: variants.map((item) => item.id) }) });
+      await reloadTree();
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.failedReorder")); }
   }
 
   async function importFile(file?: File) {
     if (!file) return;
     if (file.size > 25 * 1024 * 1024) { toast.error(t("mocks.importFile")); return; }
+    const folderId = selection.type === "folder" ? selection.id : selection.type === "root" ? ROOT : "";
     try {
-      const result = await api<{ imported: number }>(`/api/endpoints/import?folderId=${encodeURIComponent(selectedFolderId)}`, { method: "POST", body: await file.text() });
-      toast.success(t("mocks.importedCount", { count: result.imported })); await reload(); await reloadFolders();
+      const result = await api<{ imported: number }>(`/api/endpoints/import?folderId=${encodeURIComponent(folderId)}`, { method: "POST", body: await file.text() });
+      toast.success(t("mocks.importedCount", { count: result.imported }));
+      await reloadTree();
     } catch (error) { toast.error(error instanceof Error ? error.message : t("mocks.importFailed")); }
   }
 
-  const selectedCount = endpoints.filter((endpoint) => selected.includes(endpoint.id)).length;
-  const allSelected = endpoints.length > 0 && selectedCount === endpoints.length;
-  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId);
-  const returnQuery = selectedFolderId === ROOT_FOLDER ? "" : `?folderId=${encodeURIComponent(selectedFolderId)}`;
-  const folderTree = buildFolderTree(folders);
+  function startAction(action: TreeAction, context: { folderId?: string; endpointId?: string } = {}) {
+    if (action === "folder") { void createFolder(context); return; }
+    if (action === "endpoint") { setSelection({ type: "newEndpoint", folderId: context.folderId ?? "root" }); return; }
+    if (context.endpointId) setSelection({ type: "newVariant", endpointId: context.endpointId });
+  }
+
+  const selectedEndpoint = selection.type === "endpoint" ? tree.endpoints.find((item) => item.id === selection.id) : undefined;
+  const selectedFolder = selection.type === "folder" ? tree.folders.find((item) => item.id === selection.id) : undefined;
+  const endpointForVariant = selection.type === "variant" ? selection.endpointId : selection.type === "newVariant" ? selection.endpointId : undefined;
+  const variantId = selection.type === "variant" ? selection.id : undefined;
 
   return <>
-    <PageHeading title={t("common.manageApis")} description={t("mocks.createUnique")} actions={<><Button variant="outline" render={<a href={appUrl("/api/endpoints/export")} />}><Download />{t("mocks.export")}</Button><Button variant="outline" onClick={() => document.getElementById("import-endpoints")?.click()}><FileUp />{t("mocks.import")}</Button><input id="import-endpoints" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }} /><Button render={<Link to={`/mocks/new${returnQuery}`} />}><Plus />{t("common.newApi")}</Button></>} />
+    <PageHeading title={t("common.manageApis")} description={t("mocks.createUnique")} actions={<>
+      <Button variant="outline" render={<a href={appUrl("/api/endpoints/export")} />}><Download />{t("mocks.export")}</Button>
+      <Button variant="outline" disabled={selection.type !== "root" && selection.type !== "folder"} onClick={() => document.getElementById("import-endpoints")?.click()}><FileUp />{t("mocks.import")}</Button>
+      <input id="import-endpoints" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }} />
+      <Button variant="outline" onClick={() => startAction("folder", selection.type === "folder" ? { folderId: selection.id } : selection.type === "endpoint" ? { endpointId: selection.id } : selection.type === "variant" ? { endpointId: selection.endpointId } : {})}><FolderPlus />{t("folders.create")}</Button>
+      <Button disabled={selection.type === "endpoint" || selection.type === "variant" || selection.type === "newVariant"} onClick={() => startAction("endpoint", selection.type === "folder" ? { folderId: selection.id } : {})}><Plus />{t("common.newApi")}</Button>
+      {(selection.type === "endpoint" || selection.type === "variant") && <Button onClick={() => startAction("variant", { endpointId: selection.type === "endpoint" ? selection.id : selection.endpointId })}><Plus />{t("common.addResponse")}</Button>}
+    </>} />
+
     <div className="grid min-w-0 gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
-      <Card className="h-fit"><CardContent className="space-y-3 p-3">
-        <div className="flex items-center justify-between gap-2 px-2"><h2 className="text-sm font-semibold">{t("folders.title")}</h2><Button type="button" variant="ghost" size="icon-sm" aria-label={selectedFolder ? t("folders.addChild") : t("folders.create")} title={selectedFolder ? t("folders.addChild") : t("folders.create")} onClick={() => void createFolder()}><FolderPlus /></Button></div>
-        <nav aria-label={t("folders.title")} className="space-y-1">
-          <FolderTreeRow id={ROOT_FOLDER} name={t("folders.root")} count={undefined} depth={0} selected={selectedFolderId === ROOT_FOLDER} hasChildren={folderTree.length > 0} onSelect={selectFolder} />
-          {folderTree.map((folder) => <FolderBranch key={folder.id} folder={folder} depth={0} selectedFolderId={selectedFolderId} onSelect={selectFolder} onRename={renameFolder} onDelete={deleteFolder} t={t} />)}
-        </nav>
+      <Card className="h-fit min-w-0"><CardContent className="space-y-2 p-3">
+        <h2 className="px-2 py-1 text-sm font-semibold">{t("folders.title")}</h2>
+        {loading ? <p className="px-2 py-4 text-sm text-muted-foreground">{t("common.loading")}</p> : <nav aria-label={t("folders.title")} className="space-y-1">
+          <TreeRow id={ROOT} name={t("folders.root")} selected={selection.type === "root"} icon="folder" onSelect={() => setSelection({ type: "root" })} />
+          {tree.folders.filter((folder) => !folder.parentId && !folder.parentEndpointId).map((folder) => <FolderBranch key={folder.id} folder={folder} folders={tree.folders} endpoints={tree.endpoints} depth={0} selection={selection} onSelect={setSelection} onAction={startAction} onRename={renameFolder} onDelete={deleteFolder} onToggleEndpoint={toggleEndpoint} onToggleVariant={toggleVariant} onRemoveVariant={removeVariant} onMoveVariant={moveVariant} t={t} />)}
+          {tree.endpoints.filter((endpoint) => !endpoint.folderId).map((endpoint) => <EndpointBranch key={endpoint.id} endpoint={endpoint} folders={tree.folders} endpoints={tree.endpoints} depth={0} selection={selection} onSelect={setSelection} onAction={startAction} onRename={renameFolder} onDelete={deleteFolder} onToggleEndpoint={toggleEndpoint} onToggleVariant={toggleVariant} onRemoveVariant={removeVariant} onMoveVariant={moveVariant} t={t} />)}
+        </nav>}
       </CardContent></Card>
 
-      <Card className="min-w-0"><CardContent className="space-y-4 pt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h2 className="font-semibold">{selectedFolder?.name ?? t("folders.rootApis")}</h2><p className="text-xs text-muted-foreground">{selectedFolder ? t("folders.apiCount", { count: selectedFolder.endpointCount }) : t("folders.rootDescription")}</p></div></div>
-        <div className="flex flex-col gap-3 lg:flex-row"><div className="relative min-w-48 flex-1"><Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("mocks.searchEndpoint")} className="pl-9" /></div>
-          <FilterSelect label={t("common.method")} value={method} onChange={setMethod} options={[["all", t("common.allMethods")], ...["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"].map((value) => [value, value])]} />
-          <FilterSelect label={t("common.enabled")} value={enabled} onChange={setEnabled} options={[["all", t("common.allStatuses")], ["true", t("mocks.enabled")], ["false", t("mocks.disabled")]]} />
-        </div>
-        {selected.length > 0 && <div className="flex items-center gap-2"><span className="text-sm text-muted-foreground">{t("mocks.selectedCount", { count: selected.length })}</span><Button variant="destructive" size="sm" onClick={() => void removeSelected()}><Trash2 />{t("mocks.deleteSelected")}</Button></div>}
-        <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead className="w-10"><Checkbox aria-label={t("mocks.selectAll")} checked={allSelected} indeterminate={!allSelected && selectedCount > 0} onCheckedChange={(checked) => setSelected(checked === true ? endpoints.map(({ id }) => id) : [])} /></TableHead><TableHead>{t("common.endpoint")}</TableHead><TableHead>{t("common.requestMethod")}</TableHead><TableHead>{t("common.responseVariants")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead className="w-20" /></TableRow></TableHeader><TableBody>
-          {loading ? <TableRow><TableCell colSpan={6} className="py-10 text-center text-muted-foreground">{t("common.loading")}</TableCell></TableRow> : endpoints.length === 0 ? <TableRow><TableCell colSpan={6} className="py-12 text-center"><p className="font-medium">{t("folders.emptyApis")}</p><p className="mt-1 text-sm text-muted-foreground">{t("mocks.adjustFilters")}</p></TableCell></TableRow> : endpoints.map((endpoint) => <TableRow key={endpoint.id}>
-            <TableCell><Checkbox aria-label={t("mocks.select", { name: endpoint.name })} checked={selected.includes(endpoint.id)} onCheckedChange={(checked) => setSelected((items) => checked ? [...items, endpoint.id] : items.filter((id) => id !== endpoint.id))} /></TableCell>
-            <TableCell><Link to={`/mocks/${endpoint.id}${returnQuery}`} className="font-medium hover:underline">{endpoint.name}</Link><div className="mt-1 flex items-center gap-2"><code className="max-w-96 truncate text-xs text-muted-foreground">{endpoint.path}</code><span className="text-xs text-muted-foreground">{endpoint.description}</span></div></TableCell>
-            <TableCell><MethodBadge method={endpoint.method} /></TableCell><TableCell><Badge variant="secondary">{endpoint.enabledVariantCount} / {endpoint.variantCount}</Badge><span className="ml-2 text-xs text-muted-foreground">{t("mocks.enabledTotal")}</span></TableCell>
-            <TableCell><Switch checked={endpoint.enabled} onCheckedChange={(value) => void toggle(endpoint, value)} aria-label={`${t(endpoint.enabled ? "common.disable" : "common.enable")} ${endpoint.name}`} /></TableCell>
-            <TableCell><DropdownMenu><DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`${endpoint.name} ${t("mocks.actions")}`} />}><Ellipsis /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem render={<Link to={`/mocks/${endpoint.id}${returnQuery}`} />}>{t("mocks.endpointResponse")}</DropdownMenuItem><DropdownMenuItem onClick={() => void toggle(endpoint, !endpoint.enabled)}>{t(endpoint.enabled ? "common.disableEndpoint" : "common.enableEndpoint")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></TableCell>
-          </TableRow>)}
-        </TableBody></Table></div>
-        <p className="text-xs text-muted-foreground">{t("mocks.duplicateCount", { count: endpoints.length })}</p>
+      <Card className="min-w-0"><CardContent className="p-4 md:p-6">
+        {selection.type === "endpoint" && selectedEndpoint && <EndpointEditor key={selectedEndpoint.id} id={selectedEndpoint.id} embedded onSaved={() => void reloadTree()} onDeleted={() => { setSelection(selectedEndpoint.folderId ? { type: "folder", id: selectedEndpoint.folderId } : { type: "root" }); void reloadTree(); }} />}
+        {selection.type === "newEndpoint" && <EndpointEditor key={`new-${selection.folderId}`} folderId={selection.folderId} embedded onSaved={(id) => { setSelection({ type: "endpoint", id }); void reloadTree(); }} />}
+        {(selection.type === "variant" || selection.type === "newVariant") && endpointForVariant && <VariantEditor key={`${endpointForVariant}-${variantId ?? "new"}`} endpointId={endpointForVariant} variantId={variantId} embedded onSaved={(id) => { setSelection({ type: "variant", id, endpointId: endpointForVariant }); void reloadTree(); }} onCancel={() => setSelection({ type: "endpoint", id: endpointForVariant })} />}
+        {(selection.type === "root" || selection.type === "folder") && <div className="flex min-h-72 flex-col items-center justify-center gap-2 text-center"><Braces className="size-9 text-muted-foreground" /><p className="font-medium">{selectedFolder?.name ?? t("folders.root")}</p><p className="text-sm text-muted-foreground">{t("folders.selectDetails")}</p></div>}
       </CardContent></Card>
     </div>
   </>;
 }
 
-type FolderNode = MockFolder & { children: FolderNode[] };
-
-function buildFolderTree(folders: MockFolder[]) {
-  const nodes = new Map(folders.map((folder) => [folder.id, { ...folder, children: [] as FolderNode[] }]));
-  const roots: FolderNode[] = [];
-  for (const node of nodes.values()) {
-    const parent = node.parentId ? nodes.get(node.parentId) : undefined;
-    if (parent) parent.children.push(node);
-    else roots.push(node);
-  }
-  const sort = (items: FolderNode[]) => { items.sort((a, b) => a.name.localeCompare(b.name)); items.forEach((item) => sort(item.children)); };
-  sort(roots);
-  return roots;
-}
-
-function FolderBranch({ folder, depth, selectedFolderId, onSelect, onRename, onDelete, t }: { folder: FolderNode; depth: number; selectedFolderId: string; onSelect: (id: string) => void; onRename: (folder: MockFolder) => void; onDelete: (folder: MockFolder) => void; t: ReturnType<typeof usePreferences>["t"] }) {
+function FolderBranch({ folder, folders, endpoints, depth, selection, onSelect, onAction, onRename, onDelete, onToggleEndpoint, onToggleVariant, onRemoveVariant, onMoveVariant, t }: { folder: MockFolder; folders: MockFolder[]; endpoints: MockTreeEndpoint[]; depth: number; selection: TreeSelection; onSelect: (selection: TreeSelection) => void; onAction: (action: TreeAction, context: { folderId?: string; endpointId?: string }) => void; onRename: (folder: MockFolder) => void; onDelete: (folder: MockFolder) => void; onToggleEndpoint: (endpoint: MockTreeEndpoint) => void; onToggleVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void; onRemoveVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void; onMoveVariant: (endpoint: MockTreeEndpoint, variantId: string, offset: number) => void; t: ReturnType<typeof usePreferences>["t"] }) {
   const [expanded, setExpanded] = useState(true);
-  const hasChildren = folder.children.length > 0;
+  const childFolders = folders.filter((item) => item.parentId === folder.id);
+  const childEndpoints = endpoints.filter((item) => item.folderId === folder.id);
+  const hasChildren = childFolders.length + childEndpoints.length > 0;
+  const selected = selection.type === "folder" && selection.id === folder.id;
   return <div>
-    <div className="group flex items-center gap-1">
-      {hasChildren ? <Button type="button" variant="ghost" size="icon-xs" aria-label={expanded ? t("folders.collapse") : t("folders.expand")} onClick={() => setExpanded((value) => !value)}><span className="sr-only">{expanded ? t("folders.collapse") : t("folders.expand")}</span>{expanded ? <ChevronDown /> : <ChevronRight />}</Button> : <span className="w-6 shrink-0" />}
-      <FolderTreeRow id={folder.id} name={folder.name} count={folder.endpointCount} depth={depth} selected={selectedFolderId === folder.id} hasChildren={hasChildren} onSelect={onSelect} />
-      <DropdownMenu><DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100" aria-label={`${folder.name} ${t("folders.actions")}`} />}><Ellipsis /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => onRename(folder)}><Pencil />{t("folders.rename")}</DropdownMenuItem><DropdownMenuItem onClick={() => onDelete(folder)}><Trash2 />{t("folders.delete")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+    <div className="group flex min-w-0 items-center gap-1">
+      <TreeExpander expanded={expanded} hasChildren={hasChildren} onToggle={() => setExpanded((value) => !value)} label={t} />
+      <TreeRow id={folder.id} name={folder.name} detail={t("folders.apiCount", { count: folder.endpointCount })} depth={depth} selected={selected} icon="folder" onSelect={() => onSelect({ type: "folder", id: folder.id })} />
+      <DropdownMenu><DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100" aria-label={`${folder.name} ${t("folders.actions")}`} />}><Ellipsis /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => onAction("folder", { folderId: folder.id })}><FolderPlus />{t("folders.addChild")}</DropdownMenuItem><DropdownMenuItem onClick={() => onAction("endpoint", { folderId: folder.id })}><Plus />{t("common.newApi")}</DropdownMenuItem><DropdownMenuItem onClick={() => onRename(folder)}><Pencil />{t("folders.rename")}</DropdownMenuItem><DropdownMenuItem onClick={() => onDelete(folder)}><Trash2 />{t("folders.delete")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
     </div>
-    {expanded && folder.children.map((child) => <FolderBranch key={child.id} folder={child} depth={depth + 1} selectedFolderId={selectedFolderId} onSelect={onSelect} onRename={onRename} onDelete={onDelete} t={t} />)}
+    {expanded && <div>{childFolders.map((item) => <FolderBranch key={item.id} folder={item} folders={folders} endpoints={endpoints} depth={depth + 1} selection={selection} onSelect={onSelect} onAction={onAction} onRename={onRename} onDelete={onDelete} onToggleEndpoint={onToggleEndpoint} onToggleVariant={onToggleVariant} onRemoveVariant={onRemoveVariant} onMoveVariant={onMoveVariant} t={t} />)}{childEndpoints.map((item) => <EndpointBranch key={item.id} endpoint={item} folders={folders} endpoints={endpoints} depth={depth + 1} selection={selection} onSelect={onSelect} onAction={onAction} onRename={onRename} onDelete={onDelete} onToggleEndpoint={onToggleEndpoint} onToggleVariant={onToggleVariant} onRemoveVariant={onRemoveVariant} onMoveVariant={onMoveVariant} t={t} />)}</div>}
   </div>;
 }
 
-function FolderTreeRow({ id, name, count, depth, selected, hasChildren, onSelect }: { id: string; name: string; count?: number; depth: number; selected: boolean; hasChildren: boolean; onSelect: (id: string) => void }) {
-  return <button type="button" onClick={() => onSelect(id)} aria-current={selected ? "page" : undefined} className={`flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent ${selected ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"}`} style={{ marginLeft: depth * 12 }}>
-    {selected || hasChildren ? <FolderOpen className="size-4 shrink-0" /> : <Folder className="size-4 shrink-0" />}<span className="min-w-0 flex-1 truncate">{name}</span>{count !== undefined && <span className="text-xs tabular-nums">{count}</span>}
-  </button>;
+function EndpointBranch({ endpoint, folders, endpoints, depth, selection, onSelect, onAction, onRename, onDelete, onToggleEndpoint, onToggleVariant, onRemoveVariant, onMoveVariant, t }: { endpoint: MockTreeEndpoint; folders: MockFolder[]; endpoints: MockTreeEndpoint[]; depth: number; selection: TreeSelection; onSelect: (selection: TreeSelection) => void; onAction: (action: TreeAction, context: { folderId?: string; endpointId?: string }) => void; onRename: (folder: MockFolder) => void; onDelete: (folder: MockFolder) => void; onToggleEndpoint: (endpoint: MockTreeEndpoint) => void; onToggleVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void; onRemoveVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void; onMoveVariant: (endpoint: MockTreeEndpoint, variantId: string, offset: number) => void; t: ReturnType<typeof usePreferences>["t"] }) {
+  const [expanded, setExpanded] = useState(true);
+  const childFolders = folders.filter((folder) => folder.parentEndpointId === endpoint.id);
+  const hasChildren = childFolders.length + endpoint.variants.length > 0;
+  const selected = selection.type === "endpoint" && selection.id === endpoint.id;
+  return <div>
+    <div className="group flex min-w-0 items-center gap-1">
+      <TreeExpander expanded={expanded} hasChildren={hasChildren} onToggle={() => setExpanded((value) => !value)} label={t} />
+      <TreeRow id={endpoint.id} name={endpoint.name} detail={`${endpoint.method} ${endpoint.path}`} depth={depth} selected={selected} icon="endpoint" onSelect={() => onSelect({ type: "endpoint", id: endpoint.id })} />
+      <DropdownMenu><DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100" aria-label={`${endpoint.name} ${t("folders.actions")}`} />}><Ellipsis /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={() => onAction("folder", { endpointId: endpoint.id })}><FolderPlus />{t("folders.addChild")}</DropdownMenuItem><DropdownMenuItem onClick={() => onAction("variant", { endpointId: endpoint.id })}><Plus />{t("common.addResponse")}</DropdownMenuItem><DropdownMenuItem onClick={() => onToggleEndpoint(endpoint)}><Braces />{t(endpoint.enabled ? "common.disableEndpoint" : "common.enableEndpoint")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+    </div>
+    {expanded && <div>{childFolders.map((folder) => <FolderBranch key={folder.id} folder={folder} folders={folders} endpoints={endpoints} depth={depth + 1} selection={selection} onSelect={onSelect} onAction={onAction} onRename={onRename} onDelete={onDelete} onToggleEndpoint={onToggleEndpoint} onToggleVariant={onToggleVariant} onRemoveVariant={onRemoveVariant} onMoveVariant={onMoveVariant} t={t} />)}{endpoint.variants.map((variant, index) => <VariantBranch key={variant.id} variant={variant} depth={depth + 1} index={index} count={endpoint.variants.length} selected={selection.type === "variant" && selection.id === variant.id} onSelect={() => onSelect({ type: "variant", id: variant.id, endpointId: endpoint.id })} onToggle={() => onToggleVariant(endpoint.id, variant)} onDelete={() => onRemoveVariant(endpoint.id, variant)} onMove={(offset) => onMoveVariant(endpoint, variant.id, offset)} t={t} />)}</div>}
+  </div>;
 }
 
-function FilterSelect({ label, value, onChange, options }: { label: string; value: string; onChange: (value: string) => void; options: string[][] }) {
-  return <Select value={value} onValueChange={(next) => onChange(next ?? "all")}><SelectTrigger className="w-full sm:w-40" aria-label={label}><SelectValue /></SelectTrigger><SelectContent>{options.map(([key, text]) => <SelectItem key={key} value={key}>{text}</SelectItem>)}</SelectContent></Select>;
+function VariantBranch({ variant, depth, index, count, selected, onSelect, onToggle, onDelete, onMove, t }: { variant: MockTreeEndpoint["variants"][number]; depth: number; index: number; count: number; selected: boolean; onSelect: () => void; onToggle: () => void; onDelete: () => void; onMove: (offset: number) => void; t: ReturnType<typeof usePreferences>["t"] }) {
+  return <div className="group flex min-w-0 items-center gap-1">
+    <span className="w-6 shrink-0" />
+    <TreeRow id={variant.id} name={variant.name} detail={variant.enabled ? undefined : t("common.disabled")} depth={depth} selected={selected} icon="variant" onSelect={onSelect} />
+    <DropdownMenu><DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" className="sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100" aria-label={`${variant.name} ${t("folders.actions")}`} />}><Ellipsis /></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem onClick={onToggle}>{t(variant.enabled ? "common.disable" : "common.enable")}</DropdownMenuItem><DropdownMenuItem disabled={index === 0} onClick={() => onMove(-1)}>{t("endpoint.moveUp")}</DropdownMenuItem><DropdownMenuItem disabled={index === count - 1} onClick={() => onMove(1)}>{t("endpoint.moveDown")}</DropdownMenuItem><DropdownMenuItem onClick={onDelete}><Trash2 />{t("endpoint.deleteVariant")}</DropdownMenuItem></DropdownMenuContent></DropdownMenu>
+  </div>;
+}
+
+function TreeExpander({ expanded, hasChildren, onToggle, label }: { expanded: boolean; hasChildren: boolean; onToggle: () => void; label: ReturnType<typeof usePreferences>["t"] }) {
+  return hasChildren ? <Button type="button" variant="ghost" size="icon-xs" className="shrink-0" aria-label={expanded ? label("folders.collapse") : label("folders.expand")} onClick={onToggle}>{expanded ? <ChevronDown /> : <ChevronRight />}</Button> : <span className="w-6 shrink-0" />;
+}
+
+function TreeRow({ id, name, detail, depth = 0, selected, icon, onSelect }: { id: string; name: string; detail?: string; depth?: number; selected: boolean; icon: "folder" | "endpoint" | "variant"; onSelect: () => void }) {
+  return <button type="button" data-tree-id={id} onClick={onSelect} aria-current={selected ? "page" : undefined} className={`flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-accent ${selected ? "bg-accent font-medium text-accent-foreground" : "text-muted-foreground"}`} style={{ marginLeft: depth * 12 }}>
+    {icon === "folder" ? selected ? <FolderOpen className="size-4 shrink-0" /> : <Folder className="size-4 shrink-0" /> : icon === "endpoint" ? <Braces className="size-4 shrink-0" /> : <GitBranch className="size-4 shrink-0" />}
+    <span className="min-w-0 flex-1 truncate"><span className="block truncate">{name}</span>{detail && <span className="block truncate text-[10px] font-normal opacity-75">{detail}</span>}</span>
+  </button>;
 }

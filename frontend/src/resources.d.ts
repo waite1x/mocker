@@ -147,6 +147,7 @@ export default interface Resources {
       "root": "Root",
       "rootApis": "Root APIs",
       "rootDescription": "Existing and ungrouped APIs",
+      "selectDetails": "Select an API or response condition in the tree to view its details.",
       "title": "Folders"
     },
     "mocks": {
@@ -203,6 +204,7 @@ export default interface Resources {
     },
     "settings": {
       "addConditional": "Add a conditional response and headers to an endpoint.",
+      "apiTree": "Folder, endpoint, and response condition nodes for API management.",
       "basePath": "Application subpath, configured when building the frontend.",
       "checkService": "Check service and SQLite availability.",
       "currentValue": "Current value",

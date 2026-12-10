@@ -29,17 +29,41 @@ type EndpointInput struct {
 }
 
 type Folder struct {
-	ID            string    `json:"id"`
-	ParentID      *string   `json:"parentId"`
-	Name          string    `json:"name"`
-	EndpointCount int       `json:"endpointCount"`
-	CreatedAt     time.Time `json:"createdAt"`
-	UpdatedAt     time.Time `json:"updatedAt"`
+	ID               string    `json:"id"`
+	ParentID         *string   `json:"parentId"`
+	ParentEndpointID *string   `json:"parentEndpointId"`
+	Name             string    `json:"name"`
+	EndpointCount    int       `json:"endpointCount"`
+	CreatedAt        time.Time `json:"createdAt"`
+	UpdatedAt        time.Time `json:"updatedAt"`
 }
 
 type FolderInput struct {
-	Name     string  `json:"name"`
-	ParentID *string `json:"parentId"`
+	Name             string  `json:"name"`
+	ParentID         *string `json:"parentId"`
+	ParentEndpointID *string `json:"parentEndpointId"`
+}
+
+type TreeVariant struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Enabled  bool   `json:"enabled"`
+	Position int    `json:"position"`
+}
+
+type TreeEndpoint struct {
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Method   string        `json:"method"`
+	Path     string        `json:"path"`
+	Enabled  bool          `json:"enabled"`
+	FolderID *string       `json:"folderId"`
+	Variants []TreeVariant `json:"variants"`
+}
+
+type ManagementTree struct {
+	Folders   []Folder       `json:"folders"`
+	Endpoints []TreeEndpoint `json:"endpoints"`
 }
 
 type MatchCondition struct {

@@ -20,7 +20,7 @@ import { usePreferences } from "@/lib/preferences";
 const responseTypes: ResponseType[] = ["json", "xml", "text", "file", "empty"];
 type VariantForm = Omit<MockVariant, "id" | "endpointId" | "position" | "createdAt" | "updatedAt">;
 
-export function VariantEditor({ endpointId, variantId }: { endpointId: string; variantId?: string }) {
+export function VariantEditor({ endpointId, variantId, embedded = false, onSaved, onCancel }: { endpointId: string; variantId?: string; embedded?: boolean; onSaved?: (id: string) => void; onCancel?: () => void }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
@@ -59,8 +59,9 @@ export function VariantEditor({ endpointId, variantId }: { endpointId: string; v
     event.preventDefault(); setSaving(true);
     try {
       const payload = { ...form, responseHeaders: Object.fromEntries(headerRows.filter(([key]) => key.trim()).map(([key, value]) => [key.trim(), value])) };
-      await api(variantId ? `/api/endpoints/${endpointId}/variants/${variantId}` : `/api/endpoints/${endpointId}/variants`, { method: variantId ? "PUT" : "POST", body: JSON.stringify(payload) });
-      toast.success(variantId ? t("variant.updated") : t("variant.responseVariant")); navigate(`/mocks/${endpointId}${returnQuery}`);
+      const result = await api<{ data: MockVariant }>(variantId ? `/api/endpoints/${endpointId}/variants/${variantId}` : `/api/endpoints/${endpointId}/variants`, { method: variantId ? "PUT" : "POST", body: JSON.stringify(payload) });
+      toast.success(variantId ? t("variant.updated") : t("variant.responseVariant"));
+      if (onSaved) onSaved(result.data.id); else navigate(`/mocks/${endpointId}${returnQuery}`);
     } catch (error) { toast.error(error instanceof Error ? error.message : t("common.saveFailed")); }
     finally { setSaving(false); }
   }
@@ -74,10 +75,10 @@ export function VariantEditor({ endpointId, variantId }: { endpointId: string; v
   }
 
   if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">{t("variant.loadingResponse")}</div>;
-  if (!endpoint) return <div className="py-12 text-center"><p className="font-medium">{t("variant.parentApi")}</p><Button className="mt-4" variant="outline" render={<Link to="/mocks" />}>{t("common.backList")}</Button></div>;
+  if (!endpoint) return <div className="py-12 text-center"><p className="font-medium">{t("variant.parentApi")}</p>{embedded ? <Button className="mt-4" variant="outline" onClick={onCancel}>{t("common.backList")}</Button> : <Button className="mt-4" variant="outline" render={<Link to="/mocks" />}>{t("common.backList")}</Button>}</div>;
 
   return <form onSubmit={save} className="space-y-5">
-    <PageHeading title={variantId ? t("variant.editResponse") : t("common.addResponse")} description={t("variant.setMatching")} actions={<Button variant="outline" render={<Link to={`/mocks/${endpointId}${returnQuery}`} />}><ArrowLeft />{t("variant.backEndpoint")}</Button>} />
+    <PageHeading title={variantId ? t("variant.editResponse") : t("common.addResponse")} description={t("variant.setMatching")} actions={embedded ? <Button variant="outline" onClick={onCancel}><ArrowLeft />{t("variant.backEndpoint")}</Button> : <Button variant="outline" render={<Link to={`/mocks/${endpointId}${returnQuery}`} />}><ArrowLeft />{t("variant.backEndpoint")}</Button>} />
     <Card><CardHeader><CardTitle className="text-base">{t("variant.endpoint")}</CardTitle><CardDescription>{t("variant.methodPath")}</CardDescription></CardHeader><CardContent className="flex flex-wrap items-center gap-3"><Badge variant="outline" className="font-mono">{endpoint.method}</Badge><code className="text-sm">{endpoint.path}</code><span className="text-sm text-muted-foreground">{endpoint.name}</span></CardContent></Card>
     <Card><CardHeader><CardTitle className="text-base">{t("variant.details")}</CardTitle><CardDescription>{t("variant.allConditions")}</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
       <Field label={t("variant.variantName")}><Input value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={100} /></Field>
@@ -100,7 +101,7 @@ export function VariantEditor({ endpointId, variantId }: { endpointId: string; v
         {headerRows.map(([key, value], index) => <div className="flex gap-2" key={index}><Input aria-label={t("variant.headerName")} placeholder="Cache-Control" value={key} onChange={(event) => setHeaderRows((rows) => rows.map((row, i) => i === index ? [event.target.value, row[1]] : row))} /><Input aria-label={t("variant.headerValue")} placeholder={t("variant.headerValue")} value={value} onChange={(event) => setHeaderRows((rows) => rows.map((row, i) => i === index ? [row[0], event.target.value] : row))} /><Button type="button" variant="ghost" size="icon" aria-label={t("variant.removeHeader")} onClick={() => setHeaderRows((rows) => rows.filter((_, i) => i !== index))}><Trash2 /></Button></div>)}
       </div>
     </CardContent></Card>
-    <div className="flex justify-end gap-2"><Button type="button" variant="outline" render={<Link to={`/mocks/${endpointId}${returnQuery}`} />}>{t("variant.cancel")}</Button><Button type="submit" disabled={saving}><Save />{saving ? t("common.saving") : t("variant.saveResponse")}</Button></div>
+    <div className="flex justify-end gap-2">{embedded ? <Button type="button" variant="outline" onClick={onCancel}>{t("variant.cancel")}</Button> : <Button type="button" variant="outline" render={<Link to={`/mocks/${endpointId}${returnQuery}`} />}>{t("variant.cancel")}</Button>}<Button type="submit" disabled={saving}><Save />{saving ? t("common.saving") : t("variant.saveResponse")}</Button></div>
   </form>;
 }
 

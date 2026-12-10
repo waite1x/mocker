@@ -71,7 +71,10 @@ func (s *Store) initialize() error {
 	if err := s.migrateLegacy(); err != nil {
 		return err
 	}
-	return s.migrateFolders()
+	if err := s.migrateFolders(); err != nil {
+		return err
+	}
+	return s.migrateEndpointChildFolders()
 }
 
 func (s *Store) migrateFolders() error {
@@ -92,6 +95,30 @@ func (s *Store) migrateFolders() error {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(2, ?)`, nowString()); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) migrateEndpointChildFolders() error {
+	var migrated int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 3`).Scan(&migrated); err != nil || migrated > 0 {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE mock_folders ADD COLUMN parent_endpoint_id TEXT REFERENCES mock_endpoints(id) ON DELETE SET NULL`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_mock_folders_endpoint_parent ON mock_folders(parent_endpoint_id,name)`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(3, ?)`, nowString()); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -245,7 +272,7 @@ func (s *Store) listEndpoints(search, method, enabled string, folderID *string) 
 }
 
 func (s *Store) ListFolders() ([]Folder, error) {
-	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.folder_id=f.id) FROM mock_folders f ORDER BY f.parent_id,f.name,f.rowid`)
+	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.folder_id=f.id) FROM mock_folders f ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.name,f.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -253,13 +280,16 @@ func (s *Store) ListFolders() ([]Folder, error) {
 	folders := []Folder{}
 	for rows.Next() {
 		var folder Folder
-		var parentID sql.NullString
+		var parentID, parentEndpointID sql.NullString
 		var created, updated string
-		if err := rows.Scan(&folder.ID, &parentID, &folder.Name, &created, &updated, &folder.EndpointCount); err != nil {
+		if err := rows.Scan(&folder.ID, &parentID, &parentEndpointID, &folder.Name, &created, &updated, &folder.EndpointCount); err != nil {
 			return nil, err
 		}
 		if parentID.Valid {
 			folder.ParentID = &parentID.String
+		}
+		if parentEndpointID.Valid {
+			folder.ParentEndpointID = &parentEndpointID.String
 		}
 		folder.CreatedAt, folder.UpdatedAt = mustTime(created), mustTime(updated)
 		folders = append(folders, folder)
@@ -274,6 +304,9 @@ func (s *Store) FolderExists(id string) (bool, error) {
 }
 
 func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
+	if input.ParentID != nil && *input.ParentID != "" && input.ParentEndpointID != nil && *input.ParentEndpointID != "" {
+		return Folder{}, errors.New("folder may have only one parent")
+	}
 	if input.ParentID != nil && *input.ParentID != "" {
 		var exists int
 		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, *input.ParentID).Scan(&exists); err != nil {
@@ -285,11 +318,22 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 	} else {
 		input.ParentID = nil
 	}
+	if input.ParentEndpointID != nil && *input.ParentEndpointID != "" {
+		var exists int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE id=?`, *input.ParentEndpointID).Scan(&exists); err != nil {
+			return Folder{}, err
+		}
+		if exists == 0 {
+			return Folder{}, sql.ErrNoRows
+		}
+	} else {
+		input.ParentEndpointID = nil
+	}
 	now, id := nowString(), uuid.NewString()
-	if _, err := s.db.Exec(`INSERT INTO mock_folders(id,parent_id,name,created_at,updated_at) VALUES(?,?,?,?,?)`, id, input.ParentID, input.Name, now, now); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO mock_folders(id,parent_id,parent_endpoint_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)`, id, input.ParentID, input.ParentEndpointID, input.Name, now, now); err != nil {
 		return Folder{}, err
 	}
-	return Folder{ID: id, ParentID: input.ParentID, Name: input.Name, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, nil
+	return Folder{ID: id, ParentID: input.ParentID, ParentEndpointID: input.ParentEndpointID, Name: input.Name, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, nil
 }
 
 func (s *Store) RenameFolder(id, name string) (bool, error) {
@@ -302,23 +346,34 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var parentID sql.NullString
-	if err := tx.QueryRow(`SELECT parent_id FROM mock_folders WHERE id=?`, id).Scan(&parentID); errors.Is(err, sql.ErrNoRows) {
+	var parentID, parentEndpointID sql.NullString
+	if err := tx.QueryRow(`SELECT parent_id,parent_endpoint_id FROM mock_folders WHERE id=?`, id).Scan(&parentID, &parentEndpointID); errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return false, nil
 	} else if err != nil {
 		tx.Rollback()
 		return false, err
 	}
-	var target any
+	var promotedFolderParent, promotedEndpointParent, endpointFolderID any
 	if parentID.Valid {
-		target = parentID.String
+		promotedFolderParent = parentID.String
+		endpointFolderID = parentID.String
+	} else if parentEndpointID.Valid {
+		promotedEndpointParent = parentEndpointID.String
+		var parentFolderID sql.NullString
+		if err := tx.QueryRow(`SELECT folder_id FROM mock_endpoints WHERE id=?`, parentEndpointID.String).Scan(&parentFolderID); err != nil {
+			tx.Rollback()
+			return false, err
+		}
+		if parentFolderID.Valid {
+			endpointFolderID = parentFolderID.String
+		}
 	}
-	if _, err := tx.Exec(`UPDATE mock_endpoints SET folder_id=? WHERE folder_id=?`, target, id); err != nil {
+	if _, err := tx.Exec(`UPDATE mock_endpoints SET folder_id=? WHERE folder_id=?`, endpointFolderID, id); err != nil {
 		tx.Rollback()
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE mock_folders SET parent_id=?,updated_at=? WHERE parent_id=?`, target, nowString(), id); err != nil {
+	if _, err := tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=?,updated_at=? WHERE parent_id=?`, promotedFolderParent, promotedEndpointParent, nowString(), id); err != nil {
 		tx.Rollback()
 		return false, err
 	}
@@ -336,6 +391,30 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 		return false, err
 	}
 	return deleted, nil
+}
+
+func (s *Store) ManagementTree() (ManagementTree, error) {
+	folders, err := s.ListFolders()
+	if err != nil {
+		return ManagementTree{}, err
+	}
+	endpoints, err := s.ListEndpoints("", "", "")
+	if err != nil {
+		return ManagementTree{}, err
+	}
+	tree := ManagementTree{Folders: folders, Endpoints: make([]TreeEndpoint, 0, len(endpoints))}
+	for _, endpoint := range endpoints {
+		variants, err := s.listVariants(endpoint.ID)
+		if err != nil {
+			return ManagementTree{}, err
+		}
+		nodes := make([]TreeVariant, 0, len(variants))
+		for _, variant := range variants {
+			nodes = append(nodes, TreeVariant{ID: variant.ID, Name: variant.Name, Enabled: variant.Enabled, Position: variant.Position})
+		}
+		tree.Endpoints = append(tree.Endpoints, TreeEndpoint{ID: endpoint.ID, Name: endpoint.Name, Method: endpoint.Method, Path: endpoint.Path, Enabled: endpoint.Enabled, FolderID: endpoint.FolderID, Variants: nodes})
+	}
+	return tree, nil
 }
 
 type endpointScanner interface{ Scan(...any) error }

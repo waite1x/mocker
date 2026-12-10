@@ -19,12 +19,12 @@ import type { TFunction } from "i18next";
 
 const methods: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 
-export function EndpointEditor({ id }: { id?: string }) {
+export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDeleted }: { id?: string; embedded?: boolean; folderId?: string; onSaved?: (id: string) => void; onDeleted?: () => void }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const { t } = usePreferences();
-  const [form, setForm] = useState({ ...EMPTY_ENDPOINT, folderId: searchParams.get("folderId") ?? "root" });
+  const [form, setForm] = useState({ ...EMPTY_ENDPOINT, folderId: folderId ?? searchParams.get("folderId") ?? "root" });
   const [detail, setDetail] = useState<MockEndpointDetail | null>(null);
   const [folders, setFolders] = useState<MockFolder[]>([]);
   const [loading, setLoading] = useState(Boolean(id));
@@ -54,7 +54,13 @@ export function EndpointEditor({ id }: { id?: string }) {
     try {
       const response = await api<{ data: { id: string } }>(id ? `/api/endpoints/${id}` : "/api/endpoints", { method: id ? "PUT" : "POST", body: JSON.stringify(form) });
       toast.success(id ? t("endpoint.endpointUpdated") : t("endpoint.endpointCreated"));
-      if (!id) navigate(`/mocks/${response.data.id}${returnQuery}`); else await reload();
+      if (!id) {
+        if (onSaved) onSaved(response.data.id);
+        else navigate(`/mocks/${response.data.id}${returnQuery}`);
+      } else {
+        await reload();
+        onSaved?.(id);
+      }
     } catch (error) { toast.error(error instanceof Error ? error.message : t("common.saveFailed")); }
     finally { setSaving(false); }
   }
@@ -67,7 +73,7 @@ export function EndpointEditor({ id }: { id?: string }) {
 
   async function deleteEndpoint() {
     if (!id || !window.confirm(t("endpoint.deletingEndpoint"))) return;
-    try { await api(`/api/endpoints/${id}`, { method: "DELETE" }); toast.success(t("endpoint.endpointDeleted")); navigate(`/mocks${returnQuery}`); }
+    try { await api(`/api/endpoints/${id}`, { method: "DELETE" }); toast.success(t("endpoint.endpointDeleted")); if (onDeleted) onDeleted(); else navigate(`/mocks${returnQuery}`); }
     catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed")); }
   }
 
@@ -93,7 +99,7 @@ export function EndpointEditor({ id }: { id?: string }) {
 
   if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">{t("endpoint.loadingEndpoint")}</div>;
   return <div className="space-y-6">
-    <PageHeading title={id ? t("endpoint.endpointSettings") : t("common.newApi")} description={t("endpoint.defineUnique")} actions={<Button variant="outline" render={<Link to={`/mocks${returnQuery}`} />}><ArrowLeft />{t("common.backList")}</Button>} />
+    <PageHeading title={id ? t("endpoint.endpointSettings") : t("common.newApi")} description={t("endpoint.defineUnique")} actions={!embedded && <Button variant="outline" render={<Link to={`/mocks${returnQuery}`} />}><ArrowLeft />{t("common.backList")}</Button>} />
     <form onSubmit={save}>
       <Card><CardHeader><CardTitle className="text-base">{t("endpoint.level1")}</CardTitle><CardDescription>{t("endpoint.eachMethod")}</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
         <Field label={t("endpoint.endpointName")}><Input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required maxLength={100} /></Field>
@@ -106,7 +112,7 @@ export function EndpointEditor({ id }: { id?: string }) {
       </CardContent></Card>
     </form>
 
-    {id && detail && <Card><CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base">{t("endpoint.level2")}</CardTitle><CardDescription>{t("endpoint.conditionsChecked")}</CardDescription></div><Button render={<Link to={`/mocks/${id}/variants/new${returnQuery}`} />}><Plus />{t("common.addResponse")}</Button></CardHeader><CardContent>
+    {id && detail && !embedded && <Card><CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base">{t("endpoint.level2")}</CardTitle><CardDescription>{t("endpoint.conditionsChecked")}</CardDescription></div><Button render={<Link to={`/mocks/${id}/variants/new${returnQuery}`} />}><Plus />{t("common.addResponse")}</Button></CardHeader><CardContent>
       {!detail.variants.length ? <div className="rounded-md border border-dashed p-8 text-center"><p className="font-medium">{t("endpoint.endpointHas")}</p><p className="mt-1 text-sm text-muted-foreground">{t("endpoint.addResponse")}</p><Button className="mt-4" render={<Link to={`/mocks/${id}/variants/new${returnQuery}`} />}><Plus />{t("endpoint.addFirst")}</Button></div> : <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead className="w-16">{t("endpoint.order")}</TableHead><TableHead>{t("common.responseVariants")}</TableHead><TableHead>{t("endpoint.matchConditions")}</TableHead><TableHead>{t("endpoint.response")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead className="w-40" /></TableRow></TableHeader><TableBody>{detail.variants.map((variant, index) => <TableRow key={variant.id}>
         <TableCell><div className="flex items-center gap-1"><Button type="button" variant="ghost" size="icon-xs" aria-label={t("endpoint.moveUp")} disabled={index === 0} onClick={() => void moveVariant(index, -1)}><ArrowUp /></Button><Button type="button" variant="ghost" size="icon-xs" aria-label={t("endpoint.moveDown")} disabled={index === detail.variants.length - 1} onClick={() => void moveVariant(index, 1)}><ArrowDown /></Button></div></TableCell>
         <TableCell><Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`} className="font-medium hover:underline">{variant.name}</Link>{index === 0 && variant.enabled && <Badge className="ml-2" variant="secondary">{t("endpoint.priority")}</Badge>}</TableCell>

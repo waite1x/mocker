@@ -32,6 +32,7 @@ export default function SettingsPage() {
         <ApiRow path="/api/endpoints/:id" method="GET / PUT / DELETE" text={t("settings.readUpdate")} />
         <ApiRow path="/api/folders" method="GET / POST" text={t("settings.folderListCreate")} />
         <ApiRow path="/api/folders/:id" method="PUT / DELETE" text={t("settings.folderRenameDelete")} />
+        <ApiRow path="/api/tree" method="GET" text={t("settings.apiTree")} />
         <ApiRow path="/api/endpoints/:id/variants" method="POST" text={t("settings.addConditional")} />
         <ApiRow path="/api/endpoints/:id/variants/:variantId" method="GET / PUT / DELETE" text={t("settings.readUpdateDelete")} />
         <ApiRow path="/api/endpoints/:id/variants/reorder" method="POST" text={t("settings.reorderResponse")} />
