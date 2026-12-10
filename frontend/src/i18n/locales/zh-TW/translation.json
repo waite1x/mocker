@@ -1,15 +1,18 @@
 {
   "app": {
+    "dark": "深色",
     "editMock": "編輯 Mock API",
     "english": "English",
     "home": "返回總覽",
     "language": "語言",
+    "light": "淺色",
     "localDevelopment": "本地開發工具",
     "name": "Mock API Studio",
     "pageNot": "找不到這個頁面",
     "rulesMatched": "規則按列表順序匹配",
-    "serviceReady": "服務已就緒",
     "simplified": "簡體中文",
+    "system": "跟隨系統",
+    "theme": "主題",
     "traditional": "繁體中文"
   },
   "common": {
@@ -45,8 +48,6 @@
     "saving": "儲存中…",
     "settings": "服務設定",
     "status": "狀態",
-    "switchDark": "切換到深色模式",
-    "switchLight": "切換到淺色模式",
     "updateFailed": "更新失敗"
   },
   "conditions": {

@@ -2,16 +2,19 @@
 export default interface Resources {
   "translation": {
     "app": {
+      "dark": "Dark",
       "editMock": "Edit Mock API",
       "english": "English",
       "home": "Back to overview",
       "language": "Language",
+      "light": "Light",
       "localDevelopment": "Local development tool",
       "name": "Mock API Studio",
       "pageNot": "Page not found",
       "rulesMatched": "Rules are matched in list order",
-      "serviceReady": "Service is ready",
       "simplified": "简体中文",
+      "system": "Follow system",
+      "theme": "Theme",
       "traditional": "繁體中文"
     },
     "common": {
@@ -47,8 +50,6 @@ export default interface Resources {
       "saving": "Saving…",
       "settings": "Settings",
       "status": "Status",
-      "switchDark": "Switch to dark mode",
-      "switchLight": "Switch to light mode",
       "updateFailed": "Update failed"
     },
     "conditions": {

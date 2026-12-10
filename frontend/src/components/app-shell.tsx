@@ -1,11 +1,11 @@
 import { Link, useLocation } from "react-router-dom";
-import { Activity, Braces, CircleHelp, House, Layers3, Moon, Settings2, Sun } from "lucide-react";
+import { Activity, Braces, CircleHelp, House, Layers3, Settings2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { usePreferences, type Locale } from "@/lib/preferences";
+import { usePreferences, type Locale, type Theme } from "@/lib/preferences";
 
 export function AppShell({ children, endpoint }: { children: React.ReactNode; endpoint: string }) {
   const { pathname } = useLocation();
-  const { locale, setLocale, theme, toggleTheme, t } = usePreferences();
+  const { locale, setLocale, theme, setTheme, t } = usePreferences();
   const navItems = [
     { href: "/", label: t("common.overview"), icon: House },
     { href: "/mocks", label: t("common.manageApis"), icon: Braces },
@@ -42,9 +42,9 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
             <select aria-label={t("app.language")} value={locale} onChange={(event) => setLocale(event.target.value as Locale)} className="h-9 rounded-md border bg-background px-2 text-xs font-normal">
               <option value="en">{t("app.english")}</option><option value="zh-CN">{t("app.simplified")}</option><option value="zh-TW">{t("app.traditional")}</option>
             </select>
-            <button type="button" onClick={toggleTheme} aria-label={t(theme === "light" ? "common.switchDark" : "common.switchLight")} title={t(theme === "light" ? "common.switchDark" : "common.switchLight")} className="inline-flex size-9 items-center justify-center rounded-md border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-              {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
-            </button>
+            <select aria-label={t("app.theme")} value={theme} onChange={(event) => setTheme(event.target.value as Theme)} className="h-9 rounded-md border bg-background px-2 text-xs font-normal">
+              <option value="light">{t("app.light")}</option><option value="dark">{t("app.dark")}</option><option value="system">{t("app.system")}</option>
+            </select>
           </div>
         </header>
         <div className="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">{children}</div>

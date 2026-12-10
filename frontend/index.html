@@ -8,10 +8,10 @@
     <title>Mock API Studio</title>
     <script>
       try {
-        if (localStorage.getItem("mock-api-theme") === "dark") {
-          document.documentElement.classList.add("dark");
-          document.documentElement.style.colorScheme = "dark";
-        }
+        const preference = localStorage.getItem("mock-api-theme");
+        const dark = preference === "dark" || (preference === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+        document.documentElement.style.colorScheme = dark ? "dark" : "light";
       } catch {}
     </script>
   </head>

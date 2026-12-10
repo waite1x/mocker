@@ -3,18 +3,19 @@ import { useTranslation } from "react-i18next";
 import i18n, { type Locale } from "@/i18n";
 
 export type { Locale } from "@/i18n";
-export type Theme = "light" | "dark";
+export type Theme = "light" | "dark" | "system";
 
 type ThemePreferences = {
   theme: Theme;
-  toggleTheme: () => void;
+  setTheme: (theme: Theme) => void;
 };
 
 const ThemeContext = createContext<ThemePreferences | null>(null);
 
 function readTheme(): Theme {
   try {
-    return window.localStorage.getItem("mock-api-theme") === "dark" ? "dark" : "light";
+    const stored = window.localStorage.getItem("mock-api-theme");
+    return stored === "dark" || stored === "system" ? stored : "light";
   } catch {
     return "light";
   }
@@ -24,18 +25,27 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(readTheme);
 
   useEffect(() => {
-    document.documentElement.classList.toggle("dark", theme === "dark");
-    document.documentElement.style.colorScheme = theme;
+    const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = () => {
+      const resolvedTheme = theme === "system" ? (systemTheme.matches ? "dark" : "light") : theme;
+      document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+      document.documentElement.style.colorScheme = resolvedTheme;
+    };
+
+    applyTheme();
+    if (theme === "system") systemTheme.addEventListener("change", applyTheme);
     try {
       window.localStorage.setItem("mock-api-theme", theme);
     } catch {
       // Theme still works for this session when browser storage is unavailable.
     }
+
+    return () => systemTheme.removeEventListener("change", applyTheme);
   }, [theme]);
 
   const value = useMemo<ThemePreferences>(() => ({
     theme,
-    toggleTheme: () => setTheme((current) => current === "light" ? "dark" : "light"),
+    setTheme,
   }), [theme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
