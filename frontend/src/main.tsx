@@ -10,6 +10,7 @@ import { Toaster } from "@/components/ui/sonner";
 import Home from "@/app/page";
 import SettingsPage from "@/app/settings/page";
 import { appBasePath, mockPrefix } from "@/lib/utils";
+import { PreferencesProvider, usePreferences } from "@/lib/preferences";
 import "@/app/globals.css";
 
 function EditEndpointRoute() {
@@ -28,13 +29,15 @@ function EditVariantRoute() {
 }
 
 function NotFound() {
-  return <div className="py-16 text-center"><h1 className="text-xl font-semibold">找不到这个页面</h1><Link className="mt-3 inline-block text-sm underline" to="/">返回总览</Link></div>;
+  const { t } = usePreferences();
+  return <div className="py-16 text-center"><h1 className="text-xl font-semibold">{t("找不到这个页面")}</h1><Link className="mt-3 inline-block text-sm underline" to="/">{t("返回总览")}</Link></div>;
 }
 
 function RoutedApp() {
   const location = useLocation();
-  const titles: Record<string, string> = { "/": "总览", "/mocks": "Mock API", "/mocks/new": "新建 Mock API", "/requests": "请求记录", "/settings": "服务设置" };
-  const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? "条件响应" : location.pathname.startsWith("/mocks/") ? "编辑 Mock API" : "Mock API Studio");
+  const { t } = usePreferences();
+  const titles: Record<string, string> = { "/": t("总览"), "/mocks": t("管理 API"), "/mocks/new": t("新建 Mock API"), "/requests": t("请求记录"), "/settings": t("服务设置") };
+  const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("条件响应") : location.pathname.startsWith("/mocks/") ? t("编辑 Mock API") : "Mock API Studio");
   document.title = `${title} · Mock API Studio`;
   return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}>
     <Routes>
@@ -52,7 +55,7 @@ function RoutedApp() {
 }
 
 function App() {
-  return <BrowserRouter basename={appBasePath() || "/"}><RoutedApp /><Toaster richColors position="top-right" /></BrowserRouter>;
+  return <PreferencesProvider><BrowserRouter basename={appBasePath() || "/"}><RoutedApp /><Toaster richColors position="top-right" /></BrowserRouter></PreferencesProvider>;
 }
 
 createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
