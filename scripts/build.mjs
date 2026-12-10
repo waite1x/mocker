@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 const root = process.cwd();
 const frontendDist = resolve(root, "frontend/dist");
 const embeddedDist = resolve(root, "backend/web/dist");
+const windowsGuiFlags = process.platform === "win32" ? ["-ldflags", "-H=windowsgui"] : [];
 
 function run(command, args, cwd = root) {
   const result = spawnSync(command, args, {
@@ -31,6 +32,7 @@ run(
   [
     "build",
     "-trimpath",
+    ...windowsGuiFlags,
     "-o",
     resolve(root, process.platform === "win32" ? "mock-api.exe" : "mock-api"),
     "./cmd/server",

@@ -16,6 +16,8 @@ pnpm build
 
 Run `.\mock-api.exe` on Windows or `./mock-api` on macOS/Linux, then open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock`. Root `pnpm build` builds the frontend, copies its output into the Go embed directory, and creates one executable. For frontend development, start the Go API with `pnpm start:backend` and the Vite server with `pnpm dev`; Vite proxies API calls to Go.
 
+On Windows, `pnpm build` creates a GUI-subsystem executable. Double-clicking `mock-api.exe` runs the server in the background without a console window and opens the management page in the default browser. Server logs are written to `%APPDATA%\MockAPIStudio\server.log`; stop the process from Task Manager.
+
 ## Docker deployment
 
 Build and start the production container with Docker Compose:
