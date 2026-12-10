@@ -238,8 +238,8 @@ func (s *Store) GetEndpoint(id string) (EndpointDetail, bool, error) {
 func (s *Store) GetVariant(endpointID, variantID string) (Variant, bool, error) {
 	var item Variant
 	var enabled int
-	var data, created, updated string
-	err := s.db.QueryRow(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at FROM mock_variants WHERE endpoint_id=? AND id=?`, endpointID, variantID).Scan(&item.ID, &item.EndpointID, &item.Name, &enabled, &item.Position, &data, &created, &updated)
+	var name, data, created, updated string
+	err := s.db.QueryRow(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at FROM mock_variants WHERE endpoint_id=? AND id=?`, endpointID, variantID).Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
 	}
@@ -250,6 +250,7 @@ func (s *Store) GetVariant(endpointID, variantID string) (Variant, bool, error) 
 	if err := decodeVariantData(data, &item.VariantInput); err != nil {
 		return item, false, err
 	}
+	item.VariantInput.Name = name
 	item.Enabled = enabled != 0
 	return item, true, nil
 }
@@ -615,14 +616,15 @@ func (s *Store) listVariants(endpointID string) ([]Variant, error) {
 	for rows.Next() {
 		var item Variant
 		var enabled int
-		var data, created, updated string
-		if err := rows.Scan(&item.ID, &item.EndpointID, &item.Name, &enabled, &item.Position, &data, &created, &updated); err != nil {
+		var name, data, created, updated string
+		if err := rows.Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated); err != nil {
 			return nil, err
 		}
 		item.CreatedAt, item.UpdatedAt = mustTime(created), mustTime(updated)
 		if err := decodeVariantData(data, &item.VariantInput); err != nil {
 			return nil, err
 		}
+		item.VariantInput.Name = name
 		item.Enabled = enabled != 0
 		result = append(result, item)
 	}
