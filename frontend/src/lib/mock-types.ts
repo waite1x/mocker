@@ -23,6 +23,7 @@ export type MockFolder = {
   parentEndpointId: string | null;
   name: string;
   endpointCount: number;
+  variantCount: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -34,7 +35,7 @@ export type MockTreeEndpoint = {
   path: string;
   enabled: boolean;
   folderId: string | null;
-  variants: Array<{ id: string; name: string; enabled: boolean; position: number }>;
+  variants: Array<{ id: string; name: string; enabled: boolean; position: number; folderId: string | null }>;
 };
 
 export type MockManagementTree = { folders: MockFolder[]; endpoints: MockTreeEndpoint[] };
@@ -42,6 +43,7 @@ export type MockManagementTree = { folders: MockFolder[]; endpoints: MockTreeEnd
 export type MockVariant = {
   id: string;
   endpointId: string;
+  folderId: string | null;
   name: string;
   enabled: boolean;
   query: MatchCondition[];

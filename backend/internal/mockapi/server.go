@@ -235,13 +235,13 @@ func (s *Server) createEndpoint(c *gin.Context) {
 		return
 	}
 	if input.FolderID != nil && *input.FolderID != "" && *input.FolderID != "root" {
-		exists, err := s.store.FolderExists(*input.FolderID)
+		canContain, err := s.store.FolderCanContainEndpoints(*input.FolderID)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Could not validate folder"})
 			return
 		}
-		if !exists {
-			c.JSON(404, gin.H{"error": "Folder not found"})
+		if !canContain {
+			c.JSON(422, gin.H{"error": "API-owned folders only accept response conditions"})
 			return
 		}
 	}
@@ -277,13 +277,13 @@ func (s *Server) updateEndpoint(c *gin.Context) {
 		return
 	}
 	if input.FolderID != nil && *input.FolderID != "" && *input.FolderID != "root" {
-		exists, err := s.store.FolderExists(*input.FolderID)
+		canContain, err := s.store.FolderCanContainEndpoints(*input.FolderID)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "Could not validate folder"})
 			return
 		}
-		if !exists {
-			c.JSON(404, gin.H{"error": "Folder not found"})
+		if !canContain {
+			c.JSON(422, gin.H{"error": "API-owned folders only accept response conditions"})
 			return
 		}
 	}
@@ -366,6 +366,17 @@ func (s *Server) createVariant(c *gin.Context) {
 		writeFailure(c, err)
 		return
 	}
+	if input.FolderID != nil && *input.FolderID != "" {
+		belongs, err := s.store.FolderBelongsToEndpoint(*input.FolderID, c.Param("id"))
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Could not validate response folder"})
+			return
+		}
+		if !belongs {
+			c.JSON(422, gin.H{"error": "Response folder must belong to this API"})
+			return
+		}
+	}
 	item, found, err := s.store.CreateVariant(c.Param("id"), input)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Could not create response variant"})
@@ -400,6 +411,17 @@ func (s *Server) updateVariant(c *gin.Context) {
 	if err := validateVariant(&input); err != nil {
 		writeFailure(c, err)
 		return
+	}
+	if input.FolderID != nil && *input.FolderID != "" {
+		belongs, err := s.store.FolderBelongsToEndpoint(*input.FolderID, c.Param("id"))
+		if err != nil {
+			c.JSON(500, gin.H{"error": "Could not validate response folder"})
+			return
+		}
+		if !belongs {
+			c.JSON(422, gin.H{"error": "Response folder must belong to this API"})
+			return
+		}
 	}
 	item, found, err := s.store.UpdateVariant(c.Param("id"), c.Param("variantId"), input)
 	if err != nil {
@@ -530,13 +552,13 @@ func (s *Server) importEndpoints(c *gin.Context) {
 	if c.Request.URL.Query().Has("folderId") {
 		value := c.Query("folderId")
 		if value != "" && value != "root" {
-			exists, err := s.store.FolderExists(value)
+			canContain, err := s.store.FolderCanContainEndpoints(value)
 			if err != nil {
 				c.JSON(500, gin.H{"error": "Could not validate folder"})
 				return
 			}
-			if !exists {
-				c.JSON(404, gin.H{"error": "Folder not found"})
+			if !canContain {
+				c.JSON(422, gin.H{"error": "API-owned folders only accept response conditions"})
 				return
 			}
 			folderID = &value

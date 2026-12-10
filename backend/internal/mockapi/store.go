@@ -74,7 +74,10 @@ func (s *Store) initialize() error {
 	if err := s.migrateFolders(); err != nil {
 		return err
 	}
-	return s.migrateEndpointChildFolders()
+	if err := s.migrateEndpointChildFolders(); err != nil {
+		return err
+	}
+	return s.migrateVariantFolders()
 }
 
 func (s *Store) migrateFolders() error {
@@ -119,6 +122,40 @@ func (s *Store) migrateEndpointChildFolders() error {
 		return err
 	}
 	if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(3, ?)`, nowString()); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) migrateVariantFolders() error {
+	var migrated int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 4`).Scan(&migrated); err != nil || migrated > 0 {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE mock_variants ADD COLUMN folder_id TEXT REFERENCES mock_folders(id) ON DELETE SET NULL`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS idx_mock_variants_folder ON mock_variants(folder_id,endpoint_id,position)`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=(SELECT owner.parent_endpoint_id FROM mock_folders owner WHERE owner.id=mock_folders.parent_id) WHERE parent_id IN (SELECT id FROM mock_folders WHERE parent_endpoint_id IS NOT NULL)`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	// Folders owned by an API group its response conditions; legacy APIs accidentally
+	// placed in such folders are promoted to the owning API's own folder or the root.
+	if _, err := tx.Exec(`UPDATE mock_endpoints SET folder_id=(SELECT CASE WHEN owner.folder_id IN (SELECT id FROM mock_folders WHERE parent_endpoint_id IS NOT NULL) THEN NULL ELSE owner.folder_id END FROM mock_folders f JOIN mock_endpoints owner ON owner.id=f.parent_endpoint_id WHERE f.id=mock_endpoints.folder_id) WHERE folder_id IN (SELECT id FROM mock_folders WHERE parent_endpoint_id IS NOT NULL)`); err != nil {
+		tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(4, ?)`, nowString()); err != nil {
 		tx.Rollback()
 		return err
 	}
@@ -272,7 +309,7 @@ func (s *Store) listEndpoints(search, method, enabled string, folderID *string) 
 }
 
 func (s *Store) ListFolders() ([]Folder, error) {
-	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.folder_id=f.id) FROM mock_folders f ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.name,f.rowid`)
+	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.folder_id=f.id),(SELECT COUNT(*) FROM mock_variants v WHERE v.folder_id=f.id) FROM mock_folders f ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.name,f.rowid`)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +319,7 @@ func (s *Store) ListFolders() ([]Folder, error) {
 		var folder Folder
 		var parentID, parentEndpointID sql.NullString
 		var created, updated string
-		if err := rows.Scan(&folder.ID, &parentID, &parentEndpointID, &folder.Name, &created, &updated, &folder.EndpointCount); err != nil {
+		if err := rows.Scan(&folder.ID, &parentID, &parentEndpointID, &folder.Name, &created, &updated, &folder.EndpointCount, &folder.VariantCount); err != nil {
 			return nil, err
 		}
 		if parentID.Valid {
@@ -308,11 +345,11 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 		return Folder{}, errors.New("folder may have only one parent")
 	}
 	if input.ParentID != nil && *input.ParentID != "" {
-		var exists int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, *input.ParentID).Scan(&exists); err != nil {
+		var exists, endpointOwned int
+		if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(MAX(parent_endpoint_id IS NOT NULL),0) FROM mock_folders WHERE id=?`, *input.ParentID).Scan(&exists, &endpointOwned); err != nil {
 			return Folder{}, err
 		}
-		if exists == 0 {
+		if exists == 0 || endpointOwned != 0 {
 			return Folder{}, sql.ErrNoRows
 		}
 	} else {
@@ -334,6 +371,25 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 		return Folder{}, err
 	}
 	return Folder{ID: id, ParentID: input.ParentID, ParentEndpointID: input.ParentEndpointID, Name: input.Name, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, nil
+}
+
+func (s *Store) FolderCanContainEndpoints(id string) (bool, error) {
+	var parentEndpointID sql.NullString
+	var exists int
+	err := s.db.QueryRow(`SELECT parent_endpoint_id,1 FROM mock_folders WHERE id=?`, id).Scan(&parentEndpointID, &exists)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && !parentEndpointID.Valid, err
+}
+
+func (s *Store) FolderBelongsToEndpoint(folderID, endpointID string) (bool, error) {
+	var ownerID sql.NullString
+	err := s.db.QueryRow(`SELECT parent_endpoint_id FROM mock_folders WHERE id=?`, folderID).Scan(&ownerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && ownerID.Valid && ownerID.String == endpointID, err
 }
 
 func (s *Store) RenameFolder(id, name string) (bool, error) {
@@ -410,7 +466,7 @@ func (s *Store) ManagementTree() (ManagementTree, error) {
 		}
 		nodes := make([]TreeVariant, 0, len(variants))
 		for _, variant := range variants {
-			nodes = append(nodes, TreeVariant{ID: variant.ID, Name: variant.Name, Enabled: variant.Enabled, Position: variant.Position})
+			nodes = append(nodes, TreeVariant{ID: variant.ID, Name: variant.Name, Enabled: variant.Enabled, Position: variant.Position, FolderID: variant.FolderID})
 		}
 		tree.Endpoints = append(tree.Endpoints, TreeEndpoint{ID: endpoint.ID, Name: endpoint.Name, Method: endpoint.Method, Path: endpoint.Path, Enabled: endpoint.Enabled, FolderID: endpoint.FolderID, Variants: nodes})
 	}
@@ -465,7 +521,8 @@ func (s *Store) GetVariant(endpointID, variantID string) (Variant, bool, error) 
 	var item Variant
 	var enabled int
 	var name, data, created, updated string
-	err := s.db.QueryRow(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at FROM mock_variants WHERE endpoint_id=? AND id=?`, endpointID, variantID).Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated)
+	var folderID sql.NullString
+	err := s.db.QueryRow(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id FROM mock_variants WHERE endpoint_id=? AND id=?`, endpointID, variantID).Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated, &folderID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
 	}
@@ -478,6 +535,9 @@ func (s *Store) GetVariant(endpointID, variantID string) (Variant, bool, error) 
 	}
 	item.VariantInput.Name = name
 	item.Enabled = enabled != 0
+	if folderID.Valid {
+		item.FolderID = &folderID.String
+	}
 	return item, true, nil
 }
 
@@ -563,12 +623,15 @@ func (s *Store) UpdateVariant(endpointID, variantID string, input VariantInput) 
 	if err != nil || !ok {
 		return old, ok, err
 	}
+	if input.FolderID == nil {
+		input.FolderID = old.FolderID
+	}
 	data, err := encodeVariantData(input)
 	if err != nil {
 		return old, true, err
 	}
 	now := nowString()
-	_, err = s.db.Exec(`UPDATE mock_variants SET name=?,enabled=?,data=?,updated_at=? WHERE endpoint_id=? AND id=?`, input.Name, input.Enabled, data, now, endpointID, variantID)
+	_, err = s.db.Exec(`UPDATE mock_variants SET name=?,enabled=?,data=?,folder_id=?,updated_at=? WHERE endpoint_id=? AND id=?`, input.Name, input.Enabled, data, nullableID(input.FolderID), now, endpointID, variantID)
 	if err != nil {
 		return old, true, err
 	}
@@ -676,7 +739,9 @@ func (s *Store) ExportEndpoints() ([]EndpointBundle, error) {
 		}
 		bundle.Variants = make([]VariantInput, 0, len(variants))
 		for _, variant := range variants {
-			bundle.Variants = append(bundle.Variants, variant.VariantInput)
+			input := variant.VariantInput
+			input.FolderID = nil
+			bundle.Variants = append(bundle.Variants, input)
 		}
 		result = append(result, bundle)
 	}
@@ -709,6 +774,7 @@ func (s *Store) ImportEndpointsInFolder(bundles []EndpointBundle, folderID *stri
 			return err
 		}
 		for position, input := range bundle.Variants {
+			input.FolderID = nil
 			if err := insertVariant(tx, id, input, position, now, uuid.NewString()); err != nil {
 				tx.Rollback()
 				return err
@@ -915,7 +981,7 @@ func (s *Store) requestLogRows(query string) ([]RequestLog, error) {
 }
 
 func (s *Store) listVariants(endpointID string) ([]Variant, error) {
-	rows, err := s.db.Query(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at FROM mock_variants WHERE endpoint_id=? ORDER BY position ASC,rowid ASC`, endpointID)
+	rows, err := s.db.Query(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id FROM mock_variants WHERE endpoint_id=? ORDER BY position ASC,rowid ASC`, endpointID)
 	if err != nil {
 		return nil, err
 	}
@@ -925,7 +991,8 @@ func (s *Store) listVariants(endpointID string) ([]Variant, error) {
 		var item Variant
 		var enabled int
 		var name, data, created, updated string
-		if err := rows.Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated); err != nil {
+		var folderID sql.NullString
+		if err := rows.Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated, &folderID); err != nil {
 			return nil, err
 		}
 		item.CreatedAt, item.UpdatedAt = mustTime(created), mustTime(updated)
@@ -934,6 +1001,9 @@ func (s *Store) listVariants(endpointID string) ([]Variant, error) {
 		}
 		item.VariantInput.Name = name
 		item.Enabled = enabled != 0
+		if folderID.Valid {
+			item.FolderID = &folderID.String
+		}
 		result = append(result, item)
 	}
 	return result, rows.Err()
@@ -948,7 +1018,7 @@ func insertVariant(ex execer, endpointID string, input VariantInput, position in
 	if err != nil {
 		return err
 	}
-	_, err = ex.Exec(`INSERT INTO mock_variants(id,endpoint_id,name,enabled,position,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)`, id, endpointID, input.Name, input.Enabled, position, data, now, now)
+	_, err = ex.Exec(`INSERT INTO mock_variants(id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id) VALUES(?,?,?,?,?,?,?,?,?)`, id, endpointID, input.Name, input.Enabled, position, data, now, now, nullableID(input.FolderID))
 	return err
 }
 

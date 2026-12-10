@@ -20,13 +20,14 @@ import { usePreferences } from "@/lib/preferences";
 const responseTypes: ResponseType[] = ["json", "xml", "text", "file", "empty"];
 type VariantForm = Omit<MockVariant, "id" | "endpointId" | "position" | "createdAt" | "updatedAt">;
 
-export function VariantEditor({ endpointId, variantId, embedded = false, onSaved, onCancel }: { endpointId: string; variantId?: string; embedded?: boolean; onSaved?: (id: string) => void; onCancel?: () => void }) {
+export function VariantEditor({ endpointId, variantId, folderId, embedded = false, onSaved, onCancel }: { endpointId: string; variantId?: string; folderId?: string; embedded?: boolean; onSaved?: (id: string) => void; onCancel?: () => void }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const { t } = usePreferences();
   const [endpoint, setEndpoint] = useState<MockEndpointDetail | null>(null);
-  const [form, setForm] = useState<VariantForm>({ ...EMPTY_VARIANT });
+  const [form, setForm] = useState<VariantForm>({ ...EMPTY_VARIANT, folderId: folderId ?? null });
+  const [responseFolders, setResponseFolders] = useState<Array<{ id: string; name: string }>>([]);
   const [headerRows, setHeaderRows] = useState<Array<[string, string]>>([]);
   const [fileName, setFileName] = useState("");
   const [loading, setLoading] = useState(true);
@@ -38,6 +39,8 @@ export function VariantEditor({ endpointId, variantId, embedded = false, onSaved
       try {
         const parent = await api<{ data: MockEndpointDetail }>(`/api/endpoints/${endpointId}`);
         if (active) setEndpoint(parent.data);
+        const folders = await api<{ data: Array<{ id: string; name: string; parentEndpointId: string | null }> }>("/api/folders");
+        if (active) setResponseFolders(folders.data.filter((folder) => folder.parentEndpointId === endpointId));
         if (variantId) {
           const result = await api<{ data: MockVariant }>(`/api/endpoints/${endpointId}/variants/${variantId}`);
           if (active) {
@@ -82,6 +85,7 @@ export function VariantEditor({ endpointId, variantId, embedded = false, onSaved
     <Card><CardHeader><CardTitle className="text-base">{t("variant.endpoint")}</CardTitle><CardDescription>{t("variant.methodPath")}</CardDescription></CardHeader><CardContent className="flex flex-wrap items-center gap-3"><Badge variant="outline" className="font-mono">{endpoint.method}</Badge><code className="text-sm">{endpoint.path}</code><span className="text-sm text-muted-foreground">{endpoint.name}</span></CardContent></Card>
     <Card><CardHeader><CardTitle className="text-base">{t("variant.details")}</CardTitle><CardDescription>{t("variant.allConditions")}</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
       <Field label={t("variant.variantName")}><Input value={form.name} onChange={(event) => set("name", event.target.value)} required maxLength={100} /></Field>
+      {responseFolders.length > 0 && <Field label={t("folders.title")}><Select value={form.folderId || "root"} onValueChange={(value) => set("folderId", value === "root" ? "" : value ?? "")}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="root">{t("folders.root")}</SelectItem>{responseFolders.map((folder) => <SelectItem key={folder.id} value={folder.id}>{folder.name}</SelectItem>)}</SelectContent></Select></Field>}
       <Field label={t("common.enabled")}><div className="flex h-9 items-center gap-3"><Switch checked={form.enabled} onCheckedChange={(value) => set("enabled", value)} /><span className="text-sm text-muted-foreground">{t(form.enabled ? "common.includedMatching" : "common.disabled")}</span></div></Field>
     </CardContent></Card>
 

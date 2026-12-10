@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PageHeading } from "@/components/page-heading";
 import { usePreferences } from "@/lib/preferences";
+import { ConfirmDialog } from "@/components/managed-dialog";
 import type { TFunction } from "i18next";
 
 const methods: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
@@ -29,6 +30,7 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
   const [folders, setFolders] = useState<MockFolder[]>([]);
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
+  const [pendingConfirm, setPendingConfirm] = useState<{ description: string; onConfirm: () => void } | null>(null);
 
   async function reload() {
     if (!id) return;
@@ -37,7 +39,7 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
   }
   useEffect(() => {
     let active = true;
-    api<{ data: MockFolder[] }>("/api/folders").then(({ data }) => { if (active) setFolders(data); }).catch(() => undefined);
+    api<{ data: MockFolder[] }>("/api/folders").then(({ data }) => { if (active) setFolders(data.filter((folder) => !folder.parentEndpointId)); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -71,22 +73,25 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
     catch (error) { toast.error(error instanceof Error ? error.message : t("common.updateFailed")); }
   }
 
-  async function deleteEndpoint() {
-    if (!id || !window.confirm(t("endpoint.deletingEndpoint"))) return;
+  async function performDeleteEndpoint() {
+    if (!id) return;
     try { await api(`/api/endpoints/${id}`, { method: "DELETE" }); toast.success(t("endpoint.endpointDeleted")); if (onDeleted) onDeleted(); else navigate(`/mocks${returnQuery}`); }
     catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed")); }
   }
+
+  function deleteEndpoint() { setPendingConfirm({ description: t("endpoint.deletingEndpoint"), onConfirm: () => void performDeleteEndpoint() }); }
 
   async function toggleVariant(variant: MockVariantSummary, enabled: boolean) {
     try { await api(`/api/endpoints/${id}/variants/${variant.id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled }) }); await reload(); }
     catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.failedUpdate")); }
   }
 
-  async function removeVariant(variant: MockVariantSummary) {
-    if (!window.confirm(t("endpoint.deleteResponse", { name: variant.name }))) return;
+  async function performRemoveVariant(variant: MockVariantSummary) {
     try { await api(`/api/endpoints/${id}/variants/${variant.id}`, { method: "DELETE" }); toast.success(t("endpoint.responseVariant")); await reload(); }
     catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed")); }
   }
+
+  function removeVariant(variant: MockVariantSummary) { setPendingConfirm({ description: t("endpoint.deleteResponse", { name: variant.name }), onConfirm: () => void performRemoveVariant(variant) }); }
 
   async function moveVariant(index: number, offset: number) {
     if (!detail) return;
@@ -122,6 +127,7 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
       </TableRow>)}</TableBody></Table></div>}
       <p className="mt-3 text-xs text-muted-foreground">{t("endpoint.mockEndpoint", { method: form.method, path: form.path })}</p>
     </CardContent></Card>}
+    <ConfirmDialog open={Boolean(pendingConfirm)} onOpenChange={(open) => { if (!open) setPendingConfirm(null); }} title={t("common.confirm")} description={pendingConfirm?.description ?? ""} confirmLabel={t("common.delete")} destructive onConfirm={() => { const action = pendingConfirm?.onConfirm; setPendingConfirm(null); action?.(); }} />
   </div>;
 }
 
