@@ -10,6 +10,7 @@ import { Toaster } from "@/components/ui/sonner";
 import Home from "@/app/page";
 import SettingsPage from "@/app/settings/page";
 import { appBasePath, mockPrefix } from "@/lib/utils";
+import i18n, { i18nReady } from "@/i18n";
 import { PreferencesProvider, usePreferences } from "@/lib/preferences";
 import "@/app/globals.css";
 
@@ -30,15 +31,15 @@ function EditVariantRoute() {
 
 function NotFound() {
   const { t } = usePreferences();
-  return <div className="py-16 text-center"><h1 className="text-xl font-semibold">{t("找不到这个页面")}</h1><Link className="mt-3 inline-block text-sm underline" to="/">{t("返回总览")}</Link></div>;
+  return <div className="py-16 text-center"><h1 className="text-xl font-semibold">{t("pageNotFound")}</h1><Link className="mt-3 inline-block text-sm underline" to="/">{t("backToOverview")}</Link></div>;
 }
 
 function RoutedApp() {
   const location = useLocation();
   const { t } = usePreferences();
-  const titles: Record<string, string> = { "/": t("总览"), "/mocks": t("管理 API"), "/mocks/new": t("新建 Mock API"), "/requests": t("请求记录"), "/settings": t("服务设置") };
-  const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("条件响应") : location.pathname.startsWith("/mocks/") ? t("编辑 Mock API") : "Mock API Studio");
-  document.title = `${title} · Mock API Studio`;
+  const titles: Record<string, string> = { "/": t("overview"), "/mocks": t("manageAPIs"), "/mocks/new": t("newMockAPI"), "/requests": t("requestLogs"), "/settings": t("settings") };
+  const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("responseVariants") : location.pathname.startsWith("/mocks/") ? t("editMockAPI") : t("appName"));
+  document.title = `${title} · ${t("appName")}`;
   return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}>
     <Routes>
       <Route path="/" element={<Home />} />
@@ -58,4 +59,7 @@ function App() {
   return <PreferencesProvider><BrowserRouter basename={appBasePath() || "/"}><RoutedApp /><Toaster richColors position="top-right" /></BrowserRouter></PreferencesProvider>;
 }
 
-createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
+void i18nReady.then(() => {
+  document.documentElement.lang = i18n.resolvedLanguage ?? i18n.language;
+  createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
+});

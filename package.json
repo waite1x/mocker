@@ -11,7 +11,8 @@
     "start:backend": "go -C backend run ./cmd/server",
     "lint": "pnpm --dir frontend lint",
     "typecheck": "pnpm --dir frontend typecheck",
-    "test": "pnpm --dir frontend test"
+    "test": "pnpm --dir frontend test",
+    "i18n:check": "pnpm --dir frontend i18n:check"
   },
   "packageManager": "pnpm@9.1.0"
 }

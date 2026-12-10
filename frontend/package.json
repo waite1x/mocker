@@ -4,23 +4,30 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || >=22.13.0"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "vite build",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "i18n:extract": "i18next-cli extract",
+    "i18n:status": "i18next-cli status",
+    "i18n:lint": "i18next-cli lint",
+    "i18n:types": "i18next-cli types",
+    "i18n:check": "pnpm i18n:status && pnpm i18n:lint && i18next-cli extract --ci"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cn": "^0.5.2",
+    "i18next": "^27.2.11",
     "lucide-react": "^1.89.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "react-i18next": "^18.0.3",
     "react-router-dom": "^7.18.7",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
@@ -34,6 +41,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "eslint": "^10.16.0",
     "fast-xml-parser": "^5.12.1",
+    "i18next-cli": "^1.97.0",
     "tailwindcss": "4.3.5",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
