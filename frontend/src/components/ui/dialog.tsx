@@ -74,7 +74,7 @@ function DialogContent({
           >
             <XIcon
             />
-            <span className="sr-only">{t("close")}</span>
+            <span className="sr-only">{t("common.close")}</span>
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Popup>
@@ -113,7 +113,7 @@ function DialogFooter({
       {children}
       {showCloseButton && (
         <DialogPrimitive.Close render={<Button variant="outline" />}>
-          {t("close")}
+          {t("common.close")}
         </DialogPrimitive.Close>
       )}
     </div>

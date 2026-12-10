@@ -31,15 +31,15 @@ function EditVariantRoute() {
 
 function NotFound() {
   const { t } = usePreferences();
-  return <div className="py-16 text-center"><h1 className="text-xl font-semibold">{t("pageNotFound")}</h1><Link className="mt-3 inline-block text-sm underline" to="/">{t("backToOverview")}</Link></div>;
+  return <div className="py-16 text-center"><h1 className="text-xl font-semibold">{t("app.pageNot")}</h1><Link className="mt-3 inline-block text-sm underline" to="/">{t("app.home")}</Link></div>;
 }
 
 function RoutedApp() {
   const location = useLocation();
   const { t } = usePreferences();
-  const titles: Record<string, string> = { "/": t("overview"), "/mocks": t("manageAPIs"), "/mocks/new": t("newMockAPI"), "/requests": t("requestLogs"), "/settings": t("settings") };
-  const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("responseVariants") : location.pathname.startsWith("/mocks/") ? t("editMockAPI") : t("appName"));
-  document.title = `${title} · ${t("appName")}`;
+  const titles: Record<string, string> = { "/": t("common.overview"), "/mocks": t("common.manageApis"), "/mocks/new": t("common.newMock"), "/requests": t("common.requestLogs"), "/settings": t("common.settings") };
+  const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("common.responseVariants") : location.pathname.startsWith("/mocks/") ? t("app.editMock") : t("app.name"));
+  document.title = `${title} · ${t("app.name")}`;
   return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}>
     <Routes>
       <Route path="/" element={<Home />} />

@@ -10,9 +10,6 @@ export default defineConfig({
     primaryLanguage: "en",
     useTranslationNames: ["useTranslation", "usePreferences"],
   },
-  status: {
-    ignoreKeys: ["en", "zh-CN", "zh-TW"],
-  },
   types: {
     input: ["src/i18n/locales/en/translation.json"],
     output: "src/i18next.d.ts",
