@@ -2,10 +2,12 @@ import { Link, useLocation } from "react-router-dom";
 import { Activity, Braces, CircleHelp, House, Layers3, Settings2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { usePreferences, type Locale, type Theme } from "@/lib/preferences";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 export function AppShell({ children, endpoint }: { children: React.ReactNode; endpoint: string }) {
   const { pathname } = useLocation();
   const { locale, setLocale, theme, setTheme, t } = usePreferences();
+  const apiManagement = pathname === "/mocks";
   const navItems = [
     { href: "/", label: t("common.overview"), icon: House },
     { href: "/mocks", label: t("common.manageApis"), icon: Braces },
@@ -13,7 +15,7 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
     { href: "/settings", label: t("common.settings"), icon: Settings2 },
   ];
   return (
-    <div className="min-h-screen md:flex">
+    <div className={apiManagement ? "flex h-dvh flex-col overflow-hidden md:flex-row" : "min-h-screen md:flex"}>
       <aside className="flex w-full shrink-0 flex-col border-b bg-muted/30 md:fixed md:inset-y-0 md:w-60 md:border-b-0 md:border-r">
         <div className="flex h-14 items-center gap-2 border-b px-4 font-semibold">
           <Layers3 className="size-5 shrink-0" /><span className="truncate">{t("app.name")}</span>
@@ -35,19 +37,21 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
           <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground"><CircleHelp className="size-3.5" />{t("app.rulesMatched")}</p>
         </div>
       </aside>
-      <main className="min-w-0 flex-1 md:ml-60">
-        <header className="flex h-14 items-center justify-between border-b px-4 md:px-6">
+      <main className={cn("min-w-0 flex-1 md:ml-60", apiManagement && "flex min-h-0 flex-col overflow-hidden")}>
+        <header className="flex h-14 shrink-0 items-center justify-between border-b px-4 md:px-6">
           <span className="text-sm text-muted-foreground">{t("app.localDevelopment")}</span>
           <div className="flex shrink-0 items-center gap-2">
-            <select aria-label={t("app.language")} value={locale} onChange={(event) => setLocale(event.target.value as Locale)} className="h-9 rounded-md border bg-background px-2 text-xs font-normal">
-              <option value="en">{t("app.english")}</option><option value="zh-CN">{t("app.simplified")}</option><option value="zh-TW">{t("app.traditional")}</option>
-            </select>
-            <select aria-label={t("app.theme")} value={theme} onChange={(event) => setTheme(event.target.value as Theme)} className="h-9 rounded-md border bg-background px-2 text-xs font-normal">
-              <option value="light">{t("app.light")}</option><option value="dark">{t("app.dark")}</option><option value="system">{t("app.system")}</option>
-            </select>
+            <Select value={locale} onValueChange={(value) => { if (value) setLocale(value as Locale); }}>
+              <SelectTrigger aria-label={t("app.language")} className="h-9 w-auto min-w-28 px-2 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent align="end"><SelectItem value="en">{t("app.english")}</SelectItem><SelectItem value="zh-CN">{t("app.simplified")}</SelectItem><SelectItem value="zh-TW">{t("app.traditional")}</SelectItem></SelectContent>
+            </Select>
+            <Select value={theme} onValueChange={(value) => { if (value) setTheme(value as Theme); }}>
+              <SelectTrigger aria-label={t("app.theme")} className="h-9 w-auto min-w-24 px-2 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent align="end"><SelectItem value="light">{t("app.light")}</SelectItem><SelectItem value="dark">{t("app.dark")}</SelectItem><SelectItem value="system">{t("app.system")}</SelectItem></SelectContent>
+            </Select>
           </div>
         </header>
-        <div className="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">{children}</div>
+        <div className={cn("mx-auto w-full", apiManagement ? "flex min-h-0 flex-1 flex-col p-4 md:p-6 lg:p-8" : "max-w-7xl p-4 md:p-6 lg:p-8")}>{children}</div>
       </main>
     </div>
   );

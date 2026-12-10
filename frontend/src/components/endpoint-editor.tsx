@@ -39,7 +39,7 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
   }
   useEffect(() => {
     let active = true;
-    api<{ data: MockFolder[] }>("/api/folders").then(({ data }) => { if (active) setFolders(data.filter((folder) => !folder.parentEndpointId)); }).catch(() => undefined);
+    api<{ data: MockFolder[] }>("/api/folders").then(({ data }) => { if (active) setFolders(data.filter((folder) => !folder.responseEndpointId)); }).catch(() => undefined);
     return () => { active = false; };
   }, []);
   useEffect(() => {

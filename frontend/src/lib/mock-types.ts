@@ -21,6 +21,7 @@ export type MockFolder = {
   id: string;
   parentId: string | null;
   parentEndpointId: string | null;
+  responseEndpointId: string | null;
   name: string;
   endpointCount: number;
   variantCount: number;

@@ -29,20 +29,29 @@ type EndpointInput struct {
 }
 
 type Folder struct {
-	ID               string    `json:"id"`
-	ParentID         *string   `json:"parentId"`
-	ParentEndpointID *string   `json:"parentEndpointId"`
-	Name             string    `json:"name"`
-	EndpointCount    int       `json:"endpointCount"`
-	VariantCount     int       `json:"variantCount"`
-	CreatedAt        time.Time `json:"createdAt"`
-	UpdatedAt        time.Time `json:"updatedAt"`
+	ID                 string    `json:"id"`
+	ParentID           *string   `json:"parentId"`
+	ParentEndpointID   *string   `json:"parentEndpointId"`
+	ResponseEndpointID *string   `json:"responseEndpointId"`
+	Name               string    `json:"name"`
+	EndpointCount      int       `json:"endpointCount"`
+	VariantCount       int       `json:"variantCount"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 type FolderInput struct {
 	Name             string  `json:"name"`
 	ParentID         *string `json:"parentId"`
 	ParentEndpointID *string `json:"parentEndpointId"`
+}
+
+type TreeMoveInput struct {
+	Type       string `json:"type"`
+	ID         string `json:"id"`
+	EndpointID string `json:"endpointId"`
+	ParentType string `json:"parentType"`
+	ParentID   string `json:"parentId"`
 }
 
 type TreeVariant struct {

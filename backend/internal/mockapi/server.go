@@ -55,6 +55,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.GET("/config", s.getConfig)
 	api.GET("/dashboard", s.dashboard)
 	api.GET("/tree", s.managementTree)
+	api.POST("/tree/move", s.moveTreeNode)
 	api.GET("/folders", s.listFolders)
 	api.POST("/folders", s.createFolder)
 	api.PUT("/folders/:id", s.updateFolder)
@@ -139,6 +140,32 @@ func (s *Server) managementTree(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"data": tree})
+}
+
+func (s *Server) moveTreeNode(c *gin.Context) {
+	var input TreeMoveInput
+	if err := decodeBody(c, 1<<20, &input); err != nil {
+		writeFailure(c, err)
+		return
+	}
+	moved, err := s.store.MoveTreeNode(input)
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(404, gin.H{"error": "Tree node or destination not found"})
+		return
+	}
+	if err != nil {
+		if err.Error() == "invalid tree move" {
+			writeFailure(c, failure{422, "This tree move is not allowed", nil})
+			return
+		}
+		c.JSON(500, gin.H{"error": "Could not move tree node"})
+		return
+	}
+	if !moved {
+		c.JSON(422, gin.H{"error": "This tree move is not allowed"})
+		return
+	}
+	c.JSON(200, gin.H{"success": true})
 }
 
 func (s *Server) listEndpoints(c *gin.Context) {

@@ -39,8 +39,8 @@ export function VariantEditor({ endpointId, variantId, folderId, embedded = fals
       try {
         const parent = await api<{ data: MockEndpointDetail }>(`/api/endpoints/${endpointId}`);
         if (active) setEndpoint(parent.data);
-        const folders = await api<{ data: Array<{ id: string; name: string; parentEndpointId: string | null }> }>("/api/folders");
-        if (active) setResponseFolders(folders.data.filter((folder) => folder.parentEndpointId === endpointId));
+        const folders = await api<{ data: Array<{ id: string; name: string; responseEndpointId: string | null }> }>("/api/folders");
+        if (active) setResponseFolders(folders.data.filter((folder) => folder.responseEndpointId === endpointId));
         if (variantId) {
           const result = await api<{ data: MockVariant }>(`/api/endpoints/${endpointId}/variants/${variantId}`);
           if (active) {

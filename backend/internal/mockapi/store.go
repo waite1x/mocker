@@ -331,7 +331,27 @@ func (s *Store) ListFolders() ([]Folder, error) {
 		folder.CreatedAt, folder.UpdatedAt = mustTime(created), mustTime(updated)
 		folders = append(folders, folder)
 	}
-	return folders, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	byID := make(map[string]Folder, len(folders))
+	for _, folder := range folders {
+		byID[folder.ID] = folder
+	}
+	for i := range folders {
+		ownerID := folders[i].ParentEndpointID
+		parentID := folders[i].ParentID
+		for depth := 0; ownerID == nil && parentID != nil && depth < len(folders); depth++ {
+			parent, ok := byID[*parentID]
+			if !ok {
+				break
+			}
+			ownerID = parent.ParentEndpointID
+			parentID = parent.ParentID
+		}
+		folders[i].ResponseEndpointID = ownerID
+	}
+	return folders, nil
 }
 
 func (s *Store) FolderExists(id string) (bool, error) {
@@ -345,11 +365,11 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 		return Folder{}, errors.New("folder may have only one parent")
 	}
 	if input.ParentID != nil && *input.ParentID != "" {
-		var exists, endpointOwned int
-		if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(MAX(parent_endpoint_id IS NOT NULL),0) FROM mock_folders WHERE id=?`, *input.ParentID).Scan(&exists, &endpointOwned); err != nil {
+		var exists int
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, *input.ParentID).Scan(&exists); err != nil {
 			return Folder{}, err
 		}
-		if exists == 0 || endpointOwned != 0 {
+		if exists == 0 {
 			return Folder{}, sql.ErrNoRows
 		}
 	} else {
@@ -374,22 +394,44 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 }
 
 func (s *Store) FolderCanContainEndpoints(id string) (bool, error) {
-	var parentEndpointID sql.NullString
-	var exists int
-	err := s.db.QueryRow(`SELECT parent_endpoint_id,1 FROM mock_folders WHERE id=?`, id).Scan(&parentEndpointID, &exists)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+	exists, err := s.FolderExists(id)
+	if err != nil || !exists {
+		return false, err
 	}
-	return err == nil && !parentEndpointID.Valid, err
+	ownerID, err := s.FolderResponseOwner(id)
+	return err == nil && ownerID == nil, err
 }
 
 func (s *Store) FolderBelongsToEndpoint(folderID, endpointID string) (bool, error) {
+	ownerID, err := s.FolderResponseOwner(folderID)
+	return err == nil && ownerID != nil && *ownerID == endpointID, err
+}
+
+func (s *Store) FolderResponseOwner(folderID string) (*string, error) {
+	return folderResponseOwner(s.db, folderID)
+}
+
+type queryRower interface {
+	QueryRow(string, ...any) *sql.Row
+}
+
+func folderResponseOwner(query queryRower, folderID string) (*string, error) {
 	var ownerID sql.NullString
-	err := s.db.QueryRow(`SELECT parent_endpoint_id FROM mock_folders WHERE id=?`, folderID).Scan(&ownerID)
+	err := query.QueryRow(`WITH RECURSIVE ancestors(id,parent_id,parent_endpoint_id) AS (
+		SELECT id,parent_id,parent_endpoint_id FROM mock_folders WHERE id=?
+		UNION ALL
+		SELECT f.id,f.parent_id,f.parent_endpoint_id FROM mock_folders f JOIN ancestors a ON f.id=a.parent_id
+	) SELECT parent_endpoint_id FROM ancestors WHERE parent_endpoint_id IS NOT NULL LIMIT 1`, folderID).Scan(&ownerID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, nil
 	}
-	return err == nil && ownerID.Valid && ownerID.String == endpointID, err
+	if err != nil {
+		return nil, err
+	}
+	if ownerID.Valid {
+		return &ownerID.String, nil
+	}
+	return nil, nil
 }
 
 func (s *Store) RenameFolder(id, name string) (bool, error) {
@@ -414,6 +456,17 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 	if parentID.Valid {
 		promotedFolderParent = parentID.String
 		endpointFolderID = parentID.String
+		ownerID, err := folderResponseOwner(tx, parentID.String)
+		if err != nil {
+			tx.Rollback()
+			return false, err
+		}
+		if ownerID != nil {
+			if _, err := tx.Exec(`UPDATE mock_variants SET folder_id=? WHERE folder_id=?`, parentID.String, id); err != nil {
+				tx.Rollback()
+				return false, err
+			}
+		}
 	} else if parentEndpointID.Valid {
 		promotedEndpointParent = parentEndpointID.String
 		var parentFolderID sql.NullString
@@ -471,6 +524,176 @@ func (s *Store) ManagementTree() (ManagementTree, error) {
 		tree.Endpoints = append(tree.Endpoints, TreeEndpoint{ID: endpoint.ID, Name: endpoint.Name, Method: endpoint.Method, Path: endpoint.Path, Enabled: endpoint.Enabled, FolderID: endpoint.FolderID, Variants: nodes})
 	}
 	return tree, nil
+}
+
+// MoveTreeNode changes a node's parent while preserving the separation between
+// API folders and API-owned response groups.
+func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
+	if input.ID == "" || (input.ParentType != "root" && input.ParentID == "") {
+		return false, errors.New("invalid tree move")
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+
+	switch input.Type {
+	case "endpoint":
+		var exists int
+		var current sql.NullString
+		if err := tx.QueryRow(`SELECT folder_id FROM mock_endpoints WHERE id=?`, input.ID).Scan(&current); err != nil {
+			return false, err
+		}
+		if input.ParentType == "root" {
+			if !current.Valid {
+				return false, nil
+			}
+			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=NULL,updated_at=? WHERE id=?`, nowString(), input.ID)
+		} else if input.ParentType == "folder" {
+			var owner *string
+			owner, err = folderResponseOwner(tx, input.ParentID)
+			if err != nil {
+				return false, err
+			}
+			if owner != nil {
+				return false, errors.New("invalid tree move")
+			}
+			if current.Valid && current.String == input.ParentID {
+				return false, nil
+			}
+			if err = tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, input.ParentID).Scan(&exists); err != nil {
+				return false, err
+			}
+			if exists == 0 {
+				return false, sql.ErrNoRows
+			}
+			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=?,updated_at=? WHERE id=?`, input.ParentID, nowString(), input.ID)
+		} else {
+			return false, errors.New("invalid tree move")
+		}
+	case "folder":
+		var sourceParent, sourceEndpoint sql.NullString
+		if err := tx.QueryRow(`SELECT parent_id,parent_endpoint_id FROM mock_folders WHERE id=?`, input.ID).Scan(&sourceParent, &sourceEndpoint); err != nil {
+			return false, err
+		}
+		sourceOwner, err := folderResponseOwner(tx, input.ID)
+		if err != nil {
+			return false, err
+		}
+		var destinationOwner *string
+		switch input.ParentType {
+		case "root":
+		case "folder":
+			if input.ParentID == input.ID {
+				return false, errors.New("invalid tree move")
+			}
+			var exists int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, input.ParentID).Scan(&exists); err != nil {
+				return false, err
+			}
+			if exists == 0 {
+				return false, sql.ErrNoRows
+			}
+			var descendant int
+			if err := tx.QueryRow(`WITH RECURSIVE descendants(id) AS (SELECT id FROM mock_folders WHERE parent_id=? UNION ALL SELECT f.id FROM mock_folders f JOIN descendants d ON f.parent_id=d.id) SELECT COUNT(*) FROM descendants WHERE id=?`, input.ID, input.ParentID).Scan(&descendant); err != nil {
+				return false, err
+			}
+			if descendant > 0 {
+				return false, errors.New("invalid tree move")
+			}
+			destinationOwner, err = folderResponseOwner(tx, input.ParentID)
+			if err != nil {
+				return false, err
+			}
+		case "endpoint":
+			var exists, nestedEndpoints int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE id=?`, input.ParentID).Scan(&exists); err != nil {
+				return false, err
+			}
+			if exists == 0 {
+				return false, sql.ErrNoRows
+			}
+			if err := tx.QueryRow(`WITH RECURSIVE descendants(id) AS (SELECT id FROM mock_folders WHERE id=? UNION ALL SELECT f.id FROM mock_folders f JOIN descendants d ON f.parent_id=d.id) SELECT COUNT(*) FROM mock_endpoints e JOIN descendants d ON e.folder_id=d.id`, input.ID).Scan(&nestedEndpoints); err != nil {
+				return false, err
+			}
+			if nestedEndpoints > 0 {
+				return false, errors.New("invalid tree move")
+			}
+			destinationOwner = &input.ParentID
+		default:
+			return false, errors.New("invalid tree move")
+		}
+		if (sourceOwner == nil) != (destinationOwner == nil) || (sourceOwner != nil && destinationOwner != nil && *sourceOwner != *destinationOwner) {
+			return false, errors.New("invalid tree move")
+		}
+		if input.ParentType == "root" {
+			if !sourceParent.Valid && !sourceEndpoint.Valid {
+				return false, nil
+			}
+			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=NULL,updated_at=? WHERE id=?`, nowString(), input.ID)
+		} else if input.ParentType == "folder" {
+			if sourceParent.Valid && sourceParent.String == input.ParentID {
+				return false, nil
+			}
+			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=NULL,updated_at=? WHERE id=?`, input.ParentID, nowString(), input.ID)
+		} else {
+			if sourceEndpoint.Valid && sourceEndpoint.String == input.ParentID {
+				return false, nil
+			}
+			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=?,updated_at=? WHERE id=?`, input.ParentID, nowString(), input.ID)
+		}
+	case "variant":
+		if input.EndpointID == "" {
+			return false, errors.New("invalid tree move")
+		}
+		var currentFolder sql.NullString
+		var actualEndpoint string
+		if err := tx.QueryRow(`SELECT endpoint_id,folder_id FROM mock_variants WHERE endpoint_id=? AND id=?`, input.EndpointID, input.ID).Scan(&actualEndpoint, &currentFolder); err != nil {
+			return false, err
+		}
+		var destinationFolder any
+		switch input.ParentType {
+		case "endpoint":
+			if input.ParentID != actualEndpoint {
+				return false, errors.New("invalid tree move")
+			}
+		case "folder":
+			owner, err := folderResponseOwner(tx, input.ParentID)
+			if err != nil {
+				return false, err
+			}
+			if owner == nil || *owner != actualEndpoint {
+				return false, errors.New("invalid tree move")
+			}
+			var folderExists int
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, input.ParentID).Scan(&folderExists); err != nil {
+				return false, err
+			}
+			if folderExists == 0 {
+				return false, sql.ErrNoRows
+			}
+			destinationFolder = input.ParentID
+		default:
+			return false, errors.New("invalid tree move")
+		}
+		if input.ParentType == "endpoint" && !currentFolder.Valid {
+			return false, nil
+		}
+		if input.ParentType == "folder" && currentFolder.Valid && currentFolder.String == input.ParentID {
+			return false, nil
+		}
+		_, err = tx.Exec(`UPDATE mock_variants SET folder_id=?,updated_at=? WHERE endpoint_id=? AND id=?`, destinationFolder, nowString(), actualEndpoint, input.ID)
+	default:
+		return false, errors.New("invalid tree move")
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 type endpointScanner interface{ Scan(...any) error }
