@@ -15,16 +15,8 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
   return (
     <div className="min-h-screen md:flex">
       <aside className="flex w-full shrink-0 flex-col border-b bg-muted/30 md:fixed md:inset-y-0 md:w-60 md:border-b-0 md:border-r">
-        <div className="flex h-14 items-center justify-between gap-2 border-b px-3 font-semibold md:px-4">
-          <div className="flex min-w-0 items-center gap-2"><Layers3 className="size-5 shrink-0" /><span className="truncate">{t("app.name")}</span></div>
-          <div className="flex shrink-0 items-center gap-2">
-            <select aria-label={t("app.language")} value={locale} onChange={(event) => setLocale(event.target.value as Locale)} className="h-9 rounded-md border bg-background px-2 text-xs font-normal">
-              <option value="en">{t("app.english")}</option><option value="zh-CN">{t("app.simplified")}</option><option value="zh-TW">{t("app.traditional")}</option>
-            </select>
-            <button type="button" onClick={toggleTheme} aria-label={t(theme === "light" ? "common.switchDark" : "common.switchLight")} title={t(theme === "light" ? "common.switchDark" : "common.switchLight")} className="inline-flex size-9 items-center justify-center rounded-md border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
-              {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
-            </button>
-          </div>
+        <div className="flex h-14 items-center gap-2 border-b px-4 font-semibold">
+          <Layers3 className="size-5 shrink-0" /><span className="truncate">{t("app.name")}</span>
         </div>
         <nav className="flex gap-1 overflow-x-auto p-2 md:flex-col md:gap-1 md:p-3">
           {navItems.map(({ href, label, icon: Icon }) => {
@@ -44,9 +36,16 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
         </div>
       </aside>
       <main className="min-w-0 flex-1 md:ml-60">
-        <header className="hidden h-14 items-center justify-between border-b px-6 md:flex">
+        <header className="flex h-14 items-center justify-between border-b px-4 md:px-6">
           <span className="text-sm text-muted-foreground">{t("app.localDevelopment")}</span>
-          <span className="inline-flex items-center gap-2 text-xs text-muted-foreground"><span className="size-2 rounded-full bg-emerald-500" />{t("app.serviceReady")}</span>
+          <div className="flex shrink-0 items-center gap-2">
+            <select aria-label={t("app.language")} value={locale} onChange={(event) => setLocale(event.target.value as Locale)} className="h-9 rounded-md border bg-background px-2 text-xs font-normal">
+              <option value="en">{t("app.english")}</option><option value="zh-CN">{t("app.simplified")}</option><option value="zh-TW">{t("app.traditional")}</option>
+            </select>
+            <button type="button" onClick={toggleTheme} aria-label={t(theme === "light" ? "common.switchDark" : "common.switchLight")} title={t(theme === "light" ? "common.switchDark" : "common.switchLight")} className="inline-flex size-9 items-center justify-center rounded-md border bg-background text-foreground transition-colors hover:bg-accent hover:text-accent-foreground">
+              {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
+            </button>
+          </div>
         </header>
         <div className="mx-auto w-full max-w-7xl p-4 md:p-6 lg:p-8">{children}</div>
       </main>
