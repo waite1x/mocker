@@ -7,6 +7,7 @@ const normalize = (value: string) => {
   const parts = value.split("/").filter(Boolean);
   return parts.length ? `/${parts.join("/")}` : "";
 };
+const proxyPath = (value: string) => `^${value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=$|[/?])`;
 export default defineConfig(({ mode }) => {
   const envDir = fileURLToPath(new URL("..", import.meta.url));
   const env = loadEnv(mode, envDir, "");
@@ -26,8 +27,8 @@ export default defineConfig(({ mode }) => {
       host: "0.0.0.0",
       port: 5173,
       proxy: {
-        [`${basePath}/api`]: "http://127.0.0.1:3000",
-        [`${basePath}${mockPrefix}`]: "http://127.0.0.1:3000",
+        [proxyPath(`${basePath}/api`)]: "http://127.0.0.1:3000",
+        [proxyPath(`${basePath}${mockPrefix}`)]: "http://127.0.0.1:3000",
       },
     },
   };
