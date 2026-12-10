@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider, useLocation, useParams } from "react-router-dom";
 import { AppShell } from "@/components/app-shell";
 import { EndpointEditor } from "@/components/endpoint-editor";
 import { MocksList } from "@/components/mocks-list";
@@ -34,29 +34,35 @@ function NotFound() {
   return <div className="py-16 text-center"><h1 className="text-xl font-semibold">{t("app.pageNot")}</h1><Link className="mt-3 inline-block text-sm underline" to="/">{t("app.home")}</Link></div>;
 }
 
-function RoutedApp() {
+function AppLayout() {
   const location = useLocation();
   const { t } = usePreferences();
   const titles: Record<string, string> = { "/": t("common.overview"), "/mocks": t("common.manageApis"), "/mocks/new": t("common.newMock"), "/requests": t("common.requestLogs"), "/settings": t("common.settings") };
   const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("common.responseVariants") : location.pathname.startsWith("/mocks/") ? t("app.editMock") : t("app.name"));
   document.title = `${title} · ${t("app.name")}`;
-  return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}>
-    <Routes>
-      <Route path="/" element={<Home />} />
-      <Route path="/mocks" element={<MocksList />} />
-      <Route path="/mocks/new" element={<EndpointEditor />} />
-      <Route path="/mocks/:id" element={<EditEndpointRoute />} />
-      <Route path="/mocks/:id/variants/new" element={<NewVariantRoute />} />
-      <Route path="/mocks/:id/variants/:variantId" element={<EditVariantRoute />} />
-      <Route path="/requests" element={<RequestsPage />} />
-      <Route path="/settings" element={<SettingsPage />} />
-      <Route path="*" element={<NotFound />} />
-    </Routes>
-  </AppShell>;
+  return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}><Outlet /></AppShell>;
 }
 
+const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <AppLayout />,
+    children: [
+      { index: true, element: <Home /> },
+      { path: "mocks", element: <MocksList /> },
+      { path: "mocks/new", element: <EndpointEditor /> },
+      { path: "mocks/:id", element: <EditEndpointRoute /> },
+      { path: "mocks/:id/variants/new", element: <NewVariantRoute /> },
+      { path: "mocks/:id/variants/:variantId", element: <EditVariantRoute /> },
+      { path: "requests", element: <RequestsPage /> },
+      { path: "settings", element: <SettingsPage /> },
+      { path: "*", element: <NotFound /> },
+    ],
+  },
+], { basename: appBasePath() || "/" });
+
 function App() {
-  return <PreferencesProvider><BrowserRouter basename={appBasePath() || "/"}><RoutedApp /><Toaster richColors position="top-right" /></BrowserRouter></PreferencesProvider>;
+  return <PreferencesProvider><RouterProvider router={router} /><Toaster richColors position="top-right" /></PreferencesProvider>;
 }
 
 void i18nReady.then(() => {
