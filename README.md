@@ -6,7 +6,7 @@ The project layout is split into `frontend/` for the React application and `back
 
 ## Run locally
 
-Requirements: Node.js 22+, pnpm, and Go 1.27+.
+Requirements: Node.js 20.19+ or 22.13+, pnpm, and Go 1.27+.
 
 ```sh
 pnpm --dir frontend install --frozen-lockfile
