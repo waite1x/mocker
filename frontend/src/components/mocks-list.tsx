@@ -1,6 +1,6 @@
 ﻿"use client";
 
-import { createContext, useContext, useEffect, useState, type DragEvent } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type PointerEvent } from "react";
 import { Braces, ChevronDown, ChevronRight, Download, Ellipsis, FileUp, Folder, FolderOpen, FolderPlus, GitBranch, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/client-api";
@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { PageHeading } from "@/components/page-heading";
 import { appUrl } from "@/lib/utils";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
@@ -37,6 +36,8 @@ export function MocksList() {
   const [selection, setSelection] = useState<TreeSelection>({ type: "root" });
   const [loading, setLoading] = useState(true);
   const [dragging, setDragging] = useState<TreeDragNode | null>(null);
+  const [treeWidth, setTreeWidth] = useState(272);
+  const layoutRef = useRef<HTMLDivElement>(null);
   const [folderPrompt, setFolderPrompt] = useState<{ mode: "create" | "rename"; folder?: MockFolder; parent: { folderId?: string; endpointId?: string } } | null>(null);
   const [pendingConfirm, setPendingConfirm] = useState<{ description: string; onConfirm: () => void } | null>(null);
 
@@ -156,32 +157,49 @@ export function MocksList() {
     if (context.endpointId) setSelection({ type: "newVariant", endpointId: context.endpointId, folderId: context.folderId });
   }
 
+  function resizeTree(clientX: number) {
+    const bounds = layoutRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const maximum = Math.max(180, Math.min(480, bounds.width - 380));
+    setTreeWidth(Math.max(180, Math.min(maximum, clientX - bounds.left)));
+  }
+
+  function onResizeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    resizeTree((layoutRef.current?.getBoundingClientRect().left ?? 0) + treeWidth + (event.key === "ArrowRight" ? 16 : -16));
+  }
+
   const selectedEndpoint = selection.type === "endpoint" ? tree.endpoints.find((item) => item.id === selection.id) : undefined;
   const selectedFolder = selection.type === "folder" ? tree.folders.find((item) => item.id === selection.id) : undefined;
   const endpointForVariant = selection.type === "variant" ? selection.endpointId : selection.type === "newVariant" ? selection.endpointId : undefined;
   const variantId = selection.type === "variant" ? selection.id : undefined;
+  const canCreateFolder = selection.type !== "variant" && selection.type !== "newVariant";
+  const canCreateEndpoint = selection.type !== "endpoint" && selection.type !== "variant" && selection.type !== "newVariant" && !(selection.type === "folder" && Boolean(selectedFolder?.responseEndpointId));
+  const canAddResponse = selection.type === "endpoint" || selection.type === "variant" || (selection.type === "folder" && Boolean(selectedFolder?.responseEndpointId));
 
   return <div className="flex min-h-0 flex-1 flex-col">
-    <div className="shrink-0"><PageHeading title={t("common.manageApis")} description={t("mocks.createUnique")} actions={<>
-      <Button variant="outline" render={<a href={appUrl("/api/endpoints/export")} />}><Download />{t("mocks.export")}</Button>
-      <Button variant="outline" disabled={selection.type !== "root" && (selection.type !== "folder" || Boolean(tree.folders.find((folder) => folder.id === selection.id)?.responseEndpointId))} onClick={() => document.getElementById("import-endpoints")?.click()}><FileUp />{t("mocks.import")}</Button>
-      <input id="import-endpoints" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }} />
-      <Button variant="outline" disabled={selection.type === "variant" || selection.type === "newVariant"} onClick={() => startAction("folder", selection.type === "folder" ? { folderId: selection.id } : selection.type === "endpoint" ? { endpointId: selection.id } : {})}><FolderPlus />{t("folders.create")}</Button>
-      <Button disabled={selection.type === "endpoint" || selection.type === "variant" || selection.type === "newVariant" || (selection.type === "folder" && Boolean(tree.folders.find((folder) => folder.id === selection.id)?.responseEndpointId))} onClick={() => startAction("endpoint", selection.type === "folder" ? { folderId: selection.id } : {})}><Plus />{t("common.newApi")}</Button>
-      {(selection.type === "endpoint" || selection.type === "variant" || (selection.type === "folder" && Boolean(tree.folders.find((folder) => folder.id === selection.id)?.responseEndpointId))) && <Button onClick={() => startAction("variant", selection.type === "endpoint" ? { endpointId: selection.id } : selection.type === "variant" ? { endpointId: selection.endpointId } : { endpointId: tree.folders.find((folder) => folder.id === selection.id)?.responseEndpointId ?? undefined, folderId: selection.id })}><Plus />{t("common.addResponse")}</Button>}
-    </>} /></div>
-
-    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(8rem,30%)_minmax(0,1fr)] gap-4 xl:grid-cols-[17rem_minmax(0,1fr)] xl:grid-rows-1">
+    <div ref={layoutRef} className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(8rem,30%)_minmax(0,1fr)] gap-4 xl:grid-cols-[var(--tree-width)_12px_minmax(0,1fr)] xl:grid-rows-1 xl:gap-0" style={{ "--tree-width": `${treeWidth}px` } as CSSProperties}>
       <Card className="h-full min-h-0 min-w-0 overflow-hidden py-0"><CardContent className="flex h-full min-h-0 flex-col space-y-2 p-3">
         <div className="flex items-center justify-between px-2 py-1">
           <h2 className="text-sm font-semibold"><button type="button" className="cursor-pointer" onClick={() => setSelection({ type: "root" })}>{t("folders.title")}</button></h2>
-          <Button type="button" variant="ghost" size="icon-xs" aria-label={t("folders.create")} title={t("folders.create")} onClick={() => createFolder()}><FolderPlus /></Button>
+          <DropdownMenu><DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-xs" aria-label={t("folders.actions")} title={t("folders.actions")} />}><Ellipsis /></DropdownMenuTrigger><DropdownMenuContent align="end">
+            <DropdownMenuItem render={<a href={appUrl("/api/endpoints/export")} />}><Download />{t("mocks.export")}</DropdownMenuItem>
+            <DropdownMenuItem disabled={selection.type !== "root" && (selection.type !== "folder" || Boolean(selectedFolder?.responseEndpointId))} onClick={() => document.getElementById("import-endpoints")?.click()}><FileUp />{t("mocks.import")}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!canCreateFolder} onClick={() => startAction("folder", selection.type === "folder" ? { folderId: selection.id } : selection.type === "endpoint" ? { endpointId: selection.id } : {})}><FolderPlus />{t("folders.create")}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!canCreateEndpoint} onClick={() => startAction("endpoint", selection.type === "folder" ? { folderId: selection.id } : {})}><Plus />{t("common.newApi")}</DropdownMenuItem>
+            {canAddResponse && <DropdownMenuItem onClick={() => startAction("variant", selection.type === "endpoint" ? { endpointId: selection.id } : selection.type === "variant" ? { endpointId: selection.endpointId } : { endpointId: selectedFolder?.responseEndpointId ?? undefined, folderId: selection.type === "folder" ? selection.id : undefined })}><Plus />{t("common.addResponse")}</DropdownMenuItem>}
+          </DropdownMenuContent></DropdownMenu><input id="import-endpoints" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { void importFile(event.target.files?.[0]); event.target.value = ""; }} />
         </div>
         {loading ? <p className="px-2 py-4 text-sm text-muted-foreground">{t("common.loading")}</p> : <TreeDragContext.Provider value={{ tree, move: moveTreeNode, dragging, setDragging }}><nav aria-label={t("folders.title")} className="min-h-0 flex-1 space-y-1 overflow-y-auto" onDragOver={(event) => { const target = { type: "root" as const, id: ROOT }; if (event.target !== event.currentTarget || !dragging || !canDropTreeNode(tree, dragging, target)) return; event.preventDefault(); event.dataTransfer.dropEffect = "move"; }} onDrop={(event) => { const target = { type: "root" as const, id: ROOT }; if (event.target !== event.currentTarget || !dragging || !canDropTreeNode(tree, dragging, target)) return; event.preventDefault(); void moveTreeNode(dragging, target); setDragging(null); }}>
           {tree.folders.filter((folder) => !folder.parentId && !folder.parentEndpointId).map((folder) => <FolderBranch key={folder.id} folder={folder} folders={tree.folders} endpoints={tree.endpoints} depth={0} selection={selection} onSelect={setSelection} onAction={startAction} onRename={renameFolder} onDelete={deleteFolder} onToggleEndpoint={toggleEndpoint} onToggleVariant={toggleVariant} onRemoveVariant={removeVariant} onMoveVariant={moveVariant} t={t} />)}
           {tree.endpoints.filter((endpoint) => !endpoint.folderId).map((endpoint) => <EndpointBranch key={endpoint.id} endpoint={endpoint} folders={tree.folders} endpoints={tree.endpoints} depth={0} selection={selection} onSelect={setSelection} onAction={startAction} onRename={renameFolder} onDelete={deleteFolder} onToggleEndpoint={toggleEndpoint} onToggleVariant={toggleVariant} onRemoveVariant={removeVariant} onMoveVariant={moveVariant} t={t} />)}
         </nav></TreeDragContext.Provider>}
       </CardContent></Card>
+
+      <div role="separator" aria-orientation="vertical" aria-label={t("folders.title")} aria-valuemin={180} aria-valuemax={480} aria-valuenow={treeWidth} tabIndex={0} className="group hidden cursor-col-resize touch-none items-center justify-center outline-none xl:flex" onPointerDown={(event: PointerEvent<HTMLDivElement>) => { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={(event: PointerEvent<HTMLDivElement>) => { if (event.buttons === 1) resizeTree(event.clientX); }} onKeyDown={onResizeKeyDown}>
+        <span className="h-10 w-1 rounded-full bg-border transition-colors group-hover:bg-primary group-focus-visible:bg-primary" />
+      </div>
 
       <Card className="h-full min-h-0 min-w-0 overflow-hidden py-0"><CardContent className="h-full min-h-0 overflow-y-auto p-4 md:p-6">
         {selection.type === "endpoint" && selectedEndpoint && <EndpointEditor key={selectedEndpoint.id} id={selectedEndpoint.id} embedded onSaved={() => void reloadTree()} onDeleted={() => { setSelection(selectedEndpoint.folderId ? { type: "folder", id: selectedEndpoint.folderId } : { type: "root" }); void reloadTree(); }} />}

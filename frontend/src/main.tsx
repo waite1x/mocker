@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { EndpointEditor } from "@/components/endpoint-editor";
 import { MocksList } from "@/components/mocks-list";
 import { RequestsPage } from "@/components/requests-page";
+import { EnvironmentSettingsPage, HttpRequestPage } from "@/components/http-request-page";
 import { VariantEditor } from "@/components/variant-editor";
 import { Toaster } from "@/components/ui/sonner";
 import Home from "@/app/page";
@@ -37,7 +38,7 @@ function NotFound() {
 function AppLayout() {
   const location = useLocation();
   const { t } = usePreferences();
-  const titles: Record<string, string> = { "/": t("common.overview"), "/mocks": t("common.manageApis"), "/mocks/new": t("common.newMock"), "/requests": t("common.requestLogs"), "/settings": t("common.settings") };
+  const titles: Record<string, string> = { "/": t("common.overview"), "/mocks": t("common.manageApis"), "/mocks/new": t("common.newMock"), "/requests": t("common.requestLogs"), "/settings": t("common.settings"), "/http": "HTTP Request", "/http/environments": "Environment settings" };
   const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("common.responseVariants") : location.pathname.startsWith("/mocks/") ? t("app.editMock") : t("app.name"));
   document.title = `${title} · ${t("app.name")}`;
   return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}><Outlet /></AppShell>;
@@ -49,6 +50,8 @@ const router = createBrowserRouter([
     element: <AppLayout />,
     children: [
       { index: true, element: <Home /> },
+      { path: "http", element: <HttpRequestPage /> },
+      { path: "http/environments", element: <EnvironmentSettingsPage /> },
       { path: "mocks", element: <MocksList /> },
       { path: "mocks/new", element: <EndpointEditor /> },
       { path: "mocks/:id", element: <EditEndpointRoute /> },
