@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"io"
+	"mime"
 	"mime/multipart"
 	"net"
 	"net/http"
@@ -32,8 +33,12 @@ type executeHttpRequestInput struct {
 }
 
 type httpFormField struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key             string `json:"key"`
+	Value           string `json:"value"`
+	IsFile          bool   `json:"isFile"`
+	FileName        string `json:"fileName"`
+	FileContentType string `json:"fileContentType"`
+	FileBase64      string `json:"fileBase64"`
 }
 
 type executeHttpRequestResult struct {
@@ -101,7 +106,46 @@ func (s *Server) executeHttpRequest(c *gin.Context) {
 			if field.Key == "" {
 				continue
 			}
-			if err := writer.WriteField(field.Key, field.Value); err != nil {
+			if field.IsFile {
+				if len(field.FileBase64) > base64.StdEncoding.EncodedLen(maxHttpRequestBody) {
+					writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
+					return
+				}
+				fileBytes, decodeErr := base64.StdEncoding.DecodeString(field.FileBase64)
+				if decodeErr != nil {
+					writeFailure(c, failure{422, "Invalid base64 multipart file data", nil})
+					return
+				}
+				if buffer.Len()+len(fileBytes) > maxHttpRequestBody {
+					writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
+					return
+				}
+				contentType := strings.TrimSpace(field.FileContentType)
+				if contentType == "" {
+					contentType = "application/octet-stream"
+				}
+				if strings.ContainsAny(field.FileName+contentType, "\r\n") {
+					writeFailure(c, failure{422, "Request contains invalid multipart file metadata", nil})
+					return
+				}
+				partHeader := make(textproto.MIMEHeader)
+				disposition := mime.FormatMediaType("form-data", map[string]string{"name": field.Key, "filename": field.FileName})
+				if disposition == "" {
+					writeFailure(c, failure{422, "Request contains an invalid multipart field name", nil})
+					return
+				}
+				partHeader.Set("Content-Disposition", disposition)
+				partHeader.Set("Content-Type", contentType)
+				part, createErr := writer.CreatePart(partHeader)
+				if createErr != nil {
+					writeFailure(c, failure{422, "Could not encode form data", nil})
+					return
+				}
+				if _, writeErr := part.Write(fileBytes); writeErr != nil {
+					writeFailure(c, failure{422, "Could not encode form data", nil})
+					return
+				}
+			} else if err := writer.WriteField(field.Key, field.Value); err != nil {
 				writeFailure(c, failure{422, "Could not encode form data", nil})
 				return
 			}

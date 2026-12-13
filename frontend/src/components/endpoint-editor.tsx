@@ -2,17 +2,17 @@
 
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowDownRegular as ArrowDown, ArrowLeftRegular as ArrowLeft, ArrowUpRegular as ArrowUp, AddRegular as Plus, SaveRegular as Save, DeleteRegular as Trash2 } from "@fluentui/react-icons";
+import { Toast, ToastTitle, useToastController, type ToastIntent } from "@fluentui/react-components";
 import { api } from "@/lib/client-api";
 import { EMPTY_ENDPOINT, type HttpMethod, type MockEndpointDetail, type MockFolder, type MockVariantSummary } from "@/lib/mock-types";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@fluentui/react-components";
+import { Badge } from "@fluentui/react-components";
+import { Card, CardHeader, Text } from "@fluentui/react-components";
+import { Input } from "@fluentui/react-components";
+import { Switch } from "@fluentui/react-components";
+import { Table, TableBody, TableCell, TableHeaderCell as TableHead, TableHeader, TableRow } from "@fluentui/react-components";
+import { Dropdown, Option } from "@fluentui/react-components";
 import { PageHeading } from "@/components/page-heading";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog } from "@/components/managed-dialog";
@@ -21,6 +21,8 @@ import type { TFunction } from "i18next";
 const methods: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 
 export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDeleted }: { id?: string; embedded?: boolean; folderId?: string; onSaved?: (id: string) => void; onDeleted?: () => void }) {
+  const { dispatchToast } = useToastController("app");
+  const toast = { success: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "success", timeout: 5000 }), error: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "error", timeout: 5000 }) };
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
@@ -102,37 +104,41 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
     catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.failedReorder")); }
   }
 
-  if (loading) return <div className="py-12 text-center text-sm text-muted-foreground">{t("endpoint.loadingEndpoint")}</div>;
+  const selectedMethod = methods.includes(form.method) ? form.method : "ANY";
+  const selectedFolderId = form.folderId === "root" || folders.some((folder) => folder.id === form.folderId) ? form.folderId : "root";
+  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId);
+
+  if (loading) return <div className="py-12 text-center text-sm ">{t("endpoint.loadingEndpoint")}</div>;
   return <div className="space-y-6">
-    <PageHeading title={id ? t("endpoint.endpointSettings") : t("common.newApi")} description={t("endpoint.defineUnique")} actions={!embedded && <Button variant="outline" render={<Link to={`/mocks${returnQuery}`} />}><ArrowLeft />{t("common.backList")}</Button>} />
+    <PageHeading title={id ? t("endpoint.endpointSettings") : t("common.newApi")} actions={!embedded && <Link to={`/mocks${returnQuery}`}><Button appearance="outline"><ArrowLeft />{t("common.backList")}</Button></Link>} />
     <form onSubmit={save}>
-      <Card><CardHeader><CardTitle className="text-base">{t("endpoint.level1")}</CardTitle><CardDescription>{t("endpoint.eachMethod")}</CardDescription></CardHeader><CardContent className="grid gap-4 sm:grid-cols-2">
-        <Field label={t("endpoint.endpointName")}><Input value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required maxLength={100} /></Field>
-        <Field label={t("endpoint.endpointStatus")}><div className="flex h-9 items-center gap-3"><Switch checked={form.enabled} onCheckedChange={(value) => void toggleEndpoint(value)} /><span className="text-sm text-muted-foreground">{t(form.enabled ? "common.enabled" : "common.disabled")}</span></div></Field>
-        <Field label={t("common.method")}><Select value={form.method} onValueChange={(method) => setForm((current) => ({ ...current, method: method as HttpMethod }))}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent>{methods.map((method) => <SelectItem key={method} value={method}>{method}</SelectItem>)}</SelectContent></Select></Field>
-        <Field label={t("common.requestPath")} hint={t("endpoint.supportsId")}><Input value={form.path} onChange={(event) => setForm((current) => ({ ...current, path: event.target.value }))} placeholder="/api/users/:id" required /></Field>
-        <Field label={t("folders.title")}><Select value={form.folderId || "root"} onValueChange={(folderId) => setForm((current) => ({ ...current, folderId: folderId ?? "root" }))}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="root">{t("folders.root")}</SelectItem>{folders.map((folder) => <SelectItem key={folder.id} value={folder.id}>{folderPath(folder, folders)}</SelectItem>)}</SelectContent></Select></Field>
-        <div className="sm:col-span-2"><Field label={t("endpoint.optionalDescription")}><Input value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} maxLength={500} placeholder={t("endpoint.purpose")} /></Field></div>
-        <div className="flex justify-between gap-2 sm:col-span-2"><div>{id && <Button type="button" variant="destructive" onClick={() => void deleteEndpoint()}><Trash2 />{t("endpoint.deleteEndpoint")}</Button>}</div><Button type="submit" disabled={saving}><Save />{saving ? t("common.saving") : t("endpoint.saveEndpoint")}</Button></div>
-      </CardContent></Card>
+      <Card><CardHeader><Text size={400} weight="semibold">{t("endpoint.level1")}</Text></CardHeader><div className="grid gap-4 sm:grid-cols-2">
+        <Field label={t("endpoint.endpointName")}><Input className="w-full" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required maxLength={100} /></Field>
+        <Field label={t("endpoint.endpointStatus")}><div className="flex h-9 items-center gap-3"><Switch checked={form.enabled} onChange={(_, { checked: value }) => void toggleEndpoint(value)} /><span className="text-sm ">{t(form.enabled ? "common.enabled" : "common.disabled")}</span></div></Field>
+        <Field label={t("common.method")}><Dropdown className="w-full" selectedOptions={[selectedMethod]} value={selectedMethod} onOptionSelect={(_, data) => { if (data.optionValue) setForm((current) => ({ ...current, method: data.optionValue as HttpMethod })); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}>{methods.map((method) => <Option key={method} value={method} text={method}>{method}</Option>)}</Dropdown></Field>
+        <Field label={t("common.requestPath")} hint={t("endpoint.supportsId")}><Input className="w-full" value={form.path} onChange={(event) => setForm((current) => ({ ...current, path: event.target.value }))} placeholder="/api/users/:id" required /></Field>
+        <Field label={t("folders.title")}><Dropdown className="w-full" selectedOptions={[selectedFolderId]} value={selectedFolder ? folderPath(selectedFolder, folders) : t("folders.root")} onOptionSelect={(_, data) => { if (data.optionValue) setForm((current) => ({ ...current, folderId: data.optionValue ?? "root" })); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}><Option value="root" text={t("folders.root")}>{t("folders.root")}</Option>{folders.map((folder) => { const label = folderPath(folder, folders); return <Option key={folder.id} value={folder.id} text={label}>{label}</Option>; })}</Dropdown></Field>
+        <div className="sm:col-span-2"><Field label={t("endpoint.optionalDescription")}><Input className="w-full" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} maxLength={500} placeholder={t("endpoint.purpose")} /></Field></div>
+        <div className="flex justify-between gap-2 sm:col-span-2"><div>{id && <Button type="button" appearance="primary" onClick={() => void deleteEndpoint()}><Trash2 />{t("endpoint.deleteEndpoint")}</Button>}</div><Button type="submit" disabled={saving}><Save />{saving ? t("common.saving") : t("endpoint.saveEndpoint")}</Button></div>
+      </div></Card>
     </form>
 
-    {id && detail && !embedded && <Card><CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><CardTitle className="text-base">{t("endpoint.level2")}</CardTitle><CardDescription>{t("endpoint.conditionsChecked")}</CardDescription></div><Button render={<Link to={`/mocks/${id}/variants/new${returnQuery}`} />}><Plus />{t("common.addResponse")}</Button></CardHeader><CardContent>
-      {!detail.variants.length ? <div className="rounded-md border border-dashed p-8 text-center"><p className="font-medium">{t("endpoint.endpointHas")}</p><p className="mt-1 text-sm text-muted-foreground">{t("endpoint.addResponse")}</p><Button className="mt-4" render={<Link to={`/mocks/${id}/variants/new${returnQuery}`} />}><Plus />{t("endpoint.addFirst")}</Button></div> : <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead className="w-16">{t("endpoint.order")}</TableHead><TableHead>{t("common.responseVariants")}</TableHead><TableHead>{t("endpoint.matchConditions")}</TableHead><TableHead>{t("endpoint.response")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead className="w-40" /></TableRow></TableHeader><TableBody>{detail.variants.map((variant, index) => <TableRow key={variant.id}>
-        <TableCell><div className="flex items-center gap-1"><Button type="button" variant="ghost" size="icon-xs" aria-label={t("endpoint.moveUp")} disabled={index === 0} onClick={() => void moveVariant(index, -1)}><ArrowUp /></Button><Button type="button" variant="ghost" size="icon-xs" aria-label={t("endpoint.moveDown")} disabled={index === detail.variants.length - 1} onClick={() => void moveVariant(index, 1)}><ArrowDown /></Button></div></TableCell>
-        <TableCell><Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`} className="font-medium hover:underline">{variant.name}</Link>{index === 0 && variant.enabled && <Badge className="ml-2" variant="secondary">{t("endpoint.priority")}</Badge>}</TableCell>
-        <TableCell className="max-w-64 text-xs text-muted-foreground">{summarizeConditions(variant, t)}</TableCell><TableCell><Badge variant="outline">{variant.responseType.toUpperCase()}</Badge><span className="ml-2 text-xs text-muted-foreground">{variant.status}</span></TableCell>
-        <TableCell><Switch checked={variant.enabled} onCheckedChange={(value) => void toggleVariant(variant, value)} aria-label={`${t(variant.enabled ? "common.disable" : "common.enable")} ${variant.name}`} /></TableCell>
-        <TableCell><div className="flex items-center justify-end gap-1"><Button type="button" variant="outline" size="sm" render={<Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`} />}>{t("endpoint.edit")}</Button><Button type="button" variant="ghost" size="icon-sm" aria-label={t("endpoint.deleteVariant")} onClick={() => void removeVariant(variant)}><Trash2 /></Button></div></TableCell>
-      </TableRow>)}</TableBody></Table></div>}
-      <p className="mt-3 text-xs text-muted-foreground">{t("endpoint.mockEndpoint", { method: form.method, path: form.path })}</p>
-    </CardContent></Card>}
+    {id && detail && !embedded && <Card><CardHeader><div><Text size={400} weight="semibold">{t("endpoint.level2")}</Text></div><Link to={`/mocks/${id}/variants/new${returnQuery}`}><Button><Plus />{t("common.addResponse")}</Button></Link></CardHeader><div>
+      {!detail.variants.length ? <Card><div className="space-y-2 p-8 text-center"><p className="font-medium">{t("endpoint.endpointHas")}</p><p className="mt-1 text-sm">{t("endpoint.addResponse")}</p><Link to={`/mocks/${id}/variants/new${returnQuery}`}><Button><Plus />{t("endpoint.addFirst")}</Button></Link></div></Card> : <Card className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{t("endpoint.order")}</TableHead><TableHead>{t("common.responseVariants")}</TableHead><TableHead>{t("endpoint.matchConditions")}</TableHead><TableHead>{t("endpoint.response")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead /></TableRow></TableHeader><TableBody>{detail.variants.map((variant, index) => <TableRow key={variant.id}>
+        <TableCell><div className="flex items-center gap-2"><Button type="button" appearance="subtle" size="small" aria-label={t("endpoint.moveUp")} disabled={index === 0} onClick={() => void moveVariant(index, -1)}><ArrowUp /></Button><Button type="button" appearance="subtle" size="small" aria-label={t("endpoint.moveDown")} disabled={index === detail.variants.length - 1} onClick={() => void moveVariant(index, 1)}><ArrowDown /></Button></div></TableCell>
+        <TableCell><Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`} className="font-medium underline">{variant.name}</Link>{index === 0 && variant.enabled && <Badge appearance="tint">{t("endpoint.priority")}</Badge>}</TableCell>
+        <TableCell>{summarizeConditions(variant, t)}</TableCell><TableCell><Badge appearance="outline">{variant.responseType.toUpperCase()}</Badge><span className="ml-2 text-xs ">{variant.status}</span></TableCell>
+        <TableCell><Switch checked={variant.enabled} onChange={(_, { checked: value }) => void toggleVariant(variant, value)} aria-label={`${t(variant.enabled ? "common.disable" : "common.enable")} ${variant.name}`} /></TableCell>
+        <TableCell><div className="flex items-center justify-end gap-2"><Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}><Button type="button" appearance="outline" size="small">{t("endpoint.edit")}</Button></Link><Button type="button" appearance="subtle" size="small" aria-label={t("endpoint.deleteVariant")} onClick={() => void removeVariant(variant)}><Trash2 /></Button></div></TableCell>
+      </TableRow>)}</TableBody></Table></Card>}
+      
+    </div></Card>}
     <ConfirmDialog open={Boolean(pendingConfirm)} onOpenChange={(open) => { if (!open) setPendingConfirm(null); }} title={t("common.confirm")} description={pendingConfirm?.description ?? ""} confirmLabel={t("common.delete")} destructive onConfirm={() => { const action = pendingConfirm?.onConfirm; setPendingConfirm(null); action?.(); }} />
   </div>;
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return <label className="block space-y-1.5"><span className="text-sm font-medium">{label}</span>{children}{hint && <span className="block text-xs text-muted-foreground">{hint}</span>}</label>;
+  return <label className="block space-y-2.5"><span className="text-sm font-medium">{label}</span>{children}{hint && <span className="block text-xs ">{hint}</span>}</label>;
 }
 
 function summarizeConditions(variant: MockVariantSummary, t: TFunction<"translation">) {
@@ -153,3 +159,8 @@ function folderPath(folder: MockFolder, folders: MockFolder[]) {
   }
   return names.join(" / ");
 }
+
+
+
+
+

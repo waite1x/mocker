@@ -1,5 +1,7 @@
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@fluentui/react-components";
 
 export function MethodBadge({ method }: { method: string }) {
-  return <Badge variant="outline" className="font-mono text-[10px]">{method}</Badge>;
+  return <Badge appearance="outline">{method}</Badge>;
 }
+
+

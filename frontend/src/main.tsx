@@ -7,7 +7,7 @@ import { MocksList } from "@/components/mocks-list";
 import { RequestsPage } from "@/components/requests-page";
 import { EnvironmentSettingsPage, HttpRequestPage } from "@/components/http-request-page";
 import { VariantEditor } from "@/components/variant-editor";
-import { Toaster } from "@/components/ui/sonner";
+import { Toaster } from "@fluentui/react-components";
 import Home from "@/app/page";
 import SettingsPage from "@/app/settings/page";
 import { appBasePath, mockPrefix } from "@/lib/utils";
@@ -37,8 +37,8 @@ function NotFound() {
 
 function AppLayout() {
   const location = useLocation();
-  const { t } = usePreferences();
-  const titles: Record<string, string> = { "/": t("common.overview"), "/mocks": t("common.manageApis"), "/mocks/new": t("common.newMock"), "/requests": t("common.requestLogs"), "/settings": t("common.settings"), "/http": "HTTP Request", "/http/environments": "Environment settings" };
+  const { t, locale } = usePreferences();
+  const titles: Record<string, string> = { "/": t("common.overview"), "/mocks": t("common.manageApis"), "/mocks/new": t("common.newMock"), "/requests": t("common.requestLogs"), "/settings": locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help", "/http": "HTTP Request", "/http/environments": "Environment settings" };
   const title = titles[location.pathname] ?? (location.pathname.includes("variants") ? t("common.responseVariants") : location.pathname.startsWith("/mocks/") ? t("app.editMock") : t("app.name"));
   document.title = `${title} · ${t("app.name")}`;
   return <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}><Outlet /></AppShell>;
@@ -65,10 +65,12 @@ const router = createBrowserRouter([
 ], { basename: appBasePath() || "/" });
 
 function App() {
-  return <PreferencesProvider><RouterProvider router={router} /><Toaster richColors position="top-right" /></PreferencesProvider>;
+  return <PreferencesProvider><RouterProvider router={router} /><Toaster toasterId="app" position="top-end" /></PreferencesProvider>;
 }
 
 void i18nReady.then(() => {
   document.documentElement.lang = i18n.resolvedLanguage ?? i18n.language;
   createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
 });
+
+

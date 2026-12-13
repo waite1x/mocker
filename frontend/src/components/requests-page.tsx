@@ -1,16 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Copy, RefreshCw, Search, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { CopyRegular as Copy, ArrowClockwiseRegular as RefreshCw, SearchRegular as Search, DeleteRegular as Trash2 } from "@fluentui/react-icons";
+import { Toast, ToastTitle, useToastController, type ToastIntent } from "@fluentui/react-components";
 import { api } from "@/lib/client-api";
 import type { RequestLog } from "@/lib/mock-types";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Button } from "@fluentui/react-components";
+import { Badge } from "@fluentui/react-components";
+import { Card } from "@fluentui/react-components";
+import { Input } from "@fluentui/react-components";
+import { Table, TableBody, TableCell, TableHeaderCell as TableHead, TableHeader, TableRow } from "@fluentui/react-components";
+import { Dropdown, Option } from "@fluentui/react-components";
 import { PageHeading } from "@/components/page-heading";
 import { MethodBadge } from "@/components/method-badge";
 import { usePreferences } from "@/lib/preferences";
@@ -18,6 +18,8 @@ import { usePreferences } from "@/lib/preferences";
 type Result = { logs: RequestLog[]; total: number; page: number; limit: number };
 
 export function RequestsPage() {
+  const { dispatchToast } = useToastController("app");
+  const toast = { success: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "success", timeout: 5000 }), error: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "error", timeout: 5000 }) };
   const { t, dateLocale } = usePreferences();
   const [result, setResult] = useState<Result>({ logs: [], total: 0, page: 1, limit: 25 });
   const [search, setSearch] = useState(""); const [method, setMethod] = useState("all"); const [status, setStatus] = useState("all"); const [page, setPage] = useState(1); const [loading, setLoading] = useState(true);
@@ -46,13 +48,16 @@ export function RequestsPage() {
   }
 
   return <>
-    <PageHeading title={t("common.requestLogs")} description={t("requests.reviewMatched")} actions={<><Button variant="outline" onClick={() => void reload()}><RefreshCw />{t("requests.refresh")}</Button><Button variant="destructive" onClick={() => void clear()} disabled={!result.total}><Trash2 />{t("requests.clearLogs")}</Button></>} />
-    <Card><CardContent className="space-y-4 pt-6">
-      <div className="flex flex-col gap-3 sm:flex-row"><div className="relative min-w-48 flex-1"><Search className="absolute top-2.5 left-3 size-4 text-muted-foreground" /><Input className="pl-9" placeholder={t("requests.searchRequest")} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div><Select value={method} onValueChange={(value) => { setMethod(value ?? "all"); setPage(1); }}><SelectTrigger className="w-full sm:w-40" aria-label={t("requests.filterRequest")}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("common.allMethods")}</SelectItem>{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}</SelectContent></Select><Select value={status} onValueChange={(value) => { setStatus(value ?? "all"); setPage(1); }}><SelectTrigger className="w-full sm:w-40" aria-label={t("requests.filterResponse")}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">{t("common.allStatuses")}</SelectItem><SelectItem value="success">{t("requests.success400")}</SelectItem><SelectItem value="error">{t("requests.error400")}</SelectItem></SelectContent></Select></div>
-      <div className="overflow-x-auto rounded-md border"><Table><TableHeader><TableRow><TableHead>{t("common.requestMethod")}</TableHead><TableHead>{t("common.requestPath")}</TableHead><TableHead>{t("common.matchedRule")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("common.duration")}</TableHead><TableHead>{t("requests.requestTime")}</TableHead><TableHead className="w-10" /></TableRow></TableHeader><TableBody>
-        {loading ? <TableRow><TableCell colSpan={7} className="py-12 text-center text-muted-foreground">{t("common.loading")}</TableCell></TableRow> : result.logs.length ? result.logs.map((log) => <TableRow key={log.id}><TableCell><MethodBadge method={log.method} /></TableCell><TableCell className="max-w-80 truncate font-mono text-xs">{log.path}</TableCell><TableCell className="max-w-48 truncate">{log.matchedRuleName ?? <span className="text-muted-foreground">{t("common.noMatch")}</span>}</TableCell><TableCell><Badge variant={log.status >= 400 ? "destructive" : "secondary"}>{log.status}</Badge></TableCell><TableCell>{log.durationMs} ms</TableCell><TableCell className="whitespace-nowrap text-muted-foreground">{new Date(log.createdAt).toLocaleString(dateLocale)}</TableCell><TableCell><Button variant="ghost" size="icon-sm" aria-label={t("requests.copyRequest")} onClick={() => { void navigator.clipboard.writeText(log.path); toast.success(t("requests.requestPath")); }}><Copy /></Button></TableCell></TableRow>) : <TableRow><TableCell colSpan={7} className="py-12 text-center"><p className="font-medium">{t("requests.noRequest")}</p><p className="mt-1 text-sm text-muted-foreground">{t("requests.adjustFilters")}</p></TableCell></TableRow>}
-      </TableBody></Table></div>
-      <div className="flex items-center justify-between text-sm text-muted-foreground"><span>{t("requests.records", { count: result.total })}</span><div className="flex items-center gap-2"><Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>{t("requests.previous")}</Button><span>{t("requests.page", { page, total: Math.max(1, Math.ceil(result.total / 25)) })}</span><Button variant="outline" size="sm" disabled={page >= Math.ceil(result.total / 25) || loading} onClick={() => setPage((value) => value + 1)}>{t("requests.next")}</Button></div></div>
-    </CardContent></Card>
+    <PageHeading title={t("common.requestLogs")} actions={<><Button appearance="outline" onClick={() => void reload()}><RefreshCw />{t("requests.refresh")}</Button><Button appearance="primary" onClick={() => void clear()} disabled={!result.total}><Trash2 />{t("requests.clearLogs")}</Button></>} />
+    <Card><div className="space-y-4 pt-6">
+      <div className="flex flex-col gap-3 sm:flex-row"><div className="relative min-w-48 flex-1"><Search className="absolute top-2.5 left-3 size-4 " /><Input className="w-full pl-9" placeholder={t("requests.searchRequest")} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div><Dropdown className="w-full sm:w-44 sm:shrink-0" selectedOptions={[method]} value={method === "all" ? t("common.allMethods") : method} onOptionSelect={(_, data) => { if (data.optionValue) { setMethod(data.optionValue); setPage(1); } }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}><Option value="all" text={t("common.allMethods")}>{t("common.allMethods")}</Option>{["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((value) => <Option key={value} value={value} text={value}>{value}</Option>)}</Dropdown><Dropdown className="w-full sm:w-44 sm:shrink-0" selectedOptions={[status]} value={status === "all" ? t("common.allStatuses") : status === "success" ? t("requests.success400") : t("requests.error400")} onOptionSelect={(_, data) => { if (data.optionValue) { setStatus(data.optionValue); setPage(1); } }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}><Option value="all" text={t("common.allStatuses")}>{t("common.allStatuses")}</Option><Option value="success" text={t("requests.success400")}>{t("requests.success400")}</Option><Option value="error" text={t("requests.error400")}>{t("requests.error400")}</Option></Dropdown></div>
+      <Card className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{t("common.requestMethod")}</TableHead><TableHead>{t("common.requestPath")}</TableHead><TableHead>{t("common.matchedRule")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead>{t("common.duration")}</TableHead><TableHead>{t("requests.requestTime")}</TableHead><TableHead /></TableRow></TableHeader><TableBody>
+        {loading ? <TableRow><TableCell colSpan={7}>{t("common.loading")}</TableCell></TableRow> : result.logs.length ? result.logs.map((log) => <TableRow key={log.id}><TableCell><MethodBadge method={log.method} /></TableCell><TableCell>{log.path}</TableCell><TableCell>{log.matchedRuleName ?? <span className="">{t("common.noMatch")}</span>}</TableCell><TableCell><Badge appearance={log.status >= 400 ? "filled" : "tint"} color={log.status >= 400 ? "danger" : "informative"}>{log.status}</Badge></TableCell><TableCell>{log.durationMs} ms</TableCell><TableCell>{new Date(log.createdAt).toLocaleString(dateLocale)}</TableCell><TableCell><Button appearance="subtle" size="small" aria-label={t("requests.copyRequest")} onClick={() => { void navigator.clipboard.writeText(log.path); toast.success(t("requests.requestPath")); }}><Copy /></Button></TableCell></TableRow>) : <TableRow><TableCell colSpan={7}><p className="font-medium">{t("requests.noRequest")}</p></TableCell></TableRow>}
+      </TableBody></Table></Card>
+      <div className="flex items-center justify-between text-sm "><span>{t("requests.records", { count: result.total })}</span><div className="flex items-center gap-2"><Button appearance="outline" size="small" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)}>{t("requests.previous")}</Button><span>{t("requests.page", { page, total: Math.max(1, Math.ceil(result.total / 25)) })}</span><Button appearance="outline" size="small" disabled={page >= Math.ceil(result.total / 25) || loading} onClick={() => setPage((value) => value + 1)}>{t("requests.next")}</Button></div></div>
+    </div></Card>
   </>;
 }
+
+
+

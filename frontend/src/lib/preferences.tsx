@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n, { type Locale } from "@/i18n";
+import { FluentProvider, teamsDarkTheme, teamsLightTheme } from "@fluentui/react-components";
 
 export type { Locale } from "@/i18n";
 export type Theme = "light" | "dark" | "system";
@@ -23,12 +24,14 @@ function readTheme(): Theme {
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(readTheme);
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   useEffect(() => {
     const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+    const updateSystemTheme = () => setSystemDark(systemTheme.matches);
+    systemTheme.addEventListener("change", updateSystemTheme);
     const applyTheme = () => {
       const resolvedTheme = theme === "system" ? (systemTheme.matches ? "dark" : "light") : theme;
-      document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
       document.documentElement.style.colorScheme = resolvedTheme;
     };
 
@@ -40,7 +43,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       // Theme still works for this session when browser storage is unavailable.
     }
 
-    return () => systemTheme.removeEventListener("change", applyTheme);
+    return () => {
+      systemTheme.removeEventListener("change", updateSystemTheme);
+      systemTheme.removeEventListener("change", applyTheme);
+    };
   }, [theme]);
 
   const value = useMemo<ThemePreferences>(() => ({
@@ -48,7 +54,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setTheme,
   }), [theme]);
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
+  return <FluentProvider theme={resolvedTheme === "dark" ? teamsDarkTheme : teamsLightTheme}><ThemeContext.Provider value={value}>{children}</ThemeContext.Provider></FluentProvider>;
 }
 
 export function usePreferences() {
@@ -69,3 +76,4 @@ export function usePreferences() {
     dateLocale: locale === "en" ? "en-US" : locale === "zh-TW" ? "zh-TW" : "zh-CN",
   };
 }
+
