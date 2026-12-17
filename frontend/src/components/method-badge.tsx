@@ -1,7 +1,7 @@
-import { Badge } from "@fluentui/react-components";
+import { Badge } from "@mantine/core";
 
 export function MethodBadge({ method }: { method: string }) {
-  return <Badge appearance="outline">{method}</Badge>;
+  return <Badge variant="light">{method}</Badge>;
 }
 
 

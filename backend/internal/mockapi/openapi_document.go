@@ -1,0 +1,327 @@
+package mockapi
+
+import (
+	"encoding/json"
+	"errors"
+	"net/url"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+var bracketParameter = regexp.MustCompile(`\{[^{}]+\}`)
+
+type apiObject = map[string]any
+
+func object(value any) apiObject { result, _ := value.(apiObject); return result }
+func list(value any) []any       { result, _ := value.([]any); return result }
+func str(value any) string       { result, _ := value.(string); return result }
+func first(values ...any) any {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
+}
+func head(value any) any {
+	if items := list(value); len(items) > 0 {
+		return items[0]
+	}
+	return nil
+}
+func keys(values apiObject) []string {
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+func scalar(value any) string {
+	if value == nil {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		return text
+	}
+	data, _ := json.Marshal(value)
+	return string(data)
+}
+
+func schemaExample(schema apiObject, depth int) any {
+	if depth > 12 {
+		return nil
+	}
+	if sample := first(schema["example"], schema["default"], head(schema["enum"])); sample != nil {
+		return sample
+	}
+	if alternative := first(head(schema["oneOf"]), head(schema["anyOf"])); alternative != nil {
+		return schemaExample(object(alternative), depth+1)
+	}
+	properties := object(schema["properties"])
+	if properties != nil || str(schema["type"]) == "object" || schema["allOf"] != nil {
+		result := apiObject{}
+		for _, part := range list(schema["allOf"]) {
+			for key, value := range object(schemaExample(object(part), depth+1)) {
+				result[key] = value
+			}
+		}
+		for key, child := range properties {
+			result[key] = schemaExample(object(child), depth+1)
+		}
+		return result
+	}
+	switch str(schema["type"]) {
+	case "array":
+		return []any{schemaExample(object(schema["items"]), depth+1)}
+	case "integer", "number":
+		return 0
+	case "boolean":
+		return false
+	}
+	return ""
+}
+
+func serverBase(doc, path, operation apiObject, source string) string {
+	origin := "{{baseUrl}}"
+	parsed, err := url.Parse(source)
+	if err == nil && parsed.Host != "" {
+		origin = parsed.Scheme + "://" + parsed.Host
+	}
+	if doc["swagger"] != nil {
+		if host := str(doc["host"]); host != "" {
+			scheme := str(head(doc["schemes"]))
+			if scheme == "" && parsed != nil {
+				scheme = parsed.Scheme
+			}
+			if scheme == "" {
+				scheme = "https"
+			}
+			origin = scheme + "://" + host
+		}
+		return strings.TrimRight(origin+str(doc["basePath"]), "/")
+	}
+	server := object(first(head(operation["servers"]), head(path["servers"]), head(doc["servers"])))
+	base := str(server["url"])
+	if base == "" {
+		return origin
+	}
+	for name, variable := range object(server["variables"]) {
+		base = strings.ReplaceAll(base, "{"+name+"}", scalar(object(variable)["default"]))
+	}
+	if !strings.HasPrefix(base, "{{") {
+		if relative, err := url.Parse(base); err == nil && !relative.IsAbs() {
+			if parsed != nil && parsed.Host != "" {
+				base = parsed.ResolveReference(relative).String()
+			} else {
+				base = origin + "/" + strings.TrimLeft(base, "/")
+			}
+		}
+	}
+	return strings.TrimRight(base, "/")
+}
+
+func mediaType(content apiObject) string {
+	names := keys(content)
+	for _, kind := range []string{"json", "xml", "application/x-www-form-urlencoded", "multipart/form-data", ""} {
+		for _, name := range names {
+			if strings.Contains(strings.ToLower(name), kind) {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+func requestBody(request apiObject, content apiObject) apiObject {
+	name := mediaType(content)
+	if name == "" {
+		return nil
+	}
+	media := object(content[name])
+	schema := object(media["schema"])
+	example := media["example"]
+	for _, key := range keys(object(media["examples"])) {
+		if example == nil {
+			example = object(object(media["examples"])[key])["value"]
+		}
+	}
+	if example == nil && schema != nil {
+		example = schemaExample(schema, 0)
+	}
+	kind := strings.ToLower(strings.TrimSpace(strings.SplitN(name, ";", 2)[0]))
+	switch {
+	case strings.Contains(kind, "json"):
+		request["bodyMode"] = "json"
+		if example != nil {
+			data, _ := json.MarshalIndent(example, "", "  ")
+			request["body"] = string(data)
+		}
+	case strings.Contains(kind, "xml"):
+		request["bodyMode"] = "xml"
+		request["body"] = str(example)
+	case kind == "application/x-www-form-urlencoded" || kind == "multipart/form-data":
+		request["bodyMode"] = "form-urlencoded"
+		if kind == "multipart/form-data" {
+			request["bodyMode"] = "form-data"
+		}
+		required := map[string]bool{}
+		for _, field := range list(schema["required"]) {
+			required[str(field)] = true
+		}
+		properties := object(schema["properties"])
+		for _, key := range keys(properties) {
+			field := object(properties[key])
+			item := object(field["items"])
+			format := str(first(field["format"], field["contentEncoding"], item["format"]))
+			pair := apiPair(key, field, object(example)[key])
+			pair["required"] = required[key]
+			if format == "binary" || format == "base64" {
+				pair["fieldType"] = "file"
+				pair["multiple"] = field["type"] == "array"
+			}
+			request["formParams"] = append(list(request["formParams"]), pair)
+		}
+	case kind == "application/octet-stream" || kind == "application/pdf" || strings.HasPrefix(kind, "image/"):
+		request["bodyMode"] = "binary"
+	default:
+		request["bodyMode"] = "text"
+		request["body"] = scalar(example)
+	}
+	if request["bodyMode"] != "form-data" {
+		for _, header := range list(request["headers"]) {
+			if strings.EqualFold(str(object(header)["key"]), "Content-Type") {
+				return schema
+			}
+		}
+		request["headers"] = append(list(request["headers"]), apiPair("Content-Type", nil, name))
+	}
+	return schema
+}
+
+func apiPair(key string, definition apiObject, sample any) apiObject {
+	schema := object(definition["schema"])
+	if schema == nil {
+		schema = definition
+	}
+	return apiObject{"key": key, "value": scalar(sample), "description": str(definition["description"]), "fieldType": "text", "required": definition["required"] == true, "valueType": str(schema["type"]), "enum": schema["enum"], "enabled": true}
+}
+
+func operationTemplate(doc, path, op apiObject, method, route, source string) (apiObject, apiObject) {
+	identity := method + " " + route
+	name := str(op["summary"])
+	if name == "" {
+		name = str(op["operationId"])
+	}
+	if name == "" {
+		name = identity
+	}
+	request := apiObject{"openApiIdentity": identity, "name": name, "method": method, "params": []any{}, "headers": []any{}, "formParams": []any{}, "body": "", "bodyFileName": "", "bodyMode": "none", "auth": "none", "authValue": "", "authPassword": "", "apiKeyName": "", "apiKeyValue": "", "apiKeyLocation": "header"}
+	schemes := object(first(object(doc["components"])["securitySchemes"], doc["securityDefinitions"]))
+	for _, entry := range list(first(op["security"], doc["security"])) {
+		for _, key := range keys(object(entry)) {
+			scheme := object(schemes[key])
+			switch scheme["type"] {
+			case "apiKey":
+				request["auth"] = "api-key"
+				request["apiKeyName"] = str(scheme["name"])
+				if scheme["in"] == "query" {
+					request["apiKeyLocation"] = "query"
+				}
+			case "basic":
+				request["auth"] = "basic"
+			case "http":
+				if scheme["scheme"] == "basic" || scheme["scheme"] == "bearer" {
+					request["auth"] = scheme["scheme"]
+				}
+			}
+			if request["auth"] != "none" {
+				break
+			}
+		}
+		if request["auth"] != "none" {
+			break
+		}
+	}
+	content := object(object(op["requestBody"])["content"])
+	params := append(append([]any{}, list(path["parameters"])...), list(op["parameters"])...)
+	consumes := list(first(op["consumes"], doc["consumes"]))
+	examples := map[string]string{}
+	for _, raw := range params {
+		param := object(raw)
+		key := str(param["name"])
+		schema := object(param["schema"])
+		sample := first(param["example"], schema["example"], schema["default"], param["default"])
+		pair := apiPair(key, param, sample)
+		switch param["in"] {
+		case "path":
+			if sample != nil {
+				examples[key] = url.PathEscape(scalar(sample))
+			}
+		case "body":
+			content = apiObject{}
+			for _, kind := range consumes {
+				content[str(kind)] = apiObject{"schema": schema, "example": sample}
+			}
+			if len(content) == 0 {
+				content["application/json"] = apiObject{"schema": schema, "example": sample}
+			}
+		case "formData", "query", "header":
+			group := map[string]string{"formData": "formParams", "query": "params", "header": "headers"}[str(param["in"])]
+			if group == "formParams" {
+				if request["bodyMode"] == "none" {
+					request["bodyMode"] = "form-urlencoded"
+				}
+				if param["type"] == "file" {
+					pair["fieldType"] = "file"
+					request["bodyMode"] = "form-data"
+				}
+				for _, kind := range consumes {
+					if kind == "multipart/form-data" {
+						request["bodyMode"] = "form-data"
+					}
+				}
+			}
+			rows := list(request[group])
+			found := false
+			for index, row := range rows {
+				if object(row)["key"] == key {
+					rows[index] = pair
+					found = true
+					break
+				}
+			}
+			if !found {
+				request[group] = append(rows, pair)
+			}
+		}
+	}
+	route = bracketParameter.ReplaceAllStringFunc(route, func(token string) string {
+		if example, ok := examples[token[1:len(token)-1]]; ok {
+			return example
+		}
+		return "{" + token + "}"
+	})
+	request["url"] = serverBase(doc, path, op, source) + route
+	return request, requestBody(request, content)
+}
+
+func requestPath(address string) string {
+	if strings.HasPrefix(address, "{{") {
+		if _, path, ok := strings.Cut(address, "}}"); ok {
+			address = path
+		}
+	}
+	if parsed, err := url.Parse(address); err == nil {
+		address = parsed.Path
+	}
+	return strings.TrimRight(address, "/")
+}
+
+func validateDocument(doc apiObject) error {
+	if (!strings.HasPrefix(str(doc["openapi"]), "3.") && scalar(doc["swagger"]) != "2.0") || object(doc["paths"]) == nil {
+		return errors.New("Expected an OpenAPI 3.x or Swagger 2.0 document with paths")
+	}
+	return nil
+}

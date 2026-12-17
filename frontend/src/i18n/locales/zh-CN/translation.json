@@ -149,6 +149,10 @@
     "title": "文件夹"
   },
   "mocks": {
+    "filterEndpoints": "筛选接口",
+    "noResults": "没有匹配的接口",
+    "resetFilters": "重置筛选",
+    "searchEndpoints": "搜索接口名称或路径",
     "createUnique": "先建立唯一的请求方法和路径，再为这个接口添加不同条件和响应。",
     "export": "导出",
     "import": "导入",

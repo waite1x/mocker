@@ -153,6 +153,10 @@ export default interface Resources {
       "title": "Folders"
     },
     "mocks": {
+      "filterEndpoints": "Filter endpoints",
+      "noResults": "No matching endpoints",
+      "resetFilters": "Reset filters",
+      "searchEndpoints": "Search by name or path",
       "createUnique": "Create a unique method and path, then add conditional responses to the endpoint.",
       "export": "Export",
       "import": "Import",

@@ -79,7 +79,7 @@ func matchesConditions(variant VariantInput, request MatchRequest) bool {
 		return false
 	}
 	for _, condition := range variant.Body {
-		if !checkCondition(getValues(body, condition.Key), condition) {
+		if !checkCondition(getValues(body, condition.Key, variant.BodyFormat == "xml"), condition) {
 			return false
 		}
 	}
@@ -115,7 +115,12 @@ func pathTokens(raw string) []string {
 	path := strings.TrimSpace(raw)
 	path = strings.TrimPrefix(path, "$")
 	path = strings.TrimPrefix(path, ".")
-	path = bracketPath.ReplaceAllString(path, ".$1")
+	path = bracketPath.ReplaceAllStringFunc(path, func(segment string) string {
+		if segment == "[*]" {
+			return ".[*]"
+		}
+		return "." + strings.Trim(segment, "[]'\"")
+	})
 	parts := strings.Split(path, ".")
 	tokens := make([]string, 0, len(parts))
 	for _, item := range parts {
@@ -126,7 +131,7 @@ func pathTokens(raw string) []string {
 	return tokens
 }
 
-func getValues(root any, rawPath string) []string {
+func getValues(root any, rawPath string, isXML bool) []string {
 	tokens := pathTokens(rawPath)
 	var step func(any, int) []any
 	step = func(value any, index int) []any {
@@ -134,7 +139,7 @@ func getValues(root any, rawPath string) []string {
 			return []any{value}
 		}
 		token := tokens[index]
-		if token == "*" {
+		if token == "*" || token == "[*]" {
 			children := []any{}
 			switch typed := value.(type) {
 			case []any:
@@ -158,7 +163,17 @@ func getValues(root any, rawPath string) []string {
 		}
 		if object, ok := value.(map[string]any); ok {
 			if child, exists := object[token]; exists {
+				_, repeated := child.([]any)
+				if isXML && !repeated && !strings.HasPrefix(token, "@_") && token != "#text" &&
+					index+1 < len(tokens) && (tokens[index+1] == "0" || tokens[index+1] == "[*]") {
+					return step(child, index+2)
+				}
 				return step(child, index+1)
+			}
+		}
+		if isXML && token == "#text" {
+			if content, ok := value.(string); ok && content != "" {
+				return step(content, index+1)
 			}
 		}
 		return nil
@@ -220,6 +235,8 @@ func parseXML(input string) (any, error) {
 		case xml.CharData:
 			if len(stack) > 0 {
 				stack[len(stack)-1].text.Write([]byte(typed))
+			} else if strings.TrimSpace(string(typed)) != "" {
+				return nil, fmt.Errorf("text outside XML root element")
 			}
 		case xml.EndElement:
 			if len(stack) == 0 {
@@ -272,14 +289,6 @@ func finishXMLNode(node *xmlNode) any {
 }
 
 func validXML(input string) bool {
-	decoder := xml.NewDecoder(strings.NewReader(input))
-	for {
-		_, err := decoder.Token()
-		if err == io.EOF {
-			return true
-		}
-		if err != nil {
-			return false
-		}
-	}
+	_, err := parseXML(input)
+	return err == nil
 }

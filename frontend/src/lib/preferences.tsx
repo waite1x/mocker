@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n, { type Locale } from "@/i18n";
-import { FluentProvider, teamsDarkTheme, teamsLightTheme } from "@fluentui/react-components";
+import { createTheme, MantineProvider } from "@mantine/core";
 
 export type { Locale } from "@/i18n";
 export type Theme = "light" | "dark" | "system";
@@ -10,6 +10,12 @@ type ThemePreferences = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
 };
+
+const appTheme = createTheme({
+  primaryColor: "violet",
+  primaryShade: { light: 4, dark: 5 },
+  autoContrast: true,
+});
 
 const ThemeContext = createContext<ThemePreferences | null>(null);
 
@@ -49,13 +55,20 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     };
   }, [theme]);
 
-  const value = useMemo<ThemePreferences>(() => ({
-    theme,
-    setTheme,
-  }), [theme]);
+  const value = useMemo<ThemePreferences>(
+    () => ({
+      theme,
+      setTheme,
+    }),
+    [theme],
+  );
 
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
-  return <FluentProvider theme={resolvedTheme === "dark" ? teamsDarkTheme : teamsLightTheme}><ThemeContext.Provider value={value}>{children}</ThemeContext.Provider></FluentProvider>;
+  return (
+    <MantineProvider theme={appTheme} forceColorScheme={resolvedTheme}>
+      <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
+    </MantineProvider>
+  );
 }
 
 export function usePreferences() {

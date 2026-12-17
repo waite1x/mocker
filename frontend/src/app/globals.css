@@ -1,5 +1,2 @@
+@layer theme, base, mantine, components, utilities;
 @import "tailwindcss";
-
-body {
-  margin: 0;
-}

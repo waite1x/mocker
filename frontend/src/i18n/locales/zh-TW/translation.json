@@ -149,6 +149,10 @@
     "title": "資料夾"
   },
   "mocks": {
+    "filterEndpoints": "篩選介面",
+    "noResults": "沒有符合的介面",
+    "resetFilters": "重設篩選",
+    "searchEndpoints": "搜尋介面名稱或路徑",
     "createUnique": "先建立唯一的請求方法和路徑，再為這個介面新增不同條件和響應。",
     "export": "匯出",
     "import": "匯入",

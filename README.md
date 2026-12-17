@@ -53,6 +53,14 @@ For a subpath deployment, set both `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH`
 - Endpoints are checked in creation order; within an endpoint the first enabled matching response wins. If none match, the next matching endpoint is checked. Unmatched requests return JSON 404.
 - Browse request logs, filter and paginate them, clear logs, and check `/api/health`.
 
+## OpenAPI import
+
+In HTTP Request, open Collection actions → Import OpenAPI. Select a collection and target folder, then preview the changes before applying them. The browser downloads JSON or YAML and external references directly, regardless of the request execution setting. Remote servers must allow browser access through CORS. Local files and folders are also supported.
+
+The browser sends the resolved JSON definition and the target request snapshot to `POST /api/http/openapi/import` for preview and application. The Go service returns the merge and change counts. Collections remain in the browser's project storage. Request parameters, headers and bodies in the selected scope may contain sensitive values, so use a trusted backend.
+
+Applying a sync removes requests missing from the definition within the selected subtree, including manually created requests. Separately linked subfolders are excluded. Compatible saved values are retained. Unsaved edits stay in independent tabs.
+
 ## API routes
 
 `tests/http/xml-matching.http` contains a REST Client request sequence for importing a sample XML mock and checking strict matches, fallback matches, body mismatches, and invalid XML. Run the import request once, then run the runtime requests individually. The sample endpoint uses the reserved path `/__http-test__/xml-orders`.

@@ -1,64 +1,174 @@
-import { useLocation, useNavigate } from "react-router-dom";
-import { PulseRegular as Activity, CodeRegular as Braces, HomeRegular as House, StackRegular as Layers3, QuestionCircleRegular as HelpIcon } from "@fluentui/react-icons";
-import { cn } from "@/lib/utils";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Activity, Braces, House, Layers as Layers3, CircleHelp as HelpIcon } from "lucide-react";
+import { Check, Languages, Monitor, Moon, Sun } from "lucide-react";
+import { useDisclosure } from "@mantine/hooks";
 import { usePreferences } from "@/lib/preferences";
-import { Button, Card, Dropdown, Option, Tab, TabList } from "@fluentui/react-components";
+import {
+  AppShell as Shell,
+  Burger,
+  Group,
+  ActionIcon,
+  Menu,
+  NavLink,
+  Stack,
+  Code,
+  Text,
+  Button,
+  Container,
+  Box,
+} from "@mantine/core";
 
 export function AppShell({ children, endpoint }: { children: React.ReactNode; endpoint: string }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { locale, setLocale, theme, setTheme, t } = usePreferences();
-  const apiManagement = pathname === "/mocks";
+  const [opened, menu] = useDisclosure();
   const httpWorkspace = pathname.startsWith("/http");
-  const fullHeightWorkspace = apiManagement || httpWorkspace;
+  const themes = [
+    { value: "light", label: t("app.light"), icon: Sun },
+    { value: "dark", label: t("app.dark"), icon: Moon },
+    { value: "system", label: t("app.system"), icon: Monitor },
+  ] as const;
+  const languages = [
+    { value: "en", label: t("app.english") },
+    { value: "zh-CN", label: t("app.simplified") },
+    { value: "zh-TW", label: t("app.traditional") },
+  ] as const;
+  const ThemeIcon = themes.find((item) => item.value === theme)?.icon ?? Monitor;
   const navItems = [
     { href: "/", label: t("common.overview"), icon: House },
     { href: "/mocks", label: t("common.manageApis"), icon: Braces },
     { href: "/requests", label: t("common.requestLogs"), icon: Activity },
-    { href: "/settings", label: locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help", icon: HelpIcon },
+    {
+      href: "/settings",
+      label: locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help",
+      icon: HelpIcon,
+    },
   ];
   return (
-    <div className={fullHeightWorkspace ? "flex h-dvh flex-col overflow-hidden" : "flex min-h-screen flex-col"}>
-        <header className="flex h-14 shrink-0 items-center justify-between px-4 md:px-6">
-          <div className="flex min-w-0 items-center">
-          <Button appearance="subtle" icon={<Layers3 />} onClick={() => navigate("/")} aria-label={t("app.name")}>{t("app.name")}</Button>
-          <div className="mx-2 h-6 shrink-0" />
-          <TabList selectedValue={httpWorkspace ? "http" : "mocks"} onTabSelect={(_, data) => navigate(data.value as string)} aria-label="Product">
-            <Tab value="mocks">Mock Server</Tab><Tab value="http">HTTP Request</Tab>
-          </TabList>
-          </div>
-          {(httpWorkspace || pathname === "/settings") && <h1 className="ml-4 pl-4 text-sm font-semibold">{pathname === "/settings" ? locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help" : pathname.startsWith("/http/environments") ? locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings" : "HTTP Request"}</h1>}
-          <div className="flex shrink-0 items-center gap-2">
-            <Dropdown className="w-32" listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }} aria-label={t("app.language")} selectedOptions={[locale]} value={t(locale === "en" ? "app.english" : locale === "zh-TW" ? "app.traditional" : "app.simplified")} onOptionSelect={(_, { optionValue }) => { if (optionValue === "en" || optionValue === "zh-CN" || optionValue === "zh-TW") setLocale(optionValue); }}>
-              <Option value="en" text={t("app.english")}>{t("app.english")}</Option><Option value="zh-CN" text={t("app.simplified")}>{t("app.simplified")}</Option><Option value="zh-TW" text={t("app.traditional")}>{t("app.traditional")}</Option>
-            </Dropdown>
-            <Dropdown className="w-32" listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }} aria-label={t("app.theme")} selectedOptions={[theme]} value={t(theme === "light" ? "app.light" : theme === "dark" ? "app.dark" : "app.system")} onOptionSelect={(_, { optionValue }) => { if (optionValue === "light" || optionValue === "dark" || optionValue === "system") setTheme(optionValue); }}>
-              <Option value="light" text={t("app.light")}>{t("app.light")}</Option><Option value="dark" text={t("app.dark")}>{t("app.dark")}</Option><Option value="system" text={t("app.system")}>{t("app.system")}</Option>
-            </Dropdown>
-          </div>
-        </header>
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {!httpWorkspace && <aside className="w-full shrink-0 md:fixed md:top-14 md:bottom-0 md:w-60"><Card className="h-full">
-          <nav className="flex gap-2 overflow-x-auto md:flex-col">
-            {navItems.map(({ href, label, icon: Icon }) => {
-              const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-              return (
-                <Button key={href} appearance={active ? "primary" : "subtle"} onClick={() => navigate(href)} icon={<Icon />}>{label}</Button>
-              );
-            })}
-          </nav>
-          <div className="hidden flex-1 md:block" />
-          <div className="hidden p-3 md:block">
-            <p className="mb-1 text-xs font-medium ">{t("common.mockService")}</p>
-            <code className="block truncate rounded  px-2 py-1.5 text-xs">{endpoint}</code>
-            
-          </div>
-        </Card></aside>}
-        <main className={cn("min-w-0 flex-1", !httpWorkspace && "md:ml-60", fullHeightWorkspace && "flex min-h-0 flex-col overflow-hidden")}>
-        <div className={cn("mx-auto w-full", apiManagement ? "flex min-h-0 flex-1 flex-col p-0" : httpWorkspace ? "flex min-h-0 flex-1 flex-col p-0" : "max-w-7xl p-4 md:p-6 lg:p-8")}>{children}</div>
-      </main>
-      </div>
-    </div>
+    <Shell
+      header={{ height: 60 }}
+      navbar={httpWorkspace ? undefined : { width: 210, breakpoint: "sm", collapsed: { mobile: !opened } }}
+    >
+      <Shell.Header>
+        <Group h="100%" px={{ base: "xs", sm: "md" }} justify="space-between" wrap="nowrap" gap={0}>
+          <Group gap={4} wrap="nowrap">
+            {!httpWorkspace && (
+              <Burger hiddenFrom="sm" opened={opened} onClick={menu.toggle} aria-label={t("app.name")} size="sm" />
+            )}
+            <Button
+              visibleFrom="md"
+              variant="subtle"
+              leftSection={<Layers3 size={16} />}
+              onClick={() => navigate("/")}
+            >
+              {t("app.name")}
+            </Button>
+            <Group component="nav" gap={0} wrap="nowrap" aria-label="Product">
+              <NavLink
+                component={Link}
+                to="/mocks"
+                w="auto"
+                px={{ base: 4, sm: "xs" }}
+                active={!httpWorkspace}
+                label="Mock Server"
+                onClick={menu.close}
+              />
+              <NavLink
+                component={Link}
+                to="/http"
+                w="auto"
+                px={{ base: 4, sm: "xs" }}
+                active={httpWorkspace}
+                label="HTTP Request"
+                onClick={menu.close}
+              />
+            </Group>
+          </Group>
+          <Group gap={0} wrap="nowrap">
+            <Menu position="bottom-end" width={180}>
+              <Menu.Target>
+                <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.language")}>
+                  <Languages size={19} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>{t("app.language")}</Menu.Label>
+                {languages.map((item) => (
+                  <Menu.Item
+                    key={item.value}
+                    role="menuitemradio"
+                    aria-checked={item.value === locale}
+                    rightSection={item.value === locale ? <Check size={16} /> : null}
+                    onClick={() => setLocale(item.value)}
+                  >
+                    {item.label}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+            <Menu position="bottom-end" width={180}>
+              <Menu.Target>
+                <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.theme")}>
+                  <ThemeIcon size={19} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>{t("app.theme")}</Menu.Label>
+                {themes.map(({ value, label, icon: Icon }) => (
+                  <Menu.Item
+                    key={value}
+                    role="menuitemradio"
+                    aria-checked={value === theme}
+                    leftSection={<Icon size={16} />}
+                    rightSection={value === theme ? <Check size={16} /> : null}
+                    onClick={() => setTheme(value)}
+                  >
+                    {label}
+                  </Menu.Item>
+                ))}
+              </Menu.Dropdown>
+            </Menu>
+          </Group>
+        </Group>
+      </Shell.Header>
+      {!httpWorkspace && (
+        <Shell.Navbar p="sm">
+          <Shell.Section grow>
+            {navItems.map(({ href, label, icon: Icon }) => (
+              <NavLink
+                component="button"
+                key={href}
+                label={label}
+                leftSection={<Icon size={18} />}
+                active={href === "/" ? pathname === "/" : pathname.startsWith(href)}
+                onClick={() => {
+                  menu.close();
+                  navigate(href);
+                }}
+              />
+            ))}
+          </Shell.Section>
+          <Stack gap="xs" p="xs">
+            <Text size="xs" c="dimmed">
+              {t("common.mockService")}
+            </Text>
+            <Code block>{endpoint}</Code>
+          </Stack>
+        </Shell.Navbar>
+      )}
+      <Shell.Main>
+        {httpWorkspace || pathname === "/mocks" ? (
+          <Box display="flex" h="calc(100dvh - var(--app-shell-header-height))">
+            {children}
+          </Box>
+        ) : (
+          <Container size="xl" p={{ base: "md", md: "xl" }}>
+            {children}
+          </Container>
+        )}
+      </Shell.Main>
+    </Shell>
   );
 }
 

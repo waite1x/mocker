@@ -1,18 +1,17 @@
-"use client";
+import { ActionIcon, Button, Card, Group, Text, Table, Select, TextInput, Badge, Switch } from "@mantine/core";
+import { toast } from "@/components/toast";
 
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
-import { ArrowDownRegular as ArrowDown, ArrowLeftRegular as ArrowLeft, ArrowUpRegular as ArrowUp, AddRegular as Plus, SaveRegular as Save, DeleteRegular as Trash2 } from "@fluentui/react-icons";
-import { Toast, ToastTitle, useToastController, type ToastIntent } from "@fluentui/react-components";
+import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
 import { api } from "@/lib/client-api";
-import { EMPTY_ENDPOINT, type HttpMethod, type MockEndpointDetail, type MockFolder, type MockVariantSummary } from "@/lib/mock-types";
-import { Button } from "@fluentui/react-components";
-import { Badge } from "@fluentui/react-components";
-import { Card, CardHeader, Text } from "@fluentui/react-components";
-import { Input } from "@fluentui/react-components";
-import { Switch } from "@fluentui/react-components";
-import { Table, TableBody, TableCell, TableHeaderCell as TableHead, TableHeader, TableRow } from "@fluentui/react-components";
-import { Dropdown, Option } from "@fluentui/react-components";
+import {
+  EMPTY_ENDPOINT,
+  type HttpMethod,
+  type MockEndpointDetail,
+  type MockFolder,
+  type MockVariantSummary,
+} from "@/lib/mock-types";
 import { PageHeading } from "@/components/page-heading";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog } from "@/components/managed-dialog";
@@ -20,43 +19,105 @@ import type { TFunction } from "i18next";
 
 const methods: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "ANY"];
 
-export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDeleted }: { id?: string; embedded?: boolean; folderId?: string; onSaved?: (id: string) => void; onDeleted?: () => void }) {
-  const { dispatchToast } = useToastController("app");
-  const toast = { success: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "success", timeout: 5000 }), error: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "error", timeout: 5000 }) };
+export function EndpointEditor({
+  id,
+  embedded = false,
+  folderId,
+  onSaved,
+  treeEnabled,
+  onDeleted,
+}: {
+  id?: string;
+  embedded?: boolean;
+  folderId?: string;
+  onSaved?: (id: string) => void;
+  treeEnabled?: boolean;
+  onDeleted?: () => void;
+}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const { t } = usePreferences();
-  const [form, setForm] = useState({ ...EMPTY_ENDPOINT, folderId: folderId ?? searchParams.get("folderId") ?? "root" });
+  const [form, setForm] = useState({
+    ...EMPTY_ENDPOINT,
+    folderId: folderId ?? searchParams.get("folderId") ?? "root",
+  });
   const [detail, setDetail] = useState<MockEndpointDetail | null>(null);
   const [folders, setFolders] = useState<MockFolder[]>([]);
   const [loading, setLoading] = useState(Boolean(id));
   const [saving, setSaving] = useState(false);
-  const [pendingConfirm, setPendingConfirm] = useState<{ description: string; onConfirm: () => void } | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<{ description: string; onConfirm: () => void } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    if (treeEnabled !== undefined) setForm((current) => ({ ...current, enabled: treeEnabled }));
+  }, [treeEnabled]);
 
   async function reload() {
     if (!id) return;
-    try { const { data } = await api<{ data: MockEndpointDetail }>(`/api/endpoints/${id}`); setDetail(data); setForm({ name: data.name, description: data.description, enabled: data.enabled, method: data.method, path: data.path, folderId: data.folderId ?? "root" }); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("common.failedLoad")); }
+    try {
+      const { data } = await api<{ data: MockEndpointDetail }>(`/api/endpoints/${id}`);
+      setDetail(data);
+      setForm({
+        name: data.name,
+        description: data.description,
+        enabled: data.enabled,
+        method: data.method,
+        path: data.path,
+        folderId: data.folderId ?? "root",
+      });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("common.failedLoad"));
+    }
   }
   useEffect(() => {
     let active = true;
-    api<{ data: MockFolder[] }>("/api/folders").then(({ data }) => { if (active) setFolders(data.filter((folder) => !folder.responseEndpointId)); }).catch(() => undefined);
-    return () => { active = false; };
+    api<{ data: MockFolder[] }>("/api/folders")
+      .then(({ data }) => {
+        if (active) setFolders(data.filter((folder) => !folder.responseEndpointId));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
   useEffect(() => {
     if (!id) return;
     let active = true;
-    api<{ data: MockEndpointDetail }>(`/api/endpoints/${id}`).then(({ data }) => { if (active) { setDetail(data); setForm({ name: data.name, description: data.description, enabled: data.enabled, method: data.method, path: data.path, folderId: data.folderId ?? "root" }); } })
-      .catch((error) => { if (active) toast.error(error instanceof Error ? error.message : t("common.failedLoad")); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
+    api<{ data: MockEndpointDetail }>(`/api/endpoints/${id}`)
+      .then(({ data }) => {
+        if (active) {
+          setDetail(data);
+          setForm({
+            name: data.name,
+            description: data.description,
+            enabled: data.enabled,
+            method: data.method,
+            path: data.path,
+            folderId: data.folderId ?? "root",
+          });
+        }
+      })
+      .catch((error) => {
+        if (active) toast.error(error instanceof Error ? error.message : t("common.failedLoad"));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [id]);
 
   async function save(event: React.FormEvent) {
-    event.preventDefault(); setSaving(true);
+    event.preventDefault();
+    setSaving(true);
     try {
-      const response = await api<{ data: { id: string } }>(id ? `/api/endpoints/${id}` : "/api/endpoints", { method: id ? "PUT" : "POST", body: JSON.stringify(form) });
+      const response = await api<{ data: { id: string } }>(id ? `/api/endpoints/${id}` : "/api/endpoints", {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(form),
+      });
       toast.success(id ? t("endpoint.endpointUpdated") : t("endpoint.endpointCreated"));
       if (!id) {
         if (onSaved) onSaved(response.data.id);
@@ -65,86 +126,364 @@ export function EndpointEditor({ id, embedded = false, folderId, onSaved, onDele
         await reload();
         onSaved?.(id);
       }
-    } catch (error) { toast.error(error instanceof Error ? error.message : t("common.saveFailed")); }
-    finally { setSaving(false); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("common.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function toggleEndpoint(enabled: boolean) {
-    if (!id) { setForm((current) => ({ ...current, enabled })); return; }
-    try { await api(`/api/endpoints/${id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled }) }); setForm((current) => ({ ...current, enabled })); if (detail) setDetail({ ...detail, enabled }); toast.success(enabled ? t("endpoint.endpointEnabled") : t("endpoint.endpointDisabled")); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("common.updateFailed")); }
+    if (!id) {
+      setForm((current) => ({ ...current, enabled }));
+      return;
+    }
+    try {
+      await api(`/api/endpoints/${id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+      setForm((current) => ({ ...current, enabled }));
+      if (detail) setDetail({ ...detail, enabled });
+      onSaved?.(id);
+      toast.success(enabled ? t("endpoint.endpointEnabled") : t("endpoint.endpointDisabled"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("common.updateFailed"));
+    }
   }
 
   async function performDeleteEndpoint() {
     if (!id) return;
-    try { await api(`/api/endpoints/${id}`, { method: "DELETE" }); toast.success(t("endpoint.endpointDeleted")); if (onDeleted) onDeleted(); else navigate(`/mocks${returnQuery}`); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed")); }
+    try {
+      await api(`/api/endpoints/${id}`, { method: "DELETE" });
+      toast.success(t("endpoint.endpointDeleted"));
+      if (onDeleted) onDeleted();
+      else navigate(`/mocks${returnQuery}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed"));
+    }
   }
 
-  function deleteEndpoint() { setPendingConfirm({ description: t("endpoint.deletingEndpoint"), onConfirm: () => void performDeleteEndpoint() }); }
+  function deleteEndpoint() {
+    setPendingConfirm({
+      description: t("endpoint.deletingEndpoint"),
+      onConfirm: () => void performDeleteEndpoint(),
+    });
+  }
 
   async function toggleVariant(variant: MockVariantSummary, enabled: boolean) {
-    try { await api(`/api/endpoints/${id}/variants/${variant.id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled }) }); await reload(); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.failedUpdate")); }
+    try {
+      await api(`/api/endpoints/${id}/variants/${variant.id}/toggle`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled }),
+      });
+      await reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.failedUpdate"));
+    }
   }
 
   async function performRemoveVariant(variant: MockVariantSummary) {
-    try { await api(`/api/endpoints/${id}/variants/${variant.id}`, { method: "DELETE" }); toast.success(t("endpoint.responseVariant")); await reload(); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed")); }
+    try {
+      await api(`/api/endpoints/${id}/variants/${variant.id}`, { method: "DELETE" });
+      toast.success(t("endpoint.responseVariant"));
+      await reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed"));
+    }
   }
 
-  function removeVariant(variant: MockVariantSummary) { setPendingConfirm({ description: t("endpoint.deleteResponse", { name: variant.name }), onConfirm: () => void performRemoveVariant(variant) }); }
+  function removeVariant(variant: MockVariantSummary) {
+    setPendingConfirm({
+      description: t("endpoint.deleteResponse", { name: variant.name }),
+      onConfirm: () => void performRemoveVariant(variant),
+    });
+  }
 
   async function moveVariant(index: number, offset: number) {
     if (!detail) return;
-    const variants = [...detail.variants]; const target = index + offset;
+    const variants = [...detail.variants];
+    const target = index + offset;
     if (target < 0 || target >= variants.length) return;
     [variants[index], variants[target]] = [variants[target], variants[index]];
-    try { await api(`/api/endpoints/${id}/variants/reorder`, { method: "POST", body: JSON.stringify({ ids: variants.map((variant) => variant.id) }) }); await reload(); }
-    catch (error) { toast.error(error instanceof Error ? error.message : t("endpoint.failedReorder")); }
+    try {
+      await api(`/api/endpoints/${id}/variants/reorder`, {
+        method: "POST",
+        body: JSON.stringify({ ids: variants.map((variant) => variant.id) }),
+      });
+      await reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.failedReorder"));
+    }
   }
 
   const selectedMethod = methods.includes(form.method) ? form.method : "ANY";
-  const selectedFolderId = form.folderId === "root" || folders.some((folder) => folder.id === form.folderId) ? form.folderId : "root";
-  const selectedFolder = folders.find((folder) => folder.id === selectedFolderId);
+  const selectedFolderId =
+    form.folderId === "root" || folders.some((folder) => folder.id === form.folderId) ? form.folderId : "root";
 
   if (loading) return <div className="py-12 text-center text-sm ">{t("endpoint.loadingEndpoint")}</div>;
-  return <div className="space-y-6">
-    <PageHeading title={id ? t("endpoint.endpointSettings") : t("common.newApi")} actions={!embedded && <Link to={`/mocks${returnQuery}`}><Button appearance="outline"><ArrowLeft />{t("common.backList")}</Button></Link>} />
-    <form onSubmit={save}>
-      <Card><CardHeader><Text size={400} weight="semibold">{t("endpoint.level1")}</Text></CardHeader><div className="grid gap-4 sm:grid-cols-2">
-        <Field label={t("endpoint.endpointName")}><Input className="w-full" value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} required maxLength={100} /></Field>
-        <Field label={t("endpoint.endpointStatus")}><div className="flex h-9 items-center gap-3"><Switch checked={form.enabled} onChange={(_, { checked: value }) => void toggleEndpoint(value)} /><span className="text-sm ">{t(form.enabled ? "common.enabled" : "common.disabled")}</span></div></Field>
-        <Field label={t("common.method")}><Dropdown className="w-full" selectedOptions={[selectedMethod]} value={selectedMethod} onOptionSelect={(_, data) => { if (data.optionValue) setForm((current) => ({ ...current, method: data.optionValue as HttpMethod })); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}>{methods.map((method) => <Option key={method} value={method} text={method}>{method}</Option>)}</Dropdown></Field>
-        <Field label={t("common.requestPath")} hint={t("endpoint.supportsId")}><Input className="w-full" value={form.path} onChange={(event) => setForm((current) => ({ ...current, path: event.target.value }))} placeholder="/api/users/:id" required /></Field>
-        <Field label={t("folders.title")}><Dropdown className="w-full" selectedOptions={[selectedFolderId]} value={selectedFolder ? folderPath(selectedFolder, folders) : t("folders.root")} onOptionSelect={(_, data) => { if (data.optionValue) setForm((current) => ({ ...current, folderId: data.optionValue ?? "root" })); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}><Option value="root" text={t("folders.root")}>{t("folders.root")}</Option>{folders.map((folder) => { const label = folderPath(folder, folders); return <Option key={folder.id} value={folder.id} text={label}>{label}</Option>; })}</Dropdown></Field>
-        <div className="sm:col-span-2"><Field label={t("endpoint.optionalDescription")}><Input className="w-full" value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} maxLength={500} placeholder={t("endpoint.purpose")} /></Field></div>
-        <div className="flex justify-between gap-2 sm:col-span-2"><div>{id && <Button type="button" appearance="primary" onClick={() => void deleteEndpoint()}><Trash2 />{t("endpoint.deleteEndpoint")}</Button>}</div><Button type="submit" disabled={saving}><Save />{saving ? t("common.saving") : t("endpoint.saveEndpoint")}</Button></div>
-      </div></Card>
-    </form>
+  return (
+    <div className="space-y-6">
+      <PageHeading
+        title={id ? t("endpoint.endpointSettings") : t("common.newApi")}
+        actions={
+          !embedded && (
+            <Button
+              component={Link}
+              to={`/mocks${returnQuery}`}
+              variant="outline"
+              leftSection={<ArrowLeft size={16} />}
+            >
+              {t("common.backList")}
+            </Button>
+          )
+        }
+      />
+      <form onSubmit={save}>
+        <Card withBorder>
+          <Group justify="space-between" mb="md">
+            <Text fw={600}>{t("endpoint.level1")}</Text>
+          </Group>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t("endpoint.endpointName")}>
+              <TextInput
+                className="w-full"
+                value={form.name}
+                onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                required
+                maxLength={100}
+              />
+            </Field>
+            <Field label={t("endpoint.endpointStatus")}>
+              <div className="flex h-9 items-center gap-3">
+                <Switch
+                  checked={form.enabled}
+                  onChange={({ currentTarget: { checked: value } }) => void toggleEndpoint(value)}
+                />
+                <span className="text-sm ">{t(form.enabled ? "common.enabled" : "common.disabled")}</span>
+              </div>
+            </Field>
+            <Field label={t("common.method")}>
+              <Select
+                allowDeselect={false}
+                className="w-full"
+                value={selectedMethod}
+                onChange={(optionValue) => {
+                  if (optionValue) setForm((current) => ({ ...current, method: optionValue as HttpMethod }));
+                }}
+                data={methods}
+              />
+            </Field>
+            <Field label={t("common.requestPath")} hint={t("endpoint.supportsId")}>
+              <TextInput
+                className="w-full"
+                value={form.path}
+                onChange={(event) => setForm((current) => ({ ...current, path: event.target.value }))}
+                placeholder="/api/users/:id"
+                required
+              />
+            </Field>
+            <Field label={t("folders.title")}>
+              <Select
+                allowDeselect={false}
+                className="w-full"
+                value={selectedFolderId}
+                onChange={(optionValue) => {
+                  if (optionValue) setForm((current) => ({ ...current, folderId: optionValue ?? "root" }));
+                }}
+                data={[
+                  { value: "root", label: t("folders.root") },
+                  ...folders.map((folder) => ({ value: folder.id, label: folderPath(folder, folders) })),
+                ]}
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label={t("endpoint.optionalDescription")}>
+                <TextInput
+                  className="w-full"
+                  value={form.description}
+                  onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
+                  maxLength={500}
+                  placeholder={t("endpoint.purpose")}
+                />
+              </Field>
+            </div>
+            <div className="flex justify-between gap-2 sm:col-span-2">
+              <div>
+                {id && (
+                  <Button type="button" color="red" variant="light" onClick={() => void deleteEndpoint()}>
+                    <Trash2 size={16} />
+                    {t("endpoint.deleteEndpoint")}
+                  </Button>
+                )}
+              </div>
+              <Button type="submit" disabled={saving} leftSection={<Save size={16} />}>
+                {saving ? t("common.saving") : t("endpoint.saveEndpoint")}
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </form>
 
-    {id && detail && !embedded && <Card><CardHeader><div><Text size={400} weight="semibold">{t("endpoint.level2")}</Text></div><Link to={`/mocks/${id}/variants/new${returnQuery}`}><Button><Plus />{t("common.addResponse")}</Button></Link></CardHeader><div>
-      {!detail.variants.length ? <Card><div className="space-y-2 p-8 text-center"><p className="font-medium">{t("endpoint.endpointHas")}</p><p className="mt-1 text-sm">{t("endpoint.addResponse")}</p><Link to={`/mocks/${id}/variants/new${returnQuery}`}><Button><Plus />{t("endpoint.addFirst")}</Button></Link></div></Card> : <Card className="overflow-x-auto"><Table><TableHeader><TableRow><TableHead>{t("endpoint.order")}</TableHead><TableHead>{t("common.responseVariants")}</TableHead><TableHead>{t("endpoint.matchConditions")}</TableHead><TableHead>{t("endpoint.response")}</TableHead><TableHead>{t("common.status")}</TableHead><TableHead /></TableRow></TableHeader><TableBody>{detail.variants.map((variant, index) => <TableRow key={variant.id}>
-        <TableCell><div className="flex items-center gap-2"><Button type="button" appearance="subtle" size="small" aria-label={t("endpoint.moveUp")} disabled={index === 0} onClick={() => void moveVariant(index, -1)}><ArrowUp /></Button><Button type="button" appearance="subtle" size="small" aria-label={t("endpoint.moveDown")} disabled={index === detail.variants.length - 1} onClick={() => void moveVariant(index, 1)}><ArrowDown /></Button></div></TableCell>
-        <TableCell><Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`} className="font-medium underline">{variant.name}</Link>{index === 0 && variant.enabled && <Badge appearance="tint">{t("endpoint.priority")}</Badge>}</TableCell>
-        <TableCell>{summarizeConditions(variant, t)}</TableCell><TableCell><Badge appearance="outline">{variant.responseType.toUpperCase()}</Badge><span className="ml-2 text-xs ">{variant.status}</span></TableCell>
-        <TableCell><Switch checked={variant.enabled} onChange={(_, { checked: value }) => void toggleVariant(variant, value)} aria-label={`${t(variant.enabled ? "common.disable" : "common.enable")} ${variant.name}`} /></TableCell>
-        <TableCell><div className="flex items-center justify-end gap-2"><Link to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}><Button type="button" appearance="outline" size="small">{t("endpoint.edit")}</Button></Link><Button type="button" appearance="subtle" size="small" aria-label={t("endpoint.deleteVariant")} onClick={() => void removeVariant(variant)}><Trash2 /></Button></div></TableCell>
-      </TableRow>)}</TableBody></Table></Card>}
-      
-    </div></Card>}
-    <ConfirmDialog open={Boolean(pendingConfirm)} onOpenChange={(open) => { if (!open) setPendingConfirm(null); }} title={t("common.confirm")} description={pendingConfirm?.description ?? ""} confirmLabel={t("common.delete")} destructive onConfirm={() => { const action = pendingConfirm?.onConfirm; setPendingConfirm(null); action?.(); }} />
-  </div>;
+      {id && detail && !embedded && (
+        <Card withBorder>
+          <Group justify="space-between" mb="md">
+            <div>
+              <Text fw={600}>{t("endpoint.level2")}</Text>
+            </div>
+            <Button
+              component={Link}
+              to={`/mocks/${id}/variants/new${returnQuery}`}
+              leftSection={<Plus size={16} />}
+            >
+              {t("common.addResponse")}
+            </Button>
+          </Group>
+          <div>
+            {!detail.variants.length ? (
+              <Card withBorder>
+                <div className="space-y-2 p-8 text-center">
+                  <p className="font-medium">{t("endpoint.endpointHas")}</p>
+                  <p className="mt-1 text-sm">{t("endpoint.addResponse")}</p>
+                  <Button
+                    component={Link}
+                    to={`/mocks/${id}/variants/new${returnQuery}`}
+                    leftSection={<Plus size={16} />}
+                  >
+                    {t("endpoint.addFirst")}
+                  </Button>
+                </div>
+              </Card>
+            ) : (
+              <Table.ScrollContainer minWidth={720}>
+                <Table highlightOnHover verticalSpacing="sm" miw={720}>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>{t("endpoint.order")}</Table.Th>
+                      <Table.Th>{t("common.responseVariants")}</Table.Th>
+                      <Table.Th>{t("endpoint.matchConditions")}</Table.Th>
+                      <Table.Th>{t("endpoint.response")}</Table.Th>
+                      <Table.Th>{t("common.status")}</Table.Th>
+                      <Table.Th />
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {detail.variants.map((variant, index) => (
+                      <Table.Tr key={variant.id}>
+                        <Table.Td>
+                          <div className="flex items-center gap-2">
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              size="xs"
+                              aria-label={t("endpoint.moveUp")}
+                              disabled={index === 0}
+                              onClick={() => void moveVariant(index, -1)}
+                            >
+                              <ArrowUp size={16} />
+                            </ActionIcon>
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              size="xs"
+                              aria-label={t("endpoint.moveDown")}
+                              disabled={index === detail.variants.length - 1}
+                              onClick={() => void moveVariant(index, 1)}
+                            >
+                              <ArrowDown size={16} />
+                            </ActionIcon>
+                          </div>
+                        </Table.Td>
+                        <Table.Td>
+                          <Link
+                            to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}
+                            className="font-medium underline"
+                          >
+                            {variant.name}
+                          </Link>
+                          {index === 0 && variant.enabled && (
+                            <Badge variant="light">{t("endpoint.priority")}</Badge>
+                          )}
+                        </Table.Td>
+                        <Table.Td>{summarizeConditions(variant, t)}</Table.Td>
+                        <Table.Td>
+                          <Badge variant="outline">{variant.responseType.toUpperCase()}</Badge>
+                          <span className="ml-2 text-xs ">{variant.status}</span>
+                        </Table.Td>
+                        <Table.Td>
+                          <Switch
+                            checked={variant.enabled}
+                            onChange={({ currentTarget: { checked: value } }) =>
+                              void toggleVariant(variant, value)
+                            }
+                            aria-label={`${t(variant.enabled ? "common.disable" : "common.enable")} ${variant.name}`}
+                          />
+                        </Table.Td>
+                        <Table.Td>
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              component={Link}
+                              to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                            >
+                              {t("endpoint.edit")}
+                            </Button>
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              size="xs"
+                              aria-label={t("endpoint.deleteVariant")}
+                              onClick={() => void removeVariant(variant)}
+                            >
+                              <Trash2 size={16} />
+                            </ActionIcon>
+                          </div>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
+            )}
+          </div>
+        </Card>
+      )}
+      <ConfirmDialog
+        open={Boolean(pendingConfirm)}
+        onOpenChange={(open) => {
+          if (!open) setPendingConfirm(null);
+        }}
+        title={t("common.confirm")}
+        description={pendingConfirm?.description ?? ""}
+        confirmLabel={t("common.delete")}
+        destructive
+        onConfirm={() => {
+          const action = pendingConfirm?.onConfirm;
+          setPendingConfirm(null);
+          action?.();
+        }}
+      />
+    </div>
+  );
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return <label className="block space-y-2.5"><span className="text-sm font-medium">{label}</span>{children}{hint && <span className="block text-xs ">{hint}</span>}</label>;
+  return (
+    <label className="block space-y-2.5">
+      <span className="text-sm font-medium">{label}</span>
+      {children}
+      {hint && <span className="block text-xs ">{hint}</span>}
+    </label>
+  );
 }
 
 function summarizeConditions(variant: MockVariantSummary, t: TFunction<"translation">) {
   const count = variant.query.length + variant.headers.length + variant.body.length;
   if (!count) return t("endpoint.noConditions");
-  const parts = [variant.query.length && `Query ${variant.query.length}`, variant.headers.length && `Header ${variant.headers.length}`, variant.body.length && `Body ${variant.body.length}`].filter(Boolean);
+  const parts = [
+    variant.query.length && `Query ${variant.query.length}`,
+    variant.headers.length && `Header ${variant.headers.length}`,
+    variant.body.length && `Body ${variant.body.length}`,
+  ].filter(Boolean);
   return parts.join(" · ");
 }
 

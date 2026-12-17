@@ -1,10 +1,24 @@
+import { Group, Title, Text, Box } from "@mantine/core";
 import type { ReactNode } from "react";
 
-export function PageHeading({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
-  return <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-    <div><h1 className="text-2xl font-semibold tracking-tight">{title}</h1>{description && <p className="mt-1 text-sm ">{description}</p>}</div>
-    {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
-  </div>;
+export function PageHeading({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <Group justify="space-between" mb="lg">
+      <Box>
+        <Title order={2}>{title}</Title>
+        {description && <Text c="dimmed">{description}</Text>}
+      </Box>
+      <Group gap="xs">{actions}</Group>
+    </Group>
+  );
 }
 
 

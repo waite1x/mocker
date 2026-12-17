@@ -1,55 +1,406 @@
-import { cloneElement, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type PointerEvent } from "react";
+import { FileButton, Code } from "@mantine/core";
+import { Branch, BranchList } from "./branch";
+import {
+  Button,
+  Card,
+  Group,
+  Text,
+  Select,
+  TextInput,
+  Badge,
+  Textarea,
+  Menu,
+  Tabs,
+  Checkbox,
+  HoverCard,
+  Autocomplete,
+  Modal,
+  Stack,
+  Box,
+  ActionIcon,
+  Input,
+} from "@mantine/core";
+import { toast } from "@/components/toast";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { PulseRegular as Activity, ArrowLeftRegular as ArrowLeft, CodeRegular as Braces, CheckmarkRegular as Check, CopyRegular as Copy, ArrowDownloadRegular as Download, DocumentAddRegular as FilePlus2, FolderAddRegular as FolderPlus, FolderRegular as Folder, HistoryRegular as History, PanelLeftRegular as PanelLeft, EditRegular as Pencil, AddRegular as Plus, SaveRegular as Save, SendRegular as Send, SettingsRegular as Settings2, DeleteRegular as Trash2, DismissRegular as X } from "@fluentui/react-icons";
-import { Card, Combobox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, Dropdown, Field, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, Option, Tab, TabList, Text, Toast, ToastTitle, Tooltip, useToastController, Tree, TreeItem, TreeItemLayout, type TreeItemValue } from "@fluentui/react-components";
+import {
+  Activity,
+  Ellipsis,
+  ArrowLeft,
+  Braces,
+  GripVertical,
+  Copy,
+  Download,
+  FilePlus2,
+  FolderPlus,
+  History,
+  PanelLeft,
+  Pencil,
+  Plus,
+  Save,
+  Send,
+  Settings2,
+  Trash2,
+  X,
+} from "lucide-react";
 import { api } from "@/lib/client-api";
-import { Badge } from "@fluentui/react-components";
-import { Button } from "@fluentui/react-components";
-import { Checkbox } from "@fluentui/react-components";
-import { Input } from "@fluentui/react-components";
-import { Textarea } from "@fluentui/react-components";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
-import { parseOpenApi, reconcileOpenApi, type OpenApiImportSource, type OpenApiOperation } from "@/lib/openapi-import";
+import { bundleOpenApi, type OpenApiImportSource } from "@/lib/openapi-import";
 
-type Pair = { id: string; enabled: boolean; key: string; value: string; description: string; fieldType?: "text" | "file"; multiple?: boolean; required?: boolean; fileName?: string; fileContentType?: string };
+type Pair = {
+  id: string;
+  enabled: boolean;
+  key: string;
+  value: string;
+  description: string;
+  fieldType?: "text" | "file";
+  valueType?: string;
+  multiple?: boolean;
+  required?: boolean;
+  fileName?: string;
+  fileContentType?: string;
+};
 type AuthType = "none" | "bearer" | "basic" | "api-key";
-type Draft = { name: string; method: string; url: string; params: Pair[]; headers: Pair[]; auth: AuthType; authValue: string; authPassword: string; apiKeyName: string; apiKeyValue: string; apiKeyLocation: "header" | "query"; bodyMode: "none" | "json" | "xml" | "text" | "form-urlencoded" | "form-data" | "binary"; body: string; bodyFileName: string; formParams: Pair[] };
-type SavedRequest = Draft & { id: string; savedAt: string; folderId?: string; folderPath?: string; order?: number };
-type RequestFolder = { id: string; name: string; parentId?: string; order: number; openApiSource?: OpenApiImportSource };
-type Collection = { id: string; name: string; requests: SavedRequest[]; folders?: RequestFolder[]; openApiSource?: OpenApiImportSource };
+type Draft = {
+  name: string;
+  method: string;
+  url: string;
+  params: Pair[];
+  headers: Pair[];
+  auth: AuthType;
+  authValue: string;
+  authPassword: string;
+  apiKeyName: string;
+  apiKeyValue: string;
+  apiKeyLocation: "header" | "query";
+  bodyMode: "none" | "json" | "xml" | "text" | "form-urlencoded" | "form-data" | "binary";
+  body: string;
+  bodyFileName: string;
+  formParams: Pair[];
+};
+type SavedRequest = Draft & {
+  id: string;
+  savedAt: string;
+  folderId?: string;
+  folderPath?: string;
+  order?: number;
+};
+type RequestFolder = {
+  id: string;
+  name: string;
+  parentId?: string;
+  order: number;
+  openApiSource?: OpenApiImportSource;
+};
+type Collection = {
+  id: string;
+  name: string;
+  requests: SavedRequest[];
+  folders?: RequestFolder[];
+  openApiSource?: OpenApiImportSource;
+};
+type ImportSummary = {
+  total: number;
+  added: number;
+  updated: number;
+  removed: number;
+  changes: Record<"added" | "updated" | "removed", string[]>;
+};
+type ImportResult = ImportSummary & {
+  requests: SavedRequest[];
+  folders: RequestFolder[];
+  managedFolderIds: string[];
+  removedIds: string[];
+  removedFolderIds: string[];
+};
+type ImportPreview = ImportSummary & {
+  document: unknown;
+  sourceUrl: string;
+  auth?: OpenApiImportSource["basicAuth"];
+};
+
+function importSnapshot(collection: Collection, folderId: string, sourceUrl: string, document: unknown) {
+  const folders = collection.folders ?? [];
+  const source = folderId ? folders.find((item) => item.id === folderId)?.openApiSource : collection.openApiSource;
+  const children = new Map<string, string[]>();
+  for (const folder of folders) {
+    if (folder.openApiSource) continue;
+    const parent = folder.parentId ?? "";
+    const siblings = children.get(parent) ?? [];
+    siblings.push(folder.id);
+    children.set(parent, siblings);
+  }
+  const scope = new Set([folderId]);
+  for (const id of scope) for (const child of children.get(id) ?? []) scope.add(child);
+  return {
+    document,
+    sourceUrl,
+    folderId,
+    folders: folders.map(({ id, name, parentId, order, openApiSource }) => ({
+      id,
+      name,
+      parentId,
+      order,
+      linked: Boolean(openApiSource),
+    })),
+    managedFolderIds: source?.managedFolderIds ?? [],
+    requests: collection.requests
+      .filter((request) => scope.has(request.folderId ?? ""))
+      .map((request) => ({
+        ...request,
+        authValue: undefined,
+        authPassword: undefined,
+        apiKeyValue: undefined,
+      })),
+  };
+}
+
+function applyImportResult(
+  collection: Collection,
+  folderId: string,
+  preview: ImportPreview,
+  result: ImportResult,
+): Collection {
+  const source: OpenApiImportSource = {
+    url: preview.sourceUrl,
+    syncedAt: new Date().toISOString(),
+    managedFolderIds: result.managedFolderIds,
+    ...(preview.auth ? { basicAuth: preview.auth } : {}),
+  };
+  const removed = new Set(result.removedIds);
+  const deletedFolders = new Set(result.removedFolderIds);
+  const incoming = new Map(result.requests.map((item) => [item.id, item]));
+  const requests = collection.requests
+    .filter((item) => !removed.has(item.id))
+    .map((previous) => {
+      const next = incoming.get(previous.id);
+      if (!next) return previous;
+      incoming.delete(previous.id);
+      if (next.auth === previous.auth) {
+        if (next.auth === "basic" || next.auth === "bearer") next.authValue = previous.authValue;
+        if (next.auth === "basic") next.authPassword = previous.authPassword;
+        if (
+          next.auth === "api-key" &&
+          next.apiKeyLocation === previous.apiKeyLocation &&
+          next.apiKeyName === previous.apiKeyName
+        )
+          next.apiKeyValue = previous.apiKeyValue;
+      }
+      return next;
+    });
+  const folders = (collection.folders ?? [])
+    .filter((item) => !deletedFolders.has(item.id))
+    .map((item) => (item.id === folderId ? { ...item, openApiSource: source } : item));
+  return {
+    ...collection,
+    folders: [...folders, ...result.folders],
+    requests: [...requests, ...incoming.values()],
+    openApiSource: folderId ? collection.openApiSource : source,
+  };
+}
+
 type Environment = { id: string; name: string; variables: Pair[]; sendLocation?: "browser" | "server" };
 type Project = { id: string; name: string };
-type ResponseData = { status: number; statusText: string; headers: Record<string, string>; durationMs: number; size: number; body: string; truncated: boolean; finalUrl: string };
+type ResponseData = {
+  status: number;
+  statusText: string;
+  headers: Record<string, string>;
+  durationMs: number;
+  size: number;
+  body: string;
+  truncated: boolean;
+  finalUrl: string;
+};
 type HistoryEntry = { id: string; request: Draft; response: ResponseData; createdAt: string };
-type RequestTab = { id: string; request: Draft; response: ResponseData | null; savedRef?: { collectionId: string; requestId: string }; sourceHistoryId?: string };
-type ImportedItem = { name?: string; request?: { method?: string; url?: string | { raw?: string; query?: Array<{ key?: string; value?: string; disabled?: boolean; description?: string }> }; header?: Array<{ key?: string; value?: string; disabled?: boolean; description?: string }>; auth?: { type?: string; bearer?: Array<{ key?: string; value?: string }>; basic?: Array<{ key?: string; value?: string }>; apikey?: Array<{ key?: string; value?: string; in?: string }> }; body?: { mode?: string; raw?: string; file?: { src?: string }; urlencoded?: Array<{ key?: string; value?: string; disabled?: boolean; description?: string; type?: string; src?: string }>; formdata?: Array<{ key?: string; value?: string; disabled?: boolean; description?: string; type?: string; src?: string }>; options?: { raw?: { language?: string } } } }; item?: ImportedItem[] };
+type RequestTab = {
+  id: string;
+  request: Draft;
+  response: ResponseData | null;
+  savedRef?: { collectionId: string; requestId: string };
+  sourceHistoryId?: string;
+};
+type ImportedItem = {
+  name?: string;
+  request?: {
+    method?: string;
+    url?:
+      | string
+      | {
+          raw?: string;
+          query?: Array<{ key?: string; value?: string; disabled?: boolean; description?: string }>;
+        };
+    header?: Array<{ key?: string; value?: string; disabled?: boolean; description?: string }>;
+    auth?: {
+      type?: string;
+      bearer?: Array<{ key?: string; value?: string }>;
+      basic?: Array<{ key?: string; value?: string }>;
+      apikey?: Array<{ key?: string; value?: string; in?: string }>;
+    };
+    body?: {
+      mode?: string;
+      raw?: string;
+      file?: { src?: string };
+      urlencoded?: Array<{
+        key?: string;
+        value?: string;
+        disabled?: boolean;
+        description?: string;
+        type?: string;
+        src?: string;
+      }>;
+      formdata?: Array<{
+        key?: string;
+        value?: string;
+        disabled?: boolean;
+        description?: string;
+        type?: string;
+        src?: string;
+      }>;
+      options?: { raw?: { language?: string } };
+    };
+  };
+  item?: ImportedItem[];
+};
 type PostmanNode = { name: string; item?: PostmanNode[]; request?: unknown };
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"];
 const commonHeaders = [
-  "Accept", "Accept-CH", "Accept-Encoding", "Accept-Language", "Accept-Patch", "Accept-Post", "Accept-Ranges", "Access-Control-Allow-Credentials", "Access-Control-Allow-Headers", "Access-Control-Allow-Methods", "Access-Control-Allow-Origin", "Access-Control-Expose-Headers", "Access-Control-Max-Age", "Access-Control-Request-Headers", "Access-Control-Request-Method", "Authorization", "Cache-Control", "Connection", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-Length", "Content-Location", "Content-Range", "Content-Security-Policy", "Content-Type", "Cookie", "DNT", "ETag", "Expect", "Forwarded", "Host", "If-Match", "If-Modified-Since", "If-None-Match", "If-Range", "If-Unmodified-Since", "Keep-Alive", "Max-Forwards", "Origin", "Pragma", "Prefer", "Priority", "Proxy-Authorization", "Range", "Referer", "Retry-After", "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Sec-Fetch-Site", "Sec-Fetch-User", "TE", "Trailer", "Transfer-Encoding", "Upgrade", "User-Agent", "Vary", "Via", "Warning", "X-API-Key", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "X-Request-ID", "X-Requested-With", "X-Correlation-ID",
+  "Accept",
+  "Accept-CH",
+  "Accept-Encoding",
+  "Accept-Language",
+  "Accept-Patch",
+  "Accept-Post",
+  "Accept-Ranges",
+  "Access-Control-Allow-Credentials",
+  "Access-Control-Allow-Headers",
+  "Access-Control-Allow-Methods",
+  "Access-Control-Allow-Origin",
+  "Access-Control-Expose-Headers",
+  "Access-Control-Max-Age",
+  "Access-Control-Request-Headers",
+  "Access-Control-Request-Method",
+  "Authorization",
+  "Cache-Control",
+  "Connection",
+  "Content-Disposition",
+  "Content-Encoding",
+  "Content-Language",
+  "Content-Length",
+  "Content-Location",
+  "Content-Range",
+  "Content-Security-Policy",
+  "Content-Type",
+  "Cookie",
+  "DNT",
+  "ETag",
+  "Expect",
+  "Forwarded",
+  "Host",
+  "If-Match",
+  "If-Modified-Since",
+  "If-None-Match",
+  "If-Range",
+  "If-Unmodified-Since",
+  "Keep-Alive",
+  "Max-Forwards",
+  "Origin",
+  "Pragma",
+  "Prefer",
+  "Priority",
+  "Proxy-Authorization",
+  "Range",
+  "Referer",
+  "Retry-After",
+  "Sec-Fetch-Dest",
+  "Sec-Fetch-Mode",
+  "Sec-Fetch-Site",
+  "Sec-Fetch-User",
+  "TE",
+  "Trailer",
+  "Transfer-Encoding",
+  "Upgrade",
+  "User-Agent",
+  "Vary",
+  "Via",
+  "Warning",
+  "X-API-Key",
+  "X-Forwarded-For",
+  "X-Forwarded-Host",
+  "X-Forwarded-Proto",
+  "X-Request-ID",
+  "X-Requested-With",
+  "X-Correlation-ID",
 ];
 const commonHeaderValues: Record<string, string[]> = {
-  accept: ["*/*", "application/json", "application/xml", "text/plain", "text/html", "application/pdf", "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"],
+  accept: [
+    "*/*",
+    "application/json",
+    "application/xml",
+    "text/plain",
+    "text/html",
+    "application/pdf",
+    "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+  ],
   "accept-encoding": ["gzip, deflate, br", "gzip, deflate", "identity"],
   "accept-language": ["en-US,en;q=0.9", "zh-CN,zh;q=0.9,en;q=0.8", "zh-TW,zh;q=0.9,en;q=0.8"],
-  "accept-patch": ["application/json", "application/xml", "application/merge-patch+json", "application/json-patch+json"],
-  "accept-post": ["application/json", "application/xml", "application/x-www-form-urlencoded", "multipart/form-data"],
+  "accept-patch": [
+    "application/json",
+    "application/xml",
+    "application/merge-patch+json",
+    "application/json-patch+json",
+  ],
+  "accept-post": [
+    "application/json",
+    "application/xml",
+    "application/x-www-form-urlencoded",
+    "multipart/form-data",
+  ],
   "accept-ranges": ["bytes", "none"],
   authorization: ["Bearer ", "Basic ", "Digest ", "Token "],
-  "cache-control": ["no-cache", "no-store", "max-age=0", "max-age=3600", "public, max-age=86400", "private, no-cache"],
+  "cache-control": [
+    "no-cache",
+    "no-store",
+    "max-age=0",
+    "max-age=3600",
+    "public, max-age=86400",
+    "private, no-cache",
+  ],
   connection: ["keep-alive", "close"],
-  "content-disposition": ["form-data; name=\"file\"", "attachment", "inline"],
+  "content-disposition": ['form-data; name="file"', "attachment", "inline"],
   "content-encoding": ["gzip", "br", "deflate", "identity"],
   "content-language": ["en", "en-US", "zh-CN", "zh-TW"],
   "content-range": ["bytes 0-999/1000", "bytes */1000"],
-  "content-type": ["application/json", "application/json; charset=utf-8", "application/xml", "application/xml; charset=utf-8", "text/plain; charset=utf-8", "text/html; charset=utf-8", "text/css; charset=utf-8", "text/csv; charset=utf-8", "application/x-www-form-urlencoded", "multipart/form-data", "application/octet-stream", "application/pdf", "application/zip", "application/graphql"],
+  "content-type": [
+    "application/json",
+    "application/json; charset=utf-8",
+    "application/xml",
+    "application/xml; charset=utf-8",
+    "text/plain; charset=utf-8",
+    "text/html; charset=utf-8",
+    "text/css; charset=utf-8",
+    "text/csv; charset=utf-8",
+    "application/x-www-form-urlencoded",
+    "multipart/form-data",
+    "application/octet-stream",
+    "application/pdf",
+    "application/zip",
+    "application/graphql",
+  ],
   dnt: ["1", "0"],
   expect: ["100-continue"],
-  "if-match": ["*", "\"etag-value\""],
-  "if-none-match": ["*", "\"etag-value\""],
-  "if-range": ["\"etag-value\""],
+  "if-match": ["*", '"etag-value"'],
+  "if-none-match": ["*", '"etag-value"'],
+  "if-range": ['"etag-value"'],
   "keep-alive": ["timeout=5, max=1000"],
   origin: ["https://example.com", "http://localhost:3000"],
   pragma: ["no-cache"],
@@ -77,19 +428,383 @@ const commonHeaderValues: Record<string, string[]> = {
   "access-control-request-method": ["GET", "POST", "PUT", "PATCH", "DELETE"],
 };
 const labels = {
-  en: { collections: "Collections", history: "History", newRequest: "New request", newCollection: "New collection", emptyCollections: "Save requests into collections to keep them organized.", emptyHistory: "Sent requests will appear here.", emptyRows: "No rows yet. Add a row to get started.", method: "Method", customMethod: "Custom method", url: "Enter request URL", send: "Send", sending: "Sendingâ€¦", save: "Save", copyCurl: "Copy as cURL", params: "Params", headers: "Headers", auth: "Authorization", body: "Body", none: "None", bearer: "Bearer token", basic: "Basic auth", apiKey: "API key", username: "Username", password: "Password", token: "Token", key: "Key", value: "Value", description: "Description", add: "Add", rawJson: "JSON", rawXml: "XML", rawText: "Text", binary: "Binary (file)", chooseFile: "Choose file", noFile: "No file selected", fileRequired: "Choose a file for the binary request body", noBody: "This request does not have a body.", response: "Response", responseBody: "Body", responseHeaders: "Headers", pretty: "Pretty", raw: "Raw", noResponse: "Send a request to see the response.", status: "Status", time: "Time", size: "Size", copy: "Copy response", deleteCollection: "Delete collection", createCollectionPrompt: "Collection name", saveRequestPrompt: "Request name", selectCollection: "Select a collection", confirmDelete: "Delete this collection and its saved requests?", requestFailed: "Request failed", saved: "Request saved", created: "Collection created", deleted: "Collection deleted", noCollections: "Create a collection first", import: "Import collection", importOpenApi: "Import OpenAPI", syncOpenApi: "Sync OpenAPI", openApiUrl: "OpenAPI document URL", chooseOpenApiFile: "Choose JSON or YAML file", openApiTarget: "Import into", openApiCollection: "Collection", openApiFolder: "Folder", rootFolder: "Collection root", openApiPreview: "Preview changes", openApiApply: "Apply sync", openApiLoading: "Loading and comparing…", openApiAdded: "Added", openApiUpdated: "Updated", openApiRemoved: "Removed", openApiSynced: "OpenAPI sync complete", openApiInvalid: "Could not read a valid OpenAPI document", basicAuth: "Use Basic auth", export: "Export collection", rawHeaders: "Response headers", requestTab: "Request", cancel: "Cancel", remove: "Remove", query: "Query parameters", close: "Close tab", variableHint: "Variables like {{baseUrl}} are supported in URL and values.", truncated: "Response body truncated at 20 MB", loadFailed: "Could not load saved request data", urlInvalid: "Enter a valid URL", collectionImported: "Collection imported", requestBody: "Request body", responseEmpty: "Empty response body", addHeader: "Add header", addParam: "Add parameter", search: "Filter collections" },
-  "zh-CN": { collections: "集合", history: "历史记录", newRequest: "新建请求", newCollection: "新建集合", emptyCollections: "将请求保存到集合中，方便整理和复用。", emptyHistory: "发送过的请求会显示在这里。", emptyRows: "还没有数据行，点击添加开始填写。", method: "方法", customMethod: "自定义方法", url: "输入请求 URL", send: "发送", sending: "发送中…", save: "保存", copyCurl: "复制为 cURL", params: "参数", headers: "请求头", auth: "授权", body: "请求体", none: "无", bearer: "Bearer 令牌", basic: "Basic 认证", apiKey: "API 密钥", username: "用户名", password: "密码", token: "令牌", key: "键", value: "值", description: "说明", add: "添加", rawJson: "JSON", rawXml: "XML", rawText: "文本", binary: "二进制（文件）", chooseFile: "选择文件", noFile: "未选择文件", fileRequired: "请先选择作为二进制请求体的文件", noBody: "此请求没有请求体。", response: "响应", responseBody: "响应体", responseHeaders: "响应头", pretty: "格式化", raw: "原始", noResponse: "发送请求后查看响应。", status: "状态", time: "耗时", size: "大小", copy: "复制响应", deleteCollection: "删除集合", createCollectionPrompt: "集合名称", saveRequestPrompt: "请求名称", selectCollection: "选择集合", confirmDelete: "删除此集合及其中保存的请求？", requestFailed: "请求失败", saved: "请求已保存", created: "集合已创建", deleted: "集合已删除", noCollections: "请先创建集合", import: "导入集合", importOpenApi: "导入 OpenAPI", syncOpenApi: "同步 OpenAPI", openApiUrl: "OpenAPI 文档 URL", chooseOpenApiFile: "选择 JSON 或 YAML 文件", openApiTarget: "导入到", openApiCollection: "集合", openApiFolder: "文件夹", rootFolder: "集合根目录", openApiPreview: "预览变更", openApiApply: "应用同步", openApiLoading: "正在读取并比对…", openApiAdded: "新增", openApiUpdated: "更新", openApiRemoved: "删除", openApiSynced: "OpenAPI 同步完成", openApiInvalid: "无法读取有效的 OpenAPI 文档", basicAuth: "使用 Basic 认证", export: "导出集合", rawHeaders: "响应头", requestTab: "请求", cancel: "取消", remove: "移除", query: "查询参数", close: "关闭标签", variableHint: "URL 和参数值支持 {{baseUrl}} 这样的变量。", truncated: "响应体已截断（上限 20 MB）", loadFailed: "无法加载已保存的请求数据", urlInvalid: "请输入有效 URL", collectionImported: "集合已导入", requestBody: "请求体", responseEmpty: "响应体为空", addHeader: "添加请求头", addParam: "添加参数", search: "筛选集合" },
-  "zh-TW": { collections: "集合", history: "歷史記錄", newRequest: "新增請求", newCollection: "新增集合", emptyCollections: "將請求儲存至集合，方便整理和重複使用。", emptyHistory: "已傳送的請求會顯示在這裡。", emptyRows: "目前沒有資料列，新增一列即可開始。", method: "方法", customMethod: "自訂方法", url: "輸入請求 URL", send: "傳送", sending: "傳送中…", save: "儲存", copyCurl: "複製為 cURL", params: "參數", headers: "請求標頭", auth: "授權", body: "請求本文", none: "無", bearer: "Bearer 權杖", basic: "Basic 驗證", apiKey: "API 金鑰", username: "使用者名稱", password: "密碼", token: "權杖", key: "鍵", value: "值", description: "說明", add: "新增", rawJson: "JSON", rawXml: "XML", rawText: "文字", binary: "二進位（檔案）", chooseFile: "選擇檔案", noFile: "未選擇檔案", fileRequired: "請先選擇作為二進位請求本文的檔案", noBody: "此請求沒有本文。", response: "回應", responseBody: "回應本文", responseHeaders: "回應標頭", pretty: "格式化", raw: "原始", noResponse: "傳送請求後即可查看回應。", status: "狀態", time: "耗時", size: "大小", copy: "複製回應", deleteCollection: "刪除集合", createCollectionPrompt: "集合名稱", saveRequestPrompt: "請求名稱", selectCollection: "選取集合", confirmDelete: "刪除此集合及其中儲存的請求？", requestFailed: "請求失敗", saved: "請求已儲存", created: "集合已建立", deleted: "集合已刪除", noCollections: "請先建立集合", import: "匯入集合", importOpenApi: "匯入 OpenAPI", syncOpenApi: "同步 OpenAPI", openApiUrl: "OpenAPI 文件 URL", chooseOpenApiFile: "選擇 JSON 或 YAML 檔案", openApiTarget: "匯入至", openApiCollection: "集合", openApiFolder: "資料夾", rootFolder: "集合根目錄", openApiPreview: "預覽變更", openApiApply: "套用同步", openApiLoading: "正在讀取並比對…", openApiAdded: "新增", openApiUpdated: "更新", openApiRemoved: "刪除", openApiSynced: "OpenAPI 同步完成", openApiInvalid: "無法讀取有效的 OpenAPI 文件", basicAuth: "使用 Basic 驗證", export: "匯出集合", rawHeaders: "回應標頭", requestTab: "請求", cancel: "取消", remove: "移除", query: "查詢參數", close: "關閉分頁", variableHint: "URL 和參數值支援 {{baseUrl}} 這類變數。", truncated: "回應本文已截斷（上限 20 MB）", loadFailed: "無法載入已儲存的請求資料", urlInvalid: "請輸入有效 URL", collectionImported: "集合已匯入", requestBody: "請求本文", responseEmpty: "回應本文為空", addHeader: "新增標頭", addParam: "新增參數", search: "篩選集合" },
+  en: {
+    collections: "Collections",
+    history: "History",
+    newRequest: "New request",
+    collectionActions: "Collection actions",
+    newCollection: "New collection",
+    emptyCollections: "Save requests into collections to keep them organized.",
+    emptyHistory: "Sent requests will appear here.",
+    emptyRows: "No rows yet. Add a row to get started.",
+    method: "Method",
+    customMethod: "Custom method",
+    url: "Enter request URL",
+    send: "Send",
+    sending: "Sending…",
+    save: "Save",
+    copyCurl: "Copy as cURL",
+    params: "Params",
+    headers: "Headers",
+    auth: "Authorization",
+    body: "Body",
+    none: "None",
+    bearer: "Bearer token",
+    basic: "Basic auth",
+    apiKey: "API key",
+    username: "Username",
+    password: "Password",
+    token: "Token",
+    key: "Key",
+    value: "Value",
+    description: "Description",
+    add: "Add",
+    rawJson: "JSON",
+    rawXml: "XML",
+    rawText: "Text",
+    binary: "Binary (file)",
+    paramType: "Type",
+    stringType: "String",
+    integerType: "Integer",
+    numberType: "Number",
+    booleanType: "Boolean",
+    fileType: "File",
+    invalidParam: "Invalid parameter value",
+    addFile: "Add file",
+    chooseFile: "Choose file",
+    noFile: "No file selected",
+    fileRequired: "Choose a file for the request body",
+    noBody: "This request does not have a body.",
+    response: "Response",
+    responseBody: "Body",
+    responseHeaders: "Headers",
+    pretty: "Pretty",
+    raw: "Raw",
+    noResponse: "Send a request to see the response.",
+    status: "Status",
+    time: "Time",
+    size: "Size",
+    copy: "Copy response",
+    deleteCollection: "Delete collection",
+    createCollectionPrompt: "Collection name",
+    saveRequestPrompt: "Request name",
+    selectCollection: "Select a collection",
+    confirmDelete: "Delete this collection and its saved requests?",
+    requestFailed: "Request failed",
+    saved: "Request saved",
+    created: "Collection created",
+    deleted: "Collection deleted",
+    noCollections: "Create a collection first",
+    import: "Import collection",
+    importOpenApi: "Import OpenAPI",
+    syncOpenApi: "Sync OpenAPI",
+    openApiUrl: "OpenAPI document URL",
+    chooseOpenApiFile: "Choose JSON or YAML file",
+    openApiTarget: "Import into",
+    openApiCollection: "Collection",
+    openApiFolder: "Folder",
+    rootFolder: "Collection root",
+    openApiPreview: "Preview changes",
+    openApiApply: "Apply sync",
+    openApiLoading: "Loading and comparing…",
+    openApiAdded: "Added",
+    openApiUpdated: "Updated",
+    openApiRemoved: "Removed",
+    openApiSynced: "OpenAPI sync complete",
+    openApiInvalid: "Could not read a valid OpenAPI document",
+    openApiFetchFailed:
+      "Browser download failed. Check the URL, network and CORS settings, or import a local file.",
+    basicAuth: "Use Basic auth",
+    export: "Export collection",
+    rawHeaders: "Response headers",
+    requestTab: "Request",
+    cancel: "Cancel",
+    remove: "Remove",
+    query: "Query parameters",
+    close: "Close tab",
+    variableHint: "Variables like {{baseUrl}} are supported in URL and values.",
+    truncated: "Response body truncated at 20 MB",
+    loadFailed: "Could not load saved request data",
+    urlInvalid: "Enter a valid URL",
+    collectionImported: "Collection imported",
+    requestBody: "Request body",
+    responseEmpty: "Empty response body",
+    addHeader: "Add header",
+    addParam: "Add parameter",
+    search: "Filter collections",
+  },
+  "zh-CN": {
+    collections: "集合",
+    history: "历史记录",
+    newRequest: "新建请求",
+    collectionActions: "集合操作",
+    newCollection: "新建集合",
+    emptyCollections: "将请求保存到集合中，方便整理和复用。",
+    emptyHistory: "发送过的请求会显示在这里。",
+    emptyRows: "还没有数据行，点击添加开始填写。",
+    method: "方法",
+    customMethod: "自定义方法",
+    url: "输入请求 URL",
+    send: "发送",
+    sending: "发送中…",
+    save: "保存",
+    copyCurl: "复制为 cURL",
+    params: "参数",
+    headers: "请求头",
+    auth: "授权",
+    body: "请求体",
+    none: "无",
+    bearer: "Bearer 令牌",
+    basic: "Basic 认证",
+    apiKey: "API 密钥",
+    username: "用户名",
+    password: "密码",
+    token: "令牌",
+    key: "键",
+    value: "值",
+    description: "说明",
+    add: "添加",
+    rawJson: "JSON",
+    rawXml: "XML",
+    rawText: "文本",
+    binary: "二进制（文件）",
+    paramType: "类型",
+    stringType: "字符串",
+    integerType: "整数",
+    numberType: "数字",
+    booleanType: "布尔值",
+    fileType: "文件",
+    invalidParam: "参数值与类型不符",
+    addFile: "添加文件",
+    chooseFile: "选择文件",
+    noFile: "未选择文件",
+    fileRequired: "请先选择请求体所需的文件",
+    noBody: "此请求没有请求体。",
+    response: "响应",
+    responseBody: "响应体",
+    responseHeaders: "响应头",
+    pretty: "格式化",
+    raw: "原始",
+    noResponse: "发送请求后查看响应。",
+    status: "状态",
+    time: "耗时",
+    size: "大小",
+    copy: "复制响应",
+    deleteCollection: "删除集合",
+    createCollectionPrompt: "集合名称",
+    saveRequestPrompt: "请求名称",
+    selectCollection: "选择集合",
+    confirmDelete: "删除此集合及其中保存的请求？",
+    requestFailed: "请求失败",
+    saved: "请求已保存",
+    created: "集合已创建",
+    deleted: "集合已删除",
+    noCollections: "请先创建集合",
+    import: "导入集合",
+    importOpenApi: "导入 OpenAPI",
+    syncOpenApi: "同步 OpenAPI",
+    openApiUrl: "OpenAPI 文档 URL",
+    chooseOpenApiFile: "选择 JSON 或 YAML 文件",
+    openApiTarget: "导入到",
+    openApiCollection: "集合",
+    openApiFolder: "文件夹",
+    rootFolder: "集合根目录",
+    openApiPreview: "预览变更",
+    openApiApply: "应用同步",
+    openApiLoading: "正在读取并比对…",
+    openApiAdded: "新增",
+    openApiUpdated: "更新",
+    openApiRemoved: "删除",
+    openApiSynced: "OpenAPI 同步完成",
+    openApiInvalid: "无法读取有效的 OpenAPI 文档",
+    openApiFetchFailed: "浏览器下载失败，请检查地址、网络及跨域设置，或改用本地文件导入。",
+    basicAuth: "使用 Basic 认证",
+    export: "导出集合",
+    rawHeaders: "响应头",
+    requestTab: "请求",
+    cancel: "取消",
+    remove: "移除",
+    query: "查询参数",
+    close: "关闭标签",
+    variableHint: "URL 和参数值支持 {{baseUrl}} 这样的变量。",
+    truncated: "响应体已截断（上限 20 MB）",
+    loadFailed: "无法加载已保存的请求数据",
+    urlInvalid: "请输入有效 URL",
+    collectionImported: "集合已导入",
+    requestBody: "请求体",
+    responseEmpty: "响应体为空",
+    addHeader: "添加请求头",
+    addParam: "添加参数",
+    search: "筛选集合",
+  },
+  "zh-TW": {
+    collections: "集合",
+    history: "歷史記錄",
+    newRequest: "新增請求",
+    collectionActions: "集合操作",
+    newCollection: "新增集合",
+    emptyCollections: "將請求儲存至集合，方便整理和重複使用。",
+    emptyHistory: "已傳送的請求會顯示在這裡。",
+    emptyRows: "目前沒有資料列，新增一列即可開始。",
+    method: "方法",
+    customMethod: "自訂方法",
+    url: "輸入請求 URL",
+    send: "傳送",
+    sending: "傳送中…",
+    save: "儲存",
+    copyCurl: "複製為 cURL",
+    params: "參數",
+    headers: "請求標頭",
+    auth: "授權",
+    body: "請求本文",
+    none: "無",
+    bearer: "Bearer 權杖",
+    basic: "Basic 驗證",
+    apiKey: "API 金鑰",
+    username: "使用者名稱",
+    password: "密碼",
+    token: "權杖",
+    key: "鍵",
+    value: "值",
+    description: "說明",
+    add: "新增",
+    rawJson: "JSON",
+    rawXml: "XML",
+    rawText: "文字",
+    binary: "二進位（檔案）",
+    paramType: "類型",
+    stringType: "字串",
+    integerType: "整數",
+    numberType: "數字",
+    booleanType: "布林值",
+    fileType: "檔案",
+    invalidParam: "參數值與類型不符",
+    addFile: "新增檔案",
+    chooseFile: "選擇檔案",
+    noFile: "未選擇檔案",
+    fileRequired: "請先選擇請求本文所需的檔案",
+    noBody: "此請求沒有本文。",
+    response: "回應",
+    responseBody: "回應本文",
+    responseHeaders: "回應標頭",
+    pretty: "格式化",
+    raw: "原始",
+    noResponse: "傳送請求後即可查看回應。",
+    status: "狀態",
+    time: "耗時",
+    size: "大小",
+    copy: "複製回應",
+    deleteCollection: "刪除集合",
+    createCollectionPrompt: "集合名稱",
+    saveRequestPrompt: "請求名稱",
+    selectCollection: "選取集合",
+    confirmDelete: "刪除此集合及其中儲存的請求？",
+    requestFailed: "請求失敗",
+    saved: "請求已儲存",
+    created: "集合已建立",
+    deleted: "集合已刪除",
+    noCollections: "請先建立集合",
+    import: "匯入集合",
+    importOpenApi: "匯入 OpenAPI",
+    syncOpenApi: "同步 OpenAPI",
+    openApiUrl: "OpenAPI 文件 URL",
+    chooseOpenApiFile: "選擇 JSON 或 YAML 檔案",
+    openApiTarget: "匯入至",
+    openApiCollection: "集合",
+    openApiFolder: "資料夾",
+    rootFolder: "集合根目錄",
+    openApiPreview: "預覽變更",
+    openApiApply: "套用同步",
+    openApiLoading: "正在讀取並比對…",
+    openApiAdded: "新增",
+    openApiUpdated: "更新",
+    openApiRemoved: "刪除",
+    openApiSynced: "OpenAPI 同步完成",
+    openApiInvalid: "無法讀取有效的 OpenAPI 文件",
+    openApiFetchFailed: "瀏覽器下載失敗，請檢查網址、網路及跨來源設定，或改用本機檔案匯入。",
+    basicAuth: "使用 Basic 驗證",
+    export: "匯出集合",
+    rawHeaders: "回應標頭",
+    requestTab: "請求",
+    cancel: "取消",
+    remove: "移除",
+    query: "查詢參數",
+    close: "關閉分頁",
+    variableHint: "URL 和參數值支援 {{baseUrl}} 這類變數。",
+    truncated: "回應本文已截斷（上限 20 MB）",
+    loadFailed: "無法載入已儲存的請求資料",
+    urlInvalid: "請輸入有效 URL",
+    collectionImported: "集合已匯入",
+    requestBody: "請求本文",
+    responseEmpty: "回應本文為空",
+    addHeader: "新增標頭",
+    addParam: "新增參數",
+    search: "篩選集合",
+  },
 } as const;
 type Labels = { [Key in keyof typeof labels.en]: string };
 
-function makeId() { return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`; }
-function emptyPair(): Pair { return { id: makeId(), enabled: true, key: "", value: "", description: "" }; }
-function newDraft(name = "New Request"): Draft { return { name, method: "GET", url: "", params: [], headers: [], auth: "none", authValue: "", authPassword: "", apiKeyName: "", apiKeyValue: "", apiKeyLocation: "header", bodyMode: "none", body: "", bodyFileName: "", formParams: [] }; }
+function makeId() {
+  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+function formType(row: Pair) {
+  if (row.fieldType === "file") return "file";
+  return row.valueType === "boolean" || row.valueType === "integer" || row.valueType === "number"
+    ? row.valueType
+    : "string";
+}
+
+function validFormValue(row: Pair, variables: Record<string, string>) {
+  if (!row.enabled || !row.key || (!row.value && !row.required)) return true;
+  const value = interpolate(row.value, variables).trim();
+  switch (formType(row)) {
+    case "boolean":
+      return value === "true" || value === "false";
+    case "integer":
+      return /^[+-]?\d+$/.test(value);
+    case "number":
+      return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) && Number.isFinite(Number(value));
+    default:
+      return true;
+  }
+}
+
+function emptyPair(): Pair {
+  return { id: makeId(), enabled: true, key: "", value: "", description: "" };
+}
+function newDraft(name = "New Request"): Draft {
+  return {
+    name,
+    method: "GET",
+    url: "",
+    params: [],
+    headers: [],
+    auth: "none",
+    authValue: "",
+    authPassword: "",
+    apiKeyName: "",
+    apiKeyValue: "",
+    apiKeyLocation: "header",
+    bodyMode: "none",
+    body: "",
+    bodyFileName: "",
+    formParams: [],
+  };
+}
+const draftKeys = Object.keys(newDraft()) as (keyof Draft)[];
+
+function draftFields(request: Draft): Draft {
+  return Object.fromEntries(draftKeys.map((key) => [key, request[key]])) as Draft;
+}
+
 function uniqueRequestTabs(tabs: RequestTab[]) {
   const seen = new Set<string>();
   return tabs.filter((tab) => {
-    const identity = tab.savedRef ? `saved:${tab.savedRef.collectionId}:${tab.savedRef.requestId}` : tab.sourceHistoryId ? `history:${tab.sourceHistoryId}` : undefined;
+    const identity = tab.savedRef
+      ? `saved:${tab.savedRef.collectionId}:${tab.savedRef.requestId}`
+      : tab.sourceHistoryId
+        ? `history:${tab.sourceHistoryId}`
+        : undefined;
     if (!identity) return true;
     if (seen.has(identity)) return false;
     seen.add(identity);
@@ -99,61 +814,125 @@ function uniqueRequestTabs(tabs: RequestTab[]) {
 function arrayBufferToBase64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   let binary = "";
-  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  for (let offset = 0; offset < bytes.length; offset += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   return btoa(binary);
 }
 function localData<T>(key: string, fallback: T): T {
-  try { const value = localStorage.getItem(`http-request:${key}`); if (value == null) return fallback; try { return JSON.parse(value) as T; } catch { return value as T; } }
-  catch { return fallback; }
+  try {
+    const value = localStorage.getItem(`http-request:${key}`);
+    if (value == null) return fallback;
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return value as T;
+    }
+  } catch {
+    return fallback;
+  }
 }
-function saveLocal(key: string, value: unknown) { try { localStorage.setItem(`http-request:${key}`, typeof value === "string" ? value : JSON.stringify(value)); } catch { /* Keep this workspace usable if storage is unavailable. */ } }
-function projectLocalKey(projectId: string, key: string) { return `project:${projectId}:${key}`; }
+function saveLocal(key: string, value: unknown) {
+  try {
+    localStorage.setItem(`http-request:${key}`, typeof value === "string" ? value : JSON.stringify(value));
+  } catch {
+    /* Keep this workspace usable if storage is unavailable. */
+  }
+}
+function projectLocalKey(projectId: string, key: string) {
+  return `project:${projectId}:${key}`;
+}
 function loadProjects(): Project[] {
   const saved = localData<Project[]>("projects", []);
   if (saved.length) return saved;
   const project = { id: makeId(), name: "Default project" };
   try {
-    for (const key of ["collections", "history", "tabs", "active-tab", "environments", "active-environment", "variables"]) {
+    for (const key of [
+      "collections",
+      "history",
+      "tabs",
+      "active-tab",
+      "environments",
+      "active-environment",
+      "variables",
+    ]) {
       const oldValue = localStorage.getItem(`http-request:${key}`);
       if (oldValue !== null) localStorage.setItem(`http-request:${projectLocalKey(project.id, key)}`, oldValue);
     }
-  } catch { /* Browser storage may be unavailable. */ }
+  } catch {
+    /* Browser storage may be unavailable. */
+  }
   saveLocal("projects", [project]);
   saveLocal("active-project", project.id);
   return [project];
 }
 function loadEnvironments(projectId = ""): Environment[] {
-  const key = (name: string) => projectId ? projectLocalKey(projectId, name) : name;
+  const key = (name: string) => (projectId ? projectLocalKey(projectId, name) : name);
   const saved = localData<Environment[]>(key("environments"), []);
   if (saved.length) return saved;
   const legacy = localData<string>(key("variables"), "");
-  const variables = legacy.split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#") && line.includes("=")).map((line) => { const index = line.indexOf("="); return { ...emptyPair(), key: line.slice(0, index).trim(), value: line.slice(index + 1).trim() }; });
+  const variables = legacy
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#") && line.includes("="))
+    .map((line) => {
+      const index = line.indexOf("=");
+      return { ...emptyPair(), key: line.slice(0, index).trim(), value: line.slice(index + 1).trim() };
+    });
   const environment = { id: makeId(), name: "Development", variables };
   saveLocal(key("environments"), [environment]);
   saveLocal(key("active-environment"), environment.id);
   return [environment];
 }
-function interpolate(value: string, variables: Record<string, string>) { return value.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match, key: string) => variables[key] ?? match); }
+function interpolate(value: string, variables: Record<string, string>) {
+  return value.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match, key: string) => variables[key] ?? match);
+}
 function variableFieldHint(value: string, variables: Record<string, string>, missingLabel: string) {
   const matches = [...value.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)];
   if (!matches.length) return { title: undefined, missing: false };
-  const details = [...new Set(matches.map((match) => match[1].trim()))].map((name) => Object.hasOwn(variables, name) ? `{{${name}}} = ${variables[name]}` : `{{${name}}}: ${missingLabel}`);
-  return { title: details.join("\n"), missing: matches.some((match) => !Object.hasOwn(variables, match[1].trim())) };
-}
-function OptionalTooltip({ content, children, ...triggerProps }: { content?: string; children: React.ReactElement; [key: string]: any }) {
-  const trigger = cloneElement(children, triggerProps);
-  return content?.trim() ? <Tooltip content={content} relationship="description">{trigger}</Tooltip> : trigger;
+  const details = [...new Set(matches.map((match) => match[1].trim()))].map((name) =>
+    Object.hasOwn(variables, name) ? `{{${name}}} = ${variables[name]}` : `{{${name}}}: ${missingLabel}`,
+  );
+  return {
+    title: details.join("\n"),
+    missing: matches.some((match) => !Object.hasOwn(variables, match[1].trim())),
+  };
 }
 function VariableHint({ content, children }: { content?: string; children: React.ReactElement }) {
-  return content?.trim() ? <Tooltip content={content} relationship="description" positioning="below-start">{children}</Tooltip> : children;
+  return content ? (
+    <HoverCard withArrow position="top" openDelay={400}>
+      <HoverCard.Target>{children}</HoverCard.Target>
+      <HoverCard.Dropdown p="xs">
+        <Text size="xs" className="whitespace-pre-wrap break-all">
+          {content}
+        </Text>
+      </HoverCard.Dropdown>
+    </HoverCard>
+  ) : (
+    children
+  );
 }
-function VariableInput({ value, variables, missingVariableLabel, className, onScroll, ...props }: Omit<ComponentProps<"input">, "value"> & { value: string; variables: Record<string, string>; missingVariableLabel: string }) {
-  const hint = variableFieldHint(value, variables, missingVariableLabel);
-  return <VariableHint content={hint.title}><Input {...(props as any)} className={className} value={value} title={undefined} onScroll={onScroll} /></VariableHint>;
+type Variables = { value: string; variables: Record<string, string>; missingVariableLabel: string };
+function VariableInput({
+  variables,
+  missingVariableLabel,
+  ...props
+}: ComponentProps<typeof TextInput> & Variables) {
+  return (
+    <VariableHint content={variableFieldHint(props.value, variables, missingVariableLabel).title}>
+      <TextInput {...props} />
+    </VariableHint>
+  );
 }
-function VariableTextarea({ value, variables, missingVariableLabel, className, onScroll, style, ...props }: Omit<ComponentProps<"textarea">, "value"> & { value: string; variables: Record<string, string>; missingVariableLabel: string }) {
-  const hint = variableFieldHint(value, variables, missingVariableLabel);
-  return <VariableHint content={hint.title}><Textarea {...(props as any)} rows={props.rows ?? 12} className={className} style={{ minHeight: "18rem", resize: "vertical", ...style }} value={value} title={undefined} onScroll={onScroll} /></VariableHint>;
+function VariableTextarea({
+  variables,
+  missingVariableLabel,
+  ...props
+}: ComponentProps<typeof Textarea> & Variables) {
+  return (
+    <VariableHint content={variableFieldHint(props.value, variables, missingVariableLabel).title}>
+      <Textarea resize="vertical" {...props} />
+    </VariableHint>
+  );
 }
 function splitUrlQuery(value: string, existing: Pair[]) {
   const hashAt = value.indexOf("#");
@@ -165,34 +944,117 @@ function splitUrlQuery(value: string, existing: Pair[]) {
   const used = new Set<string>();
   const params = [...query.entries()].map(([key, itemValue]) => {
     const match = existing.find((item) => !used.has(item.id) && item.key === key && item.value === itemValue);
-    if (match) { used.add(match.id); return match; }
+    if (match) {
+      used.add(match.id);
+      return match;
+    }
     return { ...emptyPair(), key, value: itemValue };
   });
   return { url: `${beforeHash.slice(0, queryAt)}${hash}`, params };
 }
 function prettyBody(body: string, contentType: string) {
   if (!body || !/json/i.test(contentType)) return body;
-  try { return JSON.stringify(JSON.parse(body), null, 2); } catch { return body; }
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return body;
+  }
 }
-function flattenImported(items: ImportedItem[], parent = ""): Array<{ name: string; folderPath: string; request: NonNullable<ImportedItem["request"]> }> {
+function flattenImported(
+  items: ImportedItem[],
+  parent = "",
+): Array<{ name: string; folderPath: string; request: NonNullable<ImportedItem["request"]> }> {
   return items.flatMap((item) => {
     const folderPath = [parent, item.name].filter(Boolean).join(" / ");
-    return [...(item.request ? [{ name: item.name || "Imported request", folderPath: parent, request: item.request }] : []), ...(item.item ? flattenImported(item.item, folderPath) : [])];
+    return [
+      ...(item.request
+        ? [{ name: item.name || "Imported request", folderPath: parent, request: item.request }]
+        : []),
+      ...(item.item ? flattenImported(item.item, folderPath) : []),
+    ];
   });
 }
 function toPostmanItem(request: SavedRequest) {
-  const auth = request.auth === "bearer" ? { type: "bearer", bearer: [{ key: "token", value: request.authValue, type: "string" }] }
-    : request.auth === "basic" ? { type: "basic", basic: [{ key: "username", value: request.authValue, type: "string" }, { key: "password", value: request.authPassword, type: "string" }] }
-      : request.auth === "api-key" ? { type: "apikey", apikey: [{ key: "key", value: request.apiKeyName, type: "string" }, { key: "value", value: request.apiKeyValue, type: "string" }, { key: "in", value: request.apiKeyLocation, type: "string" }] }
-        : { type: "noauth" };
-  const body = request.bodyMode === "none" ? undefined : request.bodyMode === "binary"
-    ? { mode: "file", file: { src: request.bodyFileName } }
-    : request.bodyMode === "form-data"
-    ? { mode: "formdata", formdata: request.formParams.map((item) => ({ key: item.key, value: item.value, description: item.description, disabled: !item.enabled, type: item.fieldType ?? "text", ...(item.fileName ? { src: item.fileName } : {}) })) }
-    : request.bodyMode === "form-urlencoded"
-    ? { mode: "urlencoded", urlencoded: request.formParams.map((item) => ({ key: item.key, value: item.value, description: item.description, disabled: !item.enabled })) }
-    : { mode: "raw", raw: request.body, options: { raw: { language: request.bodyMode === "json" ? "json" : request.bodyMode === "xml" ? "xml" : "text" } } };
-  return { name: request.name, request: { method: request.method, header: request.headers.map((item) => ({ key: item.key, value: item.value, description: item.description, disabled: !item.enabled })), url: { raw: request.url, query: request.params.map((item) => ({ key: item.key, value: item.value, description: item.description, disabled: !item.enabled })) }, auth, ...(body ? { body } : {}) } };
+  const auth =
+    request.auth === "bearer"
+      ? { type: "bearer", bearer: [{ key: "token", value: request.authValue, type: "string" }] }
+      : request.auth === "basic"
+        ? {
+            type: "basic",
+            basic: [
+              { key: "username", value: request.authValue, type: "string" },
+              { key: "password", value: request.authPassword, type: "string" },
+            ],
+          }
+        : request.auth === "api-key"
+          ? {
+              type: "apikey",
+              apikey: [
+                { key: "key", value: request.apiKeyName, type: "string" },
+                { key: "value", value: request.apiKeyValue, type: "string" },
+                { key: "in", value: request.apiKeyLocation, type: "string" },
+              ],
+            }
+          : { type: "noauth" };
+  const body =
+    request.bodyMode === "none"
+      ? undefined
+      : request.bodyMode === "binary"
+        ? { mode: "file", file: { src: request.bodyFileName } }
+        : request.bodyMode === "form-data"
+          ? {
+              mode: "formdata",
+              formdata: request.formParams.map((item) => ({
+                key: item.key,
+                value: item.value,
+                description: item.description,
+                disabled: !item.enabled,
+                type: item.fieldType ?? "text",
+                ...(item.fileName ? { src: item.fileName } : {}),
+              })),
+            }
+          : request.bodyMode === "form-urlencoded"
+            ? {
+                mode: "urlencoded",
+                urlencoded: request.formParams.map((item) => ({
+                  key: item.key,
+                  value: item.value,
+                  description: item.description,
+                  disabled: !item.enabled,
+                })),
+              }
+            : {
+                mode: "raw",
+                raw: request.body,
+                options: {
+                  raw: {
+                    language: request.bodyMode === "json" ? "json" : request.bodyMode === "xml" ? "xml" : "text",
+                  },
+                },
+              };
+  return {
+    name: request.name,
+    request: {
+      method: request.method,
+      header: request.headers.map((item) => ({
+        key: item.key,
+        value: item.value,
+        description: item.description,
+        disabled: !item.enabled,
+      })),
+      url: {
+        raw: request.url,
+        query: request.params.map((item) => ({
+          key: item.key,
+          value: item.value,
+          description: item.description,
+          disabled: !item.enabled,
+        })),
+      },
+      auth,
+      ...(body ? { body } : {}),
+    },
+  };
 }
 function normalizeCollections(collections: Collection[]): Collection[] {
   return collections.map((collection) => {
@@ -201,19 +1063,36 @@ function normalizeCollections(collections: Collection[]): Collection[] {
     for (const request of collection.requests) {
       if (request.folderId || !request.folderPath) continue;
       let parentId: string | undefined;
-      const parts = request.folderPath.split("/").map((part) => part.trim()).filter(Boolean);
+      const parts = request.folderPath
+        .split("/")
+        .map((part) => part.trim())
+        .filter(Boolean);
       let path = "";
       for (const name of parts) {
         path = path ? `${path}/${name}` : name;
-        let folderId = folderForPath.get(path) ?? folders.find((folder) => folder.name === name && folder.parentId === parentId)?.id;
-        if (!folderId) { folderId = makeId(); folders.push({ id: folderId, name, parentId, order: folders.filter((folder) => folder.parentId === parentId).length }); }
+        let folderId =
+          folderForPath.get(path) ??
+          folders.find((folder) => folder.name === name && folder.parentId === parentId)?.id;
+        if (!folderId) {
+          folderId = makeId();
+          folders.push({
+            id: folderId,
+            name,
+            parentId,
+            order: folders.filter((folder) => folder.parentId === parentId).length,
+          });
+        }
         folderForPath.set(path, folderId);
         parentId = folderId;
       }
       request.folderId = parentId;
       delete request.folderPath;
     }
-    return { ...collection, folders, requests: collection.requests.map((request, index) => ({ ...request, order: request.order ?? index })) };
+    return {
+      ...collection,
+      folders,
+      requests: collection.requests.map((request, index) => ({ ...request, order: request.order ?? index })),
+    };
   });
 }
 function isDescendant(folderId: string, ancestorId: string, folders: RequestFolder[]): boolean {
@@ -229,101 +1108,198 @@ function normalizeCollectionOrder(collection: Collection): Collection {
   const folders = (collection.folders ?? []).map((folder) => ({ ...folder }));
   const requestParents = new Set(requests.map((request) => request.folderId));
   const folderParents = new Set(folders.map((folder) => folder.parentId));
-  for (const parentId of requestParents) requests.filter((request) => request.folderId === parentId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).forEach((request, order) => { request.order = order; });
-  for (const parentId of folderParents) folders.filter((folder) => folder.parentId === parentId).sort((a, b) => a.order - b.order).forEach((folder, order) => { folder.order = order; });
+  for (const parentId of requestParents)
+    requests
+      .filter((request) => request.folderId === parentId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .forEach((request, order) => {
+        request.order = order;
+      });
+  for (const parentId of folderParents)
+    folders
+      .filter((folder) => folder.parentId === parentId)
+      .sort((a, b) => a.order - b.order)
+      .forEach((folder, order) => {
+        folder.order = order;
+      });
   return { ...collection, requests, folders };
 }
 function toPostmanTree(collection: Collection): PostmanNode[] {
   const folders = collection.folders ?? [];
   const nodesForParent = (parentId?: string): PostmanNode[] => [
-    ...folders.filter((folder) => folder.parentId === parentId).sort((a, b) => a.order - b.order).map((folder) => ({ name: folder.name, item: [...nodesForParent(folder.id), ...collection.requests.filter((request) => request.folderId === folder.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(toPostmanItem)] })),
-    ...collection.requests.filter((request) => !request.folderId && !parentId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).map(toPostmanItem),
+    ...folders
+      .filter((folder) => folder.parentId === parentId)
+      .sort((a, b) => a.order - b.order)
+      .map((folder) => ({
+        name: folder.name,
+        item: [
+          ...nodesForParent(folder.id),
+          ...collection.requests
+            .filter((request) => request.folderId === folder.id)
+            .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+            .map(toPostmanItem),
+        ],
+      })),
+    ...collection.requests
+      .filter((request) => !request.folderId && !parentId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+      .map(toPostmanItem),
   ];
   return nodesForParent();
 }
-function formatBytes(size: number) { return size < 1024 ? `${size} B` : size < 1024 * 1024 ? `${(size / 1024).toFixed(1)} KB` : `${(size / 1024 / 1024).toFixed(2)} MB`; }
+function formatBytes(size: number) {
+  return size < 1024
+    ? `${size} B`
+    : size < 1024 * 1024
+      ? `${(size / 1024).toFixed(1)} KB`
+      : `${(size / 1024 / 1024).toFixed(2)} MB`;
+}
 
 function ProjectLayout({ children }: { children: (projectId: string) => React.ReactNode }) {
   const { locale } = usePreferences();
   const [projects, setProjects] = useState<Project[]>(loadProjects);
   const [activeId, setActiveId] = useState(() => localData<string>("active-project", ""));
-  const [projectPrompt, setProjectPrompt] = useState<{ mode: "create" | "rename"; projectId?: string; initialValue: string } | null>(null);
+  const [projectPrompt, setProjectPrompt] = useState<{
+    mode: "create" | "rename";
+    projectId?: string;
+    initialValue: string;
+  } | null>(null);
   const activeProject = projects.find((project) => project.id === activeId) ?? projects[0];
   const projectLabel = locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Projects";
   const addProjectLabel = locale === "zh-CN" ? "新建项目" : locale === "zh-TW" ? "新增專案" : "New project";
-  const renameProjectLabel = locale === "zh-CN" ? "重命名项目" : locale === "zh-TW" ? "重新命名專案" : "Rename project";
+  const renameProjectLabel =
+    locale === "zh-CN" ? "重命名项目" : locale === "zh-TW" ? "重新命名專案" : "Rename project";
 
-  useEffect(() => { if (activeProject && activeId !== activeProject.id) { setActiveId(activeProject.id); saveLocal("active-project", activeProject.id); } }, [activeProject, activeId]);
+  useEffect(() => {
+    if (activeProject && activeId !== activeProject.id) {
+      setActiveId(activeProject.id);
+      saveLocal("active-project", activeProject.id);
+    }
+  }, [activeProject, activeId]);
 
   function saveProjectName(name: string) {
     if (!projectPrompt || !name.trim()) return;
     if (projectPrompt.mode === "create") {
       const project = { id: makeId(), name: name.trim() };
-      const next = [...projects, project]; setProjects(next); saveLocal("projects", next); setActiveId(project.id); saveLocal("active-project", project.id);
+      const next = [...projects, project];
+      setProjects(next);
+      saveLocal("projects", next);
+      setActiveId(project.id);
+      saveLocal("active-project", project.id);
     } else {
-      const next = projects.map((project) => project.id === projectPrompt.projectId ? { ...project, name: name.trim() } : project);
-      setProjects(next); saveLocal("projects", next);
+      const next = projects.map((project) =>
+        project.id === projectPrompt.projectId ? { ...project, name: name.trim() } : project,
+      );
+      setProjects(next);
+      saveLocal("projects", next);
     }
     setProjectPrompt(null);
   }
 
-  function projectList(mobile = false) {
-    return <>
-      {projects.map((project) => <div key={project.id} className={mobile ? "flex w-40 shrink-0" : "flex w-full min-w-0"}>
-        <Menu openOnContext>
-          <MenuTrigger disableButtonEnhancement>
-            <Button appearance={project.id === activeProject?.id ? "primary" : "subtle"} className="min-w-0 flex-1" aria-current={project.id === activeProject?.id ? "page" : undefined} aria-pressed={project.id === activeProject?.id} onClick={() => { setActiveId(project.id); saveLocal("active-project", project.id); }}>{project.name}</Button>
-          </MenuTrigger>
-          <MenuPopover>
-            <MenuList>
-              <MenuItem onClick={() => setProjectPrompt({ mode: "rename", projectId: project.id, initialValue: project.name })}>
-                <Pencil />{renameProjectLabel}
-              </MenuItem>
-            </MenuList>
-          </MenuPopover>
-        </Menu>
-      </div>)}
-    </>;
-  }
-
   if (!activeProject) return null;
-  return <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 md:flex-row">
-    <Card className="hidden w-52 shrink-0 flex-col p-0 md:flex">
-      <div className="mb-2 flex h-9 items-center justify-between px-2"><h2 className="text-xs font-semibold uppercase tracking-wide ">{projectLabel}</h2><Button size="small" appearance="subtle" aria-label={addProjectLabel} title={addProjectLabel} onClick={() => setProjectPrompt({ mode: "create", initialValue: "" })}><Plus /></Button></div>
-      <nav aria-label={projectLabel} className="min-h-0 flex-1 space-y-2 overflow-y-auto">{projectList()}</nav>
-    </Card>
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <Card className="p-0"><nav aria-label={projectLabel} className="flex shrink-0 items-center gap-2 overflow-x-auto p-3 md:hidden">{projectList(true)}<Button size="medium" appearance="subtle" aria-label={addProjectLabel} title={addProjectLabel} onClick={() => setProjectPrompt({ mode: "create", initialValue: "" })}><Plus /></Button></nav></Card>
-      <div className="flex min-h-0 min-w-0 flex-1">{children(activeProject.id)}</div>
-    </div>
-    <PromptDialog open={Boolean(projectPrompt)} onOpenChange={(open) => { if (!open) setProjectPrompt(null); }} title={projectPrompt?.mode === "create" ? addProjectLabel : renameProjectLabel} initialValue={projectPrompt?.initialValue ?? ""} submitLabel={locale === "zh-CN" ? "保存" : locale === "zh-TW" ? "儲存" : "Save"} onSubmit={saveProjectName} />
-  </div>;
+  return (
+    <Stack flex={1} miw={0} p="sm" gap="sm">
+      <Group gap="xs">
+        <Select
+          allowDeselect={false}
+          w={180}
+          aria-label={projectLabel}
+          value={activeProject.id}
+          data={projects.map((project) => ({ value: project.id, label: project.name }))}
+          onChange={(value) => {
+            if (!value) return;
+            setActiveId(value);
+            saveLocal("active-project", value);
+          }}
+        />
+        <ActionIcon
+          variant="subtle"
+          aria-label={addProjectLabel}
+          title={addProjectLabel}
+          onClick={() => setProjectPrompt({ mode: "create", initialValue: "" })}
+        >
+          <Plus size={16} />
+        </ActionIcon>
+        <ActionIcon
+          variant="subtle"
+          aria-label={renameProjectLabel}
+          title={renameProjectLabel}
+          onClick={() =>
+            setProjectPrompt({ mode: "rename", projectId: activeProject.id, initialValue: activeProject.name })
+          }
+        >
+          <Pencil size={16} />
+        </ActionIcon>
+      </Group>
+      <Box display="flex" flex={1} mih={0}>
+        {children(activeProject.id)}
+      </Box>
+      <PromptDialog
+        open={Boolean(projectPrompt)}
+        onOpenChange={(open) => {
+          if (!open) setProjectPrompt(null);
+        }}
+        title={projectPrompt?.mode === "create" ? addProjectLabel : renameProjectLabel}
+        initialValue={projectPrompt?.initialValue ?? ""}
+        submitLabel={locale === "zh-CN" ? "保存" : locale === "zh-TW" ? "儲存" : "Save"}
+        onSubmit={saveProjectName}
+      />
+    </Stack>
+  );
 }
 
 export function HttpRequestPage() {
-  return <ProjectLayout>{(projectId) => <ProjectRequestWorkspace key={projectId} projectId={projectId} />}</ProjectLayout>;
+  return (
+    <ProjectLayout>
+      {(projectId) => <ProjectRequestWorkspace key={projectId} projectId={projectId} />}
+    </ProjectLayout>
+  );
 }
 
 function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
-  const { dispatchToast } = useToastController("app");
-  const toast = { success: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "success", timeout: 5000 }), error: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "error", timeout: 5000 }) };
   const { locale } = usePreferences();
   const navigate = useNavigate();
   const scopedKey = (key: string) => projectLocalKey(projectId, key);
   const text: Labels = labels[locale];
   const environmentLabel = locale === "zh-CN" ? "环境" : locale === "zh-TW" ? "環境" : "Environment";
   const requestNameLabel = locale === "zh-CN" ? "请求名称" : locale === "zh-TW" ? "請求名稱" : "Request name";
-  const requestNameRequired = locale === "zh-CN" ? "请输入请求名称" : locale === "zh-TW" ? "請輸入請求名稱" : "Enter a request name";
-  const missingVariableLabel = locale === "zh-CN" ? "当前环境未设置此变量" : locale === "zh-TW" ? "目前環境未設定此變數" : "Not set in the current environment";
-  const renameCollectionLabel = locale === "zh-CN" ? "重命名集合" : locale === "zh-TW" ? "重新命名集合" : "Rename collection";
+  const requestNameRequired =
+    locale === "zh-CN" ? "请输入请求名称" : locale === "zh-TW" ? "請輸入請求名稱" : "Enter a request name";
+  const missingVariableLabel =
+    locale === "zh-CN"
+      ? "当前环境未设置此变量"
+      : locale === "zh-TW"
+        ? "目前環境未設定此變數"
+        : "Not set in the current environment";
+  const renameCollectionLabel =
+    locale === "zh-CN" ? "重命名集合" : locale === "zh-TW" ? "重新命名集合" : "Rename collection";
   const stopLabel = locale === "zh-CN" ? "停止" : locale === "zh-TW" ? "停止" : "Stop";
-  const deleteRequestConfirmation = locale === "zh-CN" ? "确定删除这个已保存的请求吗？" : locale === "zh-TW" ? "確定要刪除此已儲存的請求嗎？" : "Delete this saved request?";
-  const [collections, setCollections] = useState<Collection[]>(() => normalizeCollections(localData<Collection[]>(scopedKey("collections"), [])));
-  const [openCollectionItems, setOpenCollectionItems] = useState<Set<TreeItemValue>>(() => new Set(localData<Collection[]>(scopedKey("collections"), []).map((collection) => `collection:${collection.id}`)));
+  const deleteRequestConfirmation =
+    locale === "zh-CN"
+      ? "确定删除这个已保存的请求吗？"
+      : locale === "zh-TW"
+        ? "確定要刪除此已儲存的請求嗎？"
+        : "Delete this saved request?";
+  const [collections, setCollections] = useState<Collection[]>(() =>
+    normalizeCollections(localData<Collection[]>(scopedKey("collections"), [])),
+  );
+  const [openCollectionItems, setOpenCollectionItems] = useState<Set<string>>(
+    () =>
+      new Set(
+        localData<Collection[]>(scopedKey("collections"), []).map((collection) => `collection:${collection.id}`),
+      ),
+  );
   const [environments] = useState<Environment[]>(() => loadEnvironments(projectId));
-  const [activeEnvironmentId, setActiveEnvironmentId] = useState(() => localData(scopedKey("active-environment"), ""));
-  const [history, setHistory] = useState<HistoryEntry[]>(() => localData<HistoryEntry[]>(scopedKey("history"), []));
-  const [tabs, setTabs] = useState<RequestTab[]>(() => { const saved = uniqueRequestTabs(localData<RequestTab[]>(scopedKey("tabs"), [])); return saved.length ? saved : [{ id: makeId(), request: newDraft(text.newRequest), response: null }]; });
+  const [activeEnvironmentId, setActiveEnvironmentId] = useState(() =>
+    localData(scopedKey("active-environment"), ""),
+  );
+  const [history, setHistory] = useState<HistoryEntry[]>(() =>
+    localData<HistoryEntry[]>(scopedKey("history"), []),
+  );
+  const [tabs, setTabs] = useState<RequestTab[]>(() => {
+    const saved = uniqueRequestTabs(localData<RequestTab[]>(scopedKey("tabs"), []));
+    return saved.length ? saved : [{ id: makeId(), request: newDraft(text.newRequest), response: null }];
+  });
   const [binaryFiles, setBinaryFiles] = useState<Record<string, File>>({});
   const [formFiles, setFormFiles] = useState<Record<string, File[]>>({});
   const requestControllerRef = useRef<AbortController | null>(null);
@@ -337,29 +1313,74 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [selectedCollectionId, setSelectedCollectionId] = useState("");
-  const [openApiDialog, setOpenApiDialog] = useState<{ collectionId?: string; folderId?: string; url?: string; basicAuth?: { username: string; password: string } } | null>(null);
-  const [namePrompt, setNamePrompt] = useState<{ mode: "collection" | "rename-collection" | "folder" | "rename-folder"; initialValue: string; collectionId?: string; folderId?: string; parentId?: string } | null>(null);
+  const [openApiDialog, setOpenApiDialog] = useState<{
+    pendingCollection?: Collection;
+    collectionId?: string;
+    folderId?: string;
+    url?: string;
+    basicAuth?: { username: string; password: string };
+  } | null>(null);
+  const [namePrompt, setNamePrompt] = useState<{
+    mode: "collection" | "rename-collection" | "folder" | "rename-folder";
+    initialValue: string;
+    collectionId?: string;
+    folderId?: string;
+    parentId?: string;
+  } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Collection | null>(null);
-  const [deleteRequestTarget, setDeleteRequestTarget] = useState<{ collectionId: string; requestId: string } | null>(null);
+  const [deleteRequestTarget, setDeleteRequestTarget] = useState<{
+    collectionId: string;
+    requestId: string;
+  } | null>(null);
 
   useEffect(() => {
     const collectionItems = collections.map((collection) => `collection:${collection.id}`);
     setOpenCollectionItems((current) => new Set([...current, ...collectionItems]));
   }, [collections]);
 
+  const tabStrip = useRef<HTMLDivElement>(null);
   const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  useEffect(() => {
+    const strip = tabStrip.current;
+    if (!strip) return;
+    if (activeTab?.id === tabs[tabs.length - 1]?.id) strip.scrollLeft = strip.scrollWidth;
+    else
+      strip
+        .querySelector('[role="tab"][aria-selected="true"]')
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [activeTab?.id, activeTab?.request.name, tabs.length]);
   const draft = activeTab?.request ?? newDraft();
   const response = activeTab?.response ?? null;
-  const activeEnvironment = environments.find((environment) => environment.id === activeEnvironmentId) ?? environments[0];
-  const variables = useMemo(() => Object.fromEntries((activeEnvironment?.variables ?? []).filter((variable) => variable.enabled && variable.key).map((variable) => [variable.key, variable.value])), [activeEnvironment]);
+  const activeEnvironment =
+    environments.find((environment) => environment.id === activeEnvironmentId) ?? environments[0];
+  const variables = useMemo(
+    () =>
+      Object.fromEntries(
+        (activeEnvironment?.variables ?? [])
+          .filter((variable) => variable.enabled && variable.key)
+          .map((variable) => [variable.key, variable.value]),
+      ),
+    [activeEnvironment],
+  );
 
-  useEffect(() => { saveLocal(scopedKey("tabs"), tabs); saveLocal(scopedKey("active-tab"), activeTabId); }, [tabs, activeTabId, projectId]);
+  useEffect(() => {
+    saveLocal(scopedKey("tabs"), tabs);
+    saveLocal(scopedKey("active-tab"), activeTabId);
+  }, [tabs, activeTabId, projectId]);
 
-  function persistCollections(next: Collection[]) { setCollections(next); saveLocal(scopedKey("collections"), next); }
-  function persistHistory(next: HistoryEntry[]) { setHistory(next); saveLocal(scopedKey("history"), next); }
+  function persistCollections(next: Collection[]) {
+    setCollections(next);
+    saveLocal(scopedKey("collections"), next);
+  }
+  function persistHistory(next: HistoryEntry[]) {
+    setHistory(next);
+    saveLocal(scopedKey("history"), next);
+  }
   function updateDraft(update: Partial<Draft>) {
     if (!activeTab) return;
-    setTabs((current) => current.map((tab) => tab.id === activeTab.id ? { ...tab, request: { ...tab.request, ...update } } : tab));
+    setTabs((current) =>
+      current.map((tab) => (tab.id === activeTab.id ? { ...tab, request: { ...tab.request, ...update } } : tab)),
+    );
   }
   function selectBinaryFile(file?: File) {
     if (!activeTab) return;
@@ -372,21 +1393,41 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   function syncUrlQuery() {
     const split = splitUrlQuery(draft.url, draft.params);
     if (split.url === draft.url) return;
-    const extras = draft.params.filter((item) => !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value));
+    const extras = draft.params.filter(
+      (item) => !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value),
+    );
     updateDraft({ url: split.url, params: [...split.params, ...extras] });
   }
-  function addTab(request = newDraft(text.newRequest), responseData: ResponseData | null = null, savedRef?: RequestTab["savedRef"], sourceHistoryId?: string) {
+  function addTab(
+    request = newDraft(text.newRequest),
+    responseData: ResponseData | null = null,
+    savedRef?: RequestTab["savedRef"],
+    sourceHistoryId?: string,
+  ) {
     const existing = savedRef
-      ? tabs.find((tab) => tab.savedRef?.collectionId === savedRef.collectionId && tab.savedRef.requestId === savedRef.requestId)
-      : sourceHistoryId ? tabs.find((tab) => tab.sourceHistoryId === sourceHistoryId) : undefined;
-    if (existing) { setActiveTabId(existing.id); setSection("params"); return; }
+      ? tabs.find(
+          (tab) =>
+            tab.savedRef?.collectionId === savedRef.collectionId && tab.savedRef.requestId === savedRef.requestId,
+        )
+      : sourceHistoryId
+        ? tabs.find((tab) => tab.sourceHistoryId === sourceHistoryId)
+        : undefined;
+    if (existing) {
+      setActiveTabId(existing.id);
+      setSection("params");
+      return;
+    }
     const id = makeId();
     setTabs((current) => [...current, { id, request, response: responseData, savedRef, sourceHistoryId }]);
     setActiveTabId(id);
     setSection("params");
   }
   function closeTab(id: string) {
-    setBinaryFiles((current) => { const next = { ...current }; delete next[id]; return next; });
+    setBinaryFiles((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
     setTabs((current) => {
       const remaining = current.filter((tab) => tab.id !== id);
       if (!remaining.length) {
@@ -401,40 +1442,89 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   function createCollection() {
     setNamePrompt({ mode: "collection", initialValue: "" });
   }
-  function renameCollection(collection: Collection) { setNamePrompt({ mode: "rename-collection", initialValue: collection.name, collectionId: collection.id }); }
-  function createFolder(collectionId: string, parentId?: string) { setNamePrompt({ mode: "folder", initialValue: "", collectionId, parentId }); }
-  function renameFolder(collectionId: string, folder: RequestFolder) { setNamePrompt({ mode: "rename-folder", initialValue: folder.name, collectionId, folderId: folder.id }); }
-  function updateCollection(collectionId: string, update: (collection: Collection) => Collection) {
-    persistCollections(collections.map((collection) => collection.id === collectionId ? update(collection) : collection));
+  function renameCollection(collection: Collection) {
+    setNamePrompt({ mode: "rename-collection", initialValue: collection.name, collectionId: collection.id });
   }
-  function handleTreeDrop(event: React.DragEvent, collection: Collection, target: { kind: "root" } | { kind: "folder"; folderId: string } | { kind: "request"; requestId: string }) {
+  function createFolder(collectionId: string, parentId?: string) {
+    setNamePrompt({ mode: "folder", initialValue: "", collectionId, parentId });
+  }
+  function renameFolder(collectionId: string, folder: RequestFolder) {
+    setNamePrompt({ mode: "rename-folder", initialValue: folder.name, collectionId, folderId: folder.id });
+  }
+  function updateCollection(collectionId: string, update: (collection: Collection) => Collection) {
+    persistCollections(
+      collections.map((collection) => (collection.id === collectionId ? update(collection) : collection)),
+    );
+  }
+  function handleTreeDrop(
+    event: React.DragEvent,
+    collection: Collection,
+    target: { kind: "root" } | { kind: "folder"; folderId: string } | { kind: "request"; requestId: string },
+  ) {
     event.preventDefault();
     event.stopPropagation();
     const raw = event.dataTransfer.getData("text/plain");
     if (!raw) return;
     let source: { kind: "folder" | "request"; id: string; collectionId: string };
-    try { source = JSON.parse(raw); } catch { return; }
+    try {
+      source = JSON.parse(raw);
+    } catch {
+      return;
+    }
     if (source.collectionId !== collection.id) return;
     const list = collection.requests;
     const folders = collection.folders ?? [];
     if (source.kind === "request") {
       const request = list.find((item) => item.id === source.id);
       if (!request) return;
-      let folderId = target.kind === "folder" ? target.folderId : target.kind === "request" ? list.find((item) => item.id === target.requestId)?.folderId : undefined;
-      const targetRequest = target.kind === "request" ? list.find((item) => item.id === target.requestId) : undefined;
+      const folderId =
+        target.kind === "folder"
+          ? target.folderId
+          : target.kind === "request"
+            ? list.find((item) => item.id === target.requestId)?.folderId
+            : undefined;
+      const targetRequest =
+        target.kind === "request" ? list.find((item) => item.id === target.requestId) : undefined;
       if (targetRequest && targetRequest.id === request.id) return;
       const moving = { ...request, folderId, folderPath: undefined };
-      const siblings = list.filter((item) => item.id !== request.id && item.folderId === folderId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      const insertion = targetRequest && targetRequest.folderId === folderId ? siblings.findIndex((item) => item.id === targetRequest.id) : siblings.length;
-      const index = targetRequest && targetRequest.folderId === folderId && event.currentTarget instanceof HTMLElement && event.clientY > event.currentTarget.getBoundingClientRect().top + event.currentTarget.getBoundingClientRect().height / 2 ? insertion + 1 : insertion;
+      const siblings = list
+        .filter((item) => item.id !== request.id && item.folderId === folderId)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const insertion =
+        targetRequest && targetRequest.folderId === folderId
+          ? siblings.findIndex((item) => item.id === targetRequest.id)
+          : siblings.length;
+      const index =
+        targetRequest &&
+        targetRequest.folderId === folderId &&
+        event.currentTarget instanceof HTMLElement &&
+        event.clientY >
+          event.currentTarget.getBoundingClientRect().top + event.currentTarget.getBoundingClientRect().height / 2
+          ? insertion + 1
+          : insertion;
       siblings.splice(Math.max(0, index), 0, moving);
       const reordered = new Map(siblings.map((item, order) => [item.id, { ...item, order }]));
-      updateCollection(collection.id, (current) => normalizeCollectionOrder({ ...current, requests: current.requests.map((item) => reordered.get(item.id) ?? item) }));
+      updateCollection(collection.id, (current) =>
+        normalizeCollectionOrder({
+          ...current,
+          requests: current.requests.map((item) => reordered.get(item.id) ?? item),
+        }),
+      );
       return;
     }
     const folder = folders.find((item) => item.id === source.id);
-    if (!folder || (target.kind === "folder" && (target.folderId === folder.id || isDescendant(target.folderId, folder.id, folders)))) return;
-    let parentId = target.kind === "folder" ? target.folderId : target.kind === "request" ? list.find((item) => item.id === target.requestId)?.folderId : undefined;
+    if (
+      !folder ||
+      (target.kind === "folder" &&
+        (target.folderId === folder.id || isDescendant(target.folderId, folder.id, folders)))
+    )
+      return;
+    let parentId =
+      target.kind === "folder"
+        ? target.folderId
+        : target.kind === "request"
+          ? list.find((item) => item.id === target.requestId)?.folderId
+          : undefined;
     let beforeFolderId: string | undefined;
     let afterFolderId: string | undefined;
     if (target.kind === "folder") {
@@ -442,44 +1532,166 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       const ratio = (event.clientY - rect.top) / rect.height;
       if (ratio < 0.25 || ratio > 0.75) {
         parentId = folders.find((item) => item.id === target.folderId)?.parentId;
-        if (ratio < 0.25) beforeFolderId = target.folderId; else afterFolderId = target.folderId;
+        if (ratio < 0.25) beforeFolderId = target.folderId;
+        else afterFolderId = target.folderId;
       } else setOpenCollectionItems((current) => new Set(current).add(`folder:${folder.id}`));
     }
-    const siblings = folders.filter((item) => item.id !== folder.id && item.parentId === parentId).sort((a, b) => a.order - b.order);
-    let insertion = beforeFolderId ? siblings.findIndex((item) => item.id === beforeFolderId) : afterFolderId ? siblings.findIndex((item) => item.id === afterFolderId) + 1 : siblings.length;
+    const siblings = folders
+      .filter((item) => item.id !== folder.id && item.parentId === parentId)
+      .sort((a, b) => a.order - b.order);
+    let insertion = beforeFolderId
+      ? siblings.findIndex((item) => item.id === beforeFolderId)
+      : afterFolderId
+        ? siblings.findIndex((item) => item.id === afterFolderId) + 1
+        : siblings.length;
     if (target.kind === "request") insertion = siblings.length;
     siblings.splice(Math.max(0, insertion), 0, { ...folder, parentId });
     const reordered = new Map(siblings.map((item, order) => [item.id, { ...item, order }]));
-    updateCollection(collection.id, (current) => normalizeCollectionOrder({ ...current, folders: (current.folders ?? []).map((item) => reordered.get(item.id) ?? item) }));
+    updateCollection(collection.id, (current) =>
+      normalizeCollectionOrder({
+        ...current,
+        folders: (current.folders ?? []).map((item) => reordered.get(item.id) ?? item),
+      }),
+    );
   }
   const addFolderLabel = locale === "zh-CN" ? "新建文件夹" : locale === "zh-TW" ? "新增資料夾" : "New folder";
-  const renameFolderLabel = locale === "zh-CN" ? "重命名文件夹" : locale === "zh-TW" ? "重新命名資料夾" : "Rename folder";
+  const renameFolderLabel =
+    locale === "zh-CN" ? "重命名文件夹" : locale === "zh-TW" ? "重新命名資料夾" : "Rename folder";
   function renderSavedRequest(collection: Collection, request: SavedRequest) {
-    return <TreeItem key={request.id} value={`request:${request.id}`} itemType="leaf"><Menu openOnContext><MenuTrigger disableButtonEnhancement><OptionalTooltip><TreeItemLayout draggable onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "request", id: request.id, collectionId: collection.id })); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => handleTreeDrop(event, collection, { kind: "request", requestId: request.id })} onClick={() => openSaved(request)}>{request.name}</TreeItemLayout></OptionalTooltip></MenuTrigger><MenuPopover><MenuList><MenuItem onClick={() => setDeleteRequestTarget({ collectionId: collection.id, requestId: request.id })}><Trash2 />{text.remove}</MenuItem></MenuList></MenuPopover></Menu></TreeItem>;
+    return (
+      <Branch
+        key={request.id}
+        label={request.name}
+        title={`${request.method} ${request.url}`}
+        active={activeTab?.savedRef?.requestId === request.id}
+        actions={
+          <>
+            <Menu.Item
+              onClick={() => setDeleteRequestTarget({ collectionId: collection.id, requestId: request.id })}
+              leftSection={<Trash2 size={16} />}
+            >
+              {text.remove}
+            </Menu.Item>
+          </>
+        }
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData(
+            "text/plain",
+            JSON.stringify({ kind: "request", id: request.id, collectionId: collection.id }),
+          );
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => handleTreeDrop(event, collection, { kind: "request", requestId: request.id })}
+        onSelect={() => openSaved(request)}
+      ></Branch>
+    );
   }
   function renderFolder(collection: Collection, folder: RequestFolder): React.ReactNode {
     const folders = collection.folders ?? [];
     const children = folders.filter((item) => item.parentId === folder.id).sort((a, b) => a.order - b.order);
-    const requests = collection.requests.filter((request) => request.folderId === folder.id).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    return <TreeItem key={folder.id} value={`folder:${folder.id}`} itemType="branch"><Menu openOnContext><MenuTrigger disableButtonEnhancement><OptionalTooltip><TreeItemLayout draggable onDragStart={(event) => { event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", JSON.stringify({ kind: "folder", id: folder.id, collectionId: collection.id })); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => handleTreeDrop(event, collection, { kind: "folder", folderId: folder.id })} onClick={() => { setSelectedCollectionId(collection.id); setOpenCollectionItems((current) => { const next = new Set(current); const value = `folder:${folder.id}`; if (next.has(value)) next.delete(value); else next.add(value); return next; }); }}>{folder.name}</TreeItemLayout></OptionalTooltip></MenuTrigger><MenuPopover><MenuList>{folder.openApiSource?.url && <MenuItem onClick={() => startOpenApiSync(collection, folder.id)}><Download />{text.syncOpenApi}</MenuItem>}<MenuItem onClick={() => createFolder(collection.id, folder.id)}><FolderPlus />{addFolderLabel}</MenuItem><MenuItem onClick={() => renameFolder(collection.id, folder)}><Pencil />{renameFolderLabel}</MenuItem></MenuList></MenuPopover></Menu><Tree>{children.map((child) => renderFolder(collection, child))}{requests.map((request) => renderSavedRequest(collection, request))}</Tree></TreeItem>;
+    const requests = collection.requests
+      .filter((request) => request.folderId === folder.id)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    return (
+      <Branch
+        key={folder.id}
+        label={folder.name}
+        expanded={openCollectionItems.has(`folder:${folder.id}`)}
+        actions={
+          <>
+            {folder.openApiSource?.url && (
+              <Menu.Item
+                onClick={() => startOpenApiSync(collection, folder.id)}
+                leftSection={<Download size={16} />}
+              >
+                {text.syncOpenApi}
+              </Menu.Item>
+            )}
+            <Menu.Item
+              onClick={() => createFolder(collection.id, folder.id)}
+              leftSection={<FolderPlus size={16} />}
+            >
+              {addFolderLabel}
+            </Menu.Item>
+            <Menu.Item onClick={() => renameFolder(collection.id, folder)} leftSection={<Pencil size={16} />}>
+              {renameFolderLabel}
+            </Menu.Item>
+          </>
+        }
+        draggable
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData(
+            "text/plain",
+            JSON.stringify({ kind: "folder", id: folder.id, collectionId: collection.id }),
+          );
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => handleTreeDrop(event, collection, { kind: "folder", folderId: folder.id })}
+        onSelect={() => {
+          setSelectedCollectionId(collection.id);
+          setOpenCollectionItems((current) => {
+            const next = new Set(current);
+            const value = `folder:${folder.id}`;
+            if (next.has(value)) next.delete(value);
+            else next.add(value);
+            return next;
+          });
+        }}
+      >
+        {children.map((child) => renderFolder(collection, child))}
+        {requests.map((request) => renderSavedRequest(collection, request))}
+      </Branch>
+    );
   }
   function saveRequest() {
     const name = draft.name.trim();
-    if (!name) { toast.error(requestNameRequired); return; }
+    if (!name) {
+      toast.error(requestNameRequired);
+      return;
+    }
     const savedCollection = collections.find((collection) => collection.id === activeTab?.savedRef?.collectionId);
-    const collection = savedCollection ?? collections.find((item) => item.id === selectedCollectionId) ?? collections[0] ?? {
-      id: makeId(),
-      name: locale === "zh-CN" ? "请求" : locale === "zh-TW" ? "請求" : "Requests",
-      requests: [],
-    };
+    const collection = savedCollection ??
+      collections.find((item) => item.id === selectedCollectionId) ??
+      collections[0] ?? {
+        id: makeId(),
+        name: locale === "zh-CN" ? "请求" : locale === "zh-TW" ? "請求" : "Requests",
+        requests: [],
+      };
     const existing = collection.requests.find((request) => request.id === activeTab?.savedRef?.requestId);
     const requestId = existing?.id ?? makeId();
-    const saved: SavedRequest = { ...draft, id: requestId, name, savedAt: new Date().toISOString(), folderId: existing?.folderId, order: existing?.order ?? collection.requests.filter((request) => !request.folderId).length };
+    const saved: SavedRequest = {
+      ...existing,
+      ...draftFields(draft),
+      id: requestId,
+      name,
+      savedAt: new Date().toISOString(),
+      folderId: existing?.folderId,
+      order: existing?.order ?? collection.requests.filter((request) => !request.folderId).length,
+    };
     const nextCollections = collections.some((item) => item.id === collection.id)
-      ? collections.map((item) => item.id === collection.id ? { ...item, requests: existing ? item.requests.map((request) => request.id === requestId ? saved : request) : [...item.requests, saved] } : item)
+      ? collections.map((item) =>
+          item.id === collection.id
+            ? {
+                ...item,
+                requests: existing
+                  ? item.requests.map((request) => (request.id === requestId ? saved : request))
+                  : [...item.requests, saved],
+              }
+            : item,
+        )
       : [...collections, { ...collection, requests: [...collection.requests, saved] }];
     persistCollections(nextCollections);
-    if (activeTab) setTabs((current) => current.map((tab) => tab.id === activeTab.id ? { ...tab, request: { ...tab.request, name }, savedRef: { collectionId: collection.id, requestId } } : tab));
+    if (activeTab)
+      setTabs((current) =>
+        current.map((tab) =>
+          tab.id === activeTab.id
+            ? { ...tab, request: { ...tab.request, name }, savedRef: { collectionId: collection.id, requestId } }
+            : tab,
+        ),
+      );
     setSelectedCollectionId(collection.id);
     toast.success(text.saved);
   }
@@ -490,16 +1702,38 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     if (!namePrompt || !value.trim()) return;
     if (namePrompt.mode === "collection") {
       const collection = { id: makeId(), name: value.trim(), requests: [] };
-      persistCollections([...collections, collection]); setSelectedCollectionId(collection.id); toast.success(text.created);
+      persistCollections([...collections, collection]);
+      setSelectedCollectionId(collection.id);
+      toast.success(text.created);
     } else if (namePrompt.mode === "rename-collection") {
-      persistCollections(collections.map((collection) => collection.id === namePrompt.collectionId ? { ...collection, name: value.trim() } : collection));
+      persistCollections(
+        collections.map((collection) =>
+          collection.id === namePrompt.collectionId ? { ...collection, name: value.trim() } : collection,
+        ),
+      );
     } else if (namePrompt.mode === "folder" && namePrompt.collectionId) {
       updateCollection(namePrompt.collectionId, (collection) => {
         const folders = collection.folders ?? [];
-        return { ...collection, folders: [...folders, { id: makeId(), name: value.trim(), parentId: namePrompt.parentId, order: folders.filter((folder) => folder.parentId === namePrompt.parentId).length }] };
+        return {
+          ...collection,
+          folders: [
+            ...folders,
+            {
+              id: makeId(),
+              name: value.trim(),
+              parentId: namePrompt.parentId,
+              order: folders.filter((folder) => folder.parentId === namePrompt.parentId).length,
+            },
+          ],
+        };
       });
     } else if (namePrompt.mode === "rename-folder" && namePrompt.collectionId && namePrompt.folderId) {
-      updateCollection(namePrompt.collectionId, (collection) => ({ ...collection, folders: (collection.folders ?? []).map((folder) => folder.id === namePrompt.folderId ? { ...folder, name: value.trim() } : folder) }));
+      updateCollection(namePrompt.collectionId, (collection) => ({
+        ...collection,
+        folders: (collection.folders ?? []).map((folder) =>
+          folder.id === namePrompt.folderId ? { ...folder, name: value.trim() } : folder,
+        ),
+      }));
     }
     setNamePrompt(null);
   }
@@ -507,111 +1741,354 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     if (!deleteTarget) return;
     persistCollections(collections.filter((item) => item.id !== deleteTarget.id));
     if (selectedCollectionId === deleteTarget.id) setSelectedCollectionId("");
-    setDeleteTarget(null); toast.success(text.deleted);
+    setDeleteTarget(null);
+    toast.success(text.deleted);
   }
   function confirmDeleteRequest() {
     if (!deleteRequestTarget) return;
-    persistCollections(collections.map((collection) => collection.id === deleteRequestTarget.collectionId ? { ...collection, requests: collection.requests.filter((request) => request.id !== deleteRequestTarget.requestId) } : collection));
-    setTabs((current) => current.map((tab) => tab.savedRef?.requestId === deleteRequestTarget.requestId ? { ...tab, savedRef: undefined } : tab));
+    persistCollections(
+      collections.map((collection) =>
+        collection.id === deleteRequestTarget.collectionId
+          ? {
+              ...collection,
+              requests: collection.requests.filter((request) => request.id !== deleteRequestTarget.requestId),
+            }
+          : collection,
+      ),
+    );
+    setTabs((current) =>
+      current.map((tab) =>
+        tab.savedRef?.requestId === deleteRequestTarget.requestId ? { ...tab, savedRef: undefined } : tab,
+      ),
+    );
     setDeleteRequestTarget(null);
   }
   function exportCollection(collection: Collection) {
-    const blob = new Blob([JSON.stringify({ info: { name: collection.name, schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" }, item: toPostmanTree(collection) }, null, 2)], { type: "application/json" });
-    const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = `${collection.name.replace(/[^\w-]+/g, "-")}.postman_collection.json`; link.click(); URL.revokeObjectURL(link.href);
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          {
+            info: {
+              name: collection.name,
+              schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+            },
+            item: toPostmanTree(collection),
+          },
+          null,
+          2,
+        ),
+      ],
+      { type: "application/json" },
+    );
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = `${collection.name.replace(/[^\w-]+/g, "-")}.postman_collection.json`;
+    link.click();
+    URL.revokeObjectURL(link.href);
   }
   function importCollection(file?: File) {
     if (!file) return;
-    void file.text().then((raw) => {
-      const data = JSON.parse(raw) as { info?: { name?: string }; item?: ImportedItem[] };
-      if (!Array.isArray(data.item)) throw new Error(text.loadFailed);
-      const importedFolders: RequestFolder[] = [];
-      const importedFolderIds = new Map<string, string>();
-      const imported: Collection = { id: makeId(), name: data.info?.name || file.name.replace(/\.json$/i, ""), folders: importedFolders, requests: flattenImported(data.item).map(({ name, folderPath, request }) => {
-        const draft = newDraft();
-        const importedUrl = typeof request.url === "string" ? undefined : request.url;
-        draft.name = name; draft.method = request.method || "GET"; draft.url = typeof request.url === "string" ? request.url : importedUrl?.raw || "";
-        if (importedUrl?.query?.length) { const [beforeHash, hash = ""] = draft.url.split("#", 2); draft.url = `${beforeHash.split("?", 1)[0]}${hash ? `#${hash}` : ""}`; }
-        draft.body = request.body?.raw || ""; draft.bodyFileName = request.body?.file?.src?.split(/[\\/]/).pop() || ""; draft.bodyMode = request.body?.mode === "file" ? "binary" : request.body?.mode === "formdata" ? "form-data" : request.body?.mode === "urlencoded" ? "form-urlencoded" : draft.body ? (request.body?.options?.raw?.language === "json" || request.header?.some((header) => header.key?.toLowerCase() === "content-type" && header.value?.toLowerCase().includes("json")) ? "json" : request.body?.options?.raw?.language === "xml" ? "xml" : "text") : "none";
-        const importedFields = request.body?.mode === "formdata" ? request.body.formdata || [] : request.body?.urlencoded || [];
-        draft.formParams = importedFields.map((param) => ({ ...emptyPair(), key: param.key || "", value: param.value || "", description: param.description || "", enabled: !param.disabled, fieldType: param.type === "file" ? "file" : "text", fileName: param.src || "" }));
-        draft.params = (importedUrl?.query || []).map((param) => ({ ...emptyPair(), key: param.key || "", value: param.value || "", description: param.description || "", enabled: !param.disabled }));
-        draft.headers = (request.header || []).map((header) => ({ ...emptyPair(), key: header.key || "", value: header.value || "", description: header.description || "", enabled: !header.disabled }));
-        if (request.auth?.type === "bearer") { draft.auth = "bearer"; draft.authValue = request.auth.bearer?.find((item) => item.key === "token")?.value || ""; }
-        if (request.auth?.type === "basic") { draft.auth = "basic"; draft.authValue = request.auth.basic?.find((item) => item.key === "username")?.value || ""; draft.authPassword = request.auth.basic?.find((item) => item.key === "password")?.value || ""; }
-        if (request.auth?.type === "apikey") { draft.auth = "api-key"; draft.apiKeyName = request.auth.apikey?.find((item) => item.key === "key")?.value || ""; draft.apiKeyValue = request.auth.apikey?.find((item) => item.key === "value")?.value || ""; draft.apiKeyLocation = request.auth.apikey?.find((item) => item.key === "in")?.value === "query" ? "query" : "header"; }
-        let parentId: string | undefined;
-        let path = "";
-        for (const folderName of folderPath.split("/").map((part) => part.trim()).filter(Boolean)) {
-          path = path ? `${path}/${folderName}` : folderName;
-          let folderId = importedFolderIds.get(path);
-          if (!folderId) { folderId = makeId(); importedFolderIds.set(path, folderId); importedFolders.push({ id: folderId, name: folderName, parentId, order: importedFolders.filter((folder) => folder.parentId === parentId).length }); }
-          parentId = folderId;
-        }
-        return { ...draft, id: makeId(), savedAt: new Date().toISOString(), folderId: parentId };
-      }) };
-      persistCollections([...collections, imported]); setSelectedCollectionId(imported.id); toast.success(text.collectionImported);
-    }).catch(() => toast.error(text.loadFailed));
+    void file
+      .text()
+      .then((raw) => {
+        const data = JSON.parse(raw) as { info?: { name?: string }; item?: ImportedItem[] };
+        if (!Array.isArray(data.item)) throw new Error(text.loadFailed);
+        const importedFolders: RequestFolder[] = [];
+        const importedFolderIds = new Map<string, string>();
+        const imported: Collection = {
+          id: makeId(),
+          name: data.info?.name || file.name.replace(/\.json$/i, ""),
+          folders: importedFolders,
+          requests: flattenImported(data.item).map(({ name, folderPath, request }) => {
+            const draft = newDraft();
+            const importedUrl = typeof request.url === "string" ? undefined : request.url;
+            draft.name = name;
+            draft.method = request.method || "GET";
+            draft.url = typeof request.url === "string" ? request.url : importedUrl?.raw || "";
+            if (importedUrl?.query?.length) {
+              const [beforeHash, hash = ""] = draft.url.split("#", 2);
+              draft.url = `${beforeHash.split("?", 1)[0]}${hash ? `#${hash}` : ""}`;
+            }
+            draft.body = request.body?.raw || "";
+            draft.bodyFileName = request.body?.file?.src?.split(/[\\/]/).pop() || "";
+            draft.bodyMode =
+              request.body?.mode === "file"
+                ? "binary"
+                : request.body?.mode === "formdata"
+                  ? "form-data"
+                  : request.body?.mode === "urlencoded"
+                    ? "form-urlencoded"
+                    : draft.body
+                      ? request.body?.options?.raw?.language === "json" ||
+                        request.header?.some(
+                          (header) =>
+                            header.key?.toLowerCase() === "content-type" &&
+                            header.value?.toLowerCase().includes("json"),
+                        )
+                        ? "json"
+                        : request.body?.options?.raw?.language === "xml"
+                          ? "xml"
+                          : "text"
+                      : "none";
+            const importedFields =
+              request.body?.mode === "formdata" ? request.body.formdata || [] : request.body?.urlencoded || [];
+            draft.formParams = importedFields.map((param) => ({
+              ...emptyPair(),
+              key: param.key || "",
+              value: param.value || "",
+              description: param.description || "",
+              enabled: !param.disabled,
+              fieldType: param.type === "file" ? "file" : "text",
+              fileName: param.src || "",
+            }));
+            draft.params = (importedUrl?.query || []).map((param) => ({
+              ...emptyPair(),
+              key: param.key || "",
+              value: param.value || "",
+              description: param.description || "",
+              enabled: !param.disabled,
+            }));
+            draft.headers = (request.header || []).map((header) => ({
+              ...emptyPair(),
+              key: header.key || "",
+              value: header.value || "",
+              description: header.description || "",
+              enabled: !header.disabled,
+            }));
+            if (request.auth?.type === "bearer") {
+              draft.auth = "bearer";
+              draft.authValue = request.auth.bearer?.find((item) => item.key === "token")?.value || "";
+            }
+            if (request.auth?.type === "basic") {
+              draft.auth = "basic";
+              draft.authValue = request.auth.basic?.find((item) => item.key === "username")?.value || "";
+              draft.authPassword = request.auth.basic?.find((item) => item.key === "password")?.value || "";
+            }
+            if (request.auth?.type === "apikey") {
+              draft.auth = "api-key";
+              draft.apiKeyName = request.auth.apikey?.find((item) => item.key === "key")?.value || "";
+              draft.apiKeyValue = request.auth.apikey?.find((item) => item.key === "value")?.value || "";
+              draft.apiKeyLocation =
+                request.auth.apikey?.find((item) => item.key === "in")?.value === "query" ? "query" : "header";
+            }
+            let parentId: string | undefined;
+            let path = "";
+            for (const folderName of folderPath
+              .split("/")
+              .map((part) => part.trim())
+              .filter(Boolean)) {
+              path = path ? `${path}/${folderName}` : folderName;
+              let folderId = importedFolderIds.get(path);
+              if (!folderId) {
+                folderId = makeId();
+                importedFolderIds.set(path, folderId);
+                importedFolders.push({
+                  id: folderId,
+                  name: folderName,
+                  parentId,
+                  order: importedFolders.filter((folder) => folder.parentId === parentId).length,
+                });
+              }
+              parentId = folderId;
+            }
+            return { ...draft, id: makeId(), savedAt: new Date().toISOString(), folderId: parentId };
+          }),
+        };
+        persistCollections([...collections, imported]);
+        setSelectedCollectionId(imported.id);
+        toast.success(text.collectionImported);
+      })
+      .catch(() => toast.error(text.loadFailed));
   }
+  const importTargets = useMemo(
+    () => (openApiDialog?.pendingCollection ? [openApiDialog.pendingCollection] : collections),
+    [openApiDialog, collections],
+  );
+
+  const targetCollection = collections.find((item) => item.id === selectedCollectionId) ?? collections[0];
+
+  function startOpenApiImport() {
+    if (targetCollection) {
+      setOpenApiDialog({ collectionId: targetCollection.id });
+      return;
+    }
+    const pendingCollection = { id: makeId(), name: "OpenAPI", requests: [] };
+    setOpenApiDialog({ collectionId: pendingCollection.id, pendingCollection });
+  }
+
   function startOpenApiSync(collection: Collection, folderId?: string) {
-    const source = folderId ? collection.folders?.find((folder) => folder.id === folderId)?.openApiSource : collection.openApiSource;
-    if (source?.url) setOpenApiDialog({ collectionId: collection.id, folderId, url: source.url, basicAuth: source.basicAuth });
+    const source = folderId
+      ? collection.folders?.find((folder) => folder.id === folderId)?.openApiSource
+      : collection.openApiSource;
+    if (source?.url)
+      setOpenApiDialog({ collectionId: collection.id, folderId, url: source.url, basicAuth: source.basicAuth });
   }
-  function applyOpenApiImport(collectionId: string, folderId: string | undefined, operations: OpenApiOperation[], sourceUrl: string, basicAuth?: { username: string; password: string }) {
-    const collection = collections.find((item) => item.id === collectionId);
-    if (!collection) return;
-    const result = reconcileOpenApi(collection, folderId, operations, sourceUrl, basicAuth);
-    persistCollections(collections.map((item) => item.id === collectionId ? result.collection as Collection : item));
-    setSelectedCollectionId(collectionId);
+  function applyOpenApiImport(collection: Collection, result: ImportResult) {
+    const next = collections.some((item) => item.id === collection.id)
+      ? collections.map((item) => (item.id === collection.id ? collection : item))
+      : [...collections, collection];
+    localStorage.setItem(`http-request:${scopedKey("collections")}`, JSON.stringify(next));
+    setCollections(next);
+    const saved = new Map(collection.requests.map((item) => [item.id, item]));
+    const removed = new Set(result.removedIds);
+    const imported = new Set(result.requests.map((item) => item.id));
+    const previous = new Map(
+      collections.find((item) => item.id === collection.id)?.requests.map((item) => [item.id, item]),
+    );
+    setTabs((current) =>
+      current.map((tab) => {
+        if (tab.savedRef?.collectionId !== collection.id) return tab;
+        const id = tab.savedRef.requestId;
+        if (!removed.has(id) && !imported.has(id)) return tab;
+        const before = previous.get(id);
+        if (
+          removed.has(id) ||
+          !before ||
+          JSON.stringify(draftFields(before)) !== JSON.stringify(draftFields(tab.request))
+        ) {
+          return { ...tab, request: draftFields(tab.request), savedRef: undefined };
+        }
+        const updated = saved.get(id);
+        return updated ? { ...tab, request: draftFields(updated) } : tab;
+      }),
+    );
+    setSelectedCollectionId(collection.id);
     setOpenApiDialog(null);
-    toast.success(`${text.openApiAdded}: ${result.added} · ${text.openApiUpdated}: ${result.updated} · ${text.openApiRemoved}: ${result.removed}`);
+    toast.success(
+      `${text.openApiSynced} · ${text.openApiAdded}: ${result.added} · ${text.openApiUpdated}: ${result.updated} · ${text.openApiRemoved}: ${result.removed}`,
+    );
   }
+  function validateForm() {
+    if (draft.bodyMode !== "form-data" && draft.bodyMode !== "form-urlencoded") return true;
+    const invalid = draft.formParams.find((row) => !validFormValue(row, variables));
+    if (!invalid) return true;
+    toast.error(`${text.invalidParam}: ${invalid.key}`);
+    setSection("body");
+    return false;
+  }
+
   async function sendRequest() {
-    if (!draft.url.trim()) { toast.error(text.urlInvalid); return; }
-    const requestFile = activeTab ? binaryFiles[activeTab.id] : undefined;
-    if (draft.bodyMode === "binary" && !requestFile) { toast.error(text.fileRequired); return; }
-    if (requestFile && requestFile.size > 10 * 1024 * 1024) { toast.error("Request body is larger than 10 MB"); return; }
-    if (draft.bodyMode === "form-data" && draft.formParams.some((param) => param.enabled && param.fieldType === "file" && param.required && !(formFiles[param.id]?.length))) { toast.error(text.fileRequired); return; }
-    if (draft.bodyMode === "form-data" && draft.formParams.filter((param) => param.enabled).reduce((size, param) => size + (formFiles[param.id] ?? []).reduce((total, file) => total + file.size, 0), 0) > 10 * 1024 * 1024) { toast.error("File upload is larger than 10 MB"); return; }
+    if (!validateForm()) return;
+    if (!draft.url.trim()) {
+      toast.error(text.urlInvalid);
+      return;
+    }
+    const requestFile = draft.bodyMode === "binary" && activeTab ? binaryFiles[activeTab.id] : undefined;
+    if (draft.bodyMode === "binary" && !requestFile) {
+      toast.error(text.fileRequired);
+      return;
+    }
+    if (requestFile && requestFile.size > 10 * 1024 * 1024) {
+      toast.error("Request body is larger than 10 MB");
+      return;
+    }
+    if (
+      draft.bodyMode === "form-data" &&
+      draft.formParams.some(
+        (param) => param.enabled && param.fieldType === "file" && param.required && !formFiles[param.id]?.length,
+      )
+    ) {
+      toast.error(text.fileRequired);
+      return;
+    }
+    if (
+      draft.bodyMode === "form-data" &&
+      draft.formParams
+        .filter((param) => param.enabled)
+        .reduce(
+          (size, param) => size + (formFiles[param.id] ?? []).reduce((total, file) => total + file.size, 0),
+          0,
+        ) >
+        10 * 1024 * 1024
+    ) {
+      toast.error("File upload is larger than 10 MB");
+      return;
+    }
     const split = splitUrlQuery(interpolate(draft.url.trim(), variables), draft.params);
-    const params = split.url === interpolate(draft.url.trim(), variables) ? split.params : [...split.params, ...draft.params.filter((item) => !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value))];
+    const params =
+      split.url === interpolate(draft.url.trim(), variables)
+        ? split.params
+        : [
+            ...split.params,
+            ...draft.params.filter(
+              (item) =>
+                !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value),
+            ),
+          ];
     let url: URL;
-    try { url = new URL(split.url); }
-    catch { toast.error(text.urlInvalid); return; }
-    params.filter((param) => param.enabled && param.key).forEach((param) => url.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables)));
-    const headers: Record<string, string> = Object.fromEntries(draft.headers.filter((header) => header.enabled && header.key).map((header) => [interpolate(header.key, variables), interpolate(header.value, variables)]));
+    try {
+      url = new URL(split.url);
+    } catch {
+      toast.error(text.urlInvalid);
+      return;
+    }
+    params
+      .filter((param) => param.enabled && param.key)
+      .forEach((param) =>
+        url.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables)),
+      );
+    const headers: Record<string, string> = Object.fromEntries(
+      draft.headers
+        .filter((header) => header.enabled && header.key)
+        .map((header) => [interpolate(header.key, variables), interpolate(header.value, variables)]),
+    );
     const authValue = interpolate(draft.authValue, variables);
     if (draft.auth === "bearer" && authValue) headers.Authorization = `Bearer ${authValue}`;
-    if (draft.auth === "basic") headers.Authorization = `Basic ${btoa(unescape(encodeURIComponent(`${interpolate(draft.authValue, variables)}:${interpolate(draft.authPassword, variables)}`)))}`;
+    if (draft.auth === "basic")
+      headers.Authorization = `Basic ${btoa(unescape(encodeURIComponent(`${interpolate(draft.authValue, variables)}:${interpolate(draft.authPassword, variables)}`)))}`;
     if (draft.auth === "api-key" && draft.apiKeyName) {
-      if (draft.apiKeyLocation === "header") headers[interpolate(draft.apiKeyName, variables)] = interpolate(draft.apiKeyValue, variables);
-      else url.searchParams.set(interpolate(draft.apiKeyName, variables), interpolate(draft.apiKeyValue, variables));
+      if (draft.apiKeyLocation === "header")
+        headers[interpolate(draft.apiKeyName, variables)] = interpolate(draft.apiKeyValue, variables);
+      else
+        url.searchParams.set(interpolate(draft.apiKeyName, variables), interpolate(draft.apiKeyValue, variables));
     }
     let requestBody = "";
     if (draft.bodyMode === "json" && draft.body) {
       requestBody = interpolate(draft.body, variables);
-      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";
+      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type"))
+        headers["Content-Type"] = "application/json";
     } else if (draft.bodyMode === "xml") {
       requestBody = interpolate(draft.body, variables);
-      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) headers["Content-Type"] = "application/xml; charset=utf-8";
+      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type"))
+        headers["Content-Type"] = "application/xml; charset=utf-8";
     } else if (draft.bodyMode === "text") requestBody = interpolate(draft.body, variables);
     else if (draft.bodyMode === "form-urlencoded") {
       const form = new URLSearchParams();
-      draft.formParams.filter((param) => param.enabled && param.key).forEach((param) => form.append(interpolate(param.key, variables), interpolate(param.value, variables)));
+      draft.formParams
+        .filter((param) => param.enabled && param.key && param.fieldType !== "file")
+        .forEach((param) => form.append(interpolate(param.key, variables), interpolate(param.value, variables)));
       requestBody = form.toString();
-      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type")) headers["Content-Type"] = "application/x-www-form-urlencoded";
+      if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type"))
+        headers["Content-Type"] = "application/x-www-form-urlencoded";
     }
     const requestDraft = { ...draft, url: split.url, params };
     setBusy(true);
     const controller = new AbortController();
     requestControllerRef.current = controller;
     try {
-      const formData: Array<{ key: string; value: string; isFile: boolean; fileName: string; fileContentType: string; fileBase64: string }> = [];
+      const formData: Array<{
+        key: string;
+        value: string;
+        isFile: boolean;
+        fileName: string;
+        fileContentType: string;
+        fileBase64: string;
+      }> = [];
       const browserFormData: Array<{ key: string; value?: string; file?: File }> = [];
-      for (const param of draft.formParams.filter((item) => item.enabled && item.key)) {
+      for (const param of draft.formParams.filter(
+        (item) => draft.bodyMode === "form-data" && item.enabled && item.key,
+      )) {
         const key = interpolate(param.key, variables);
         if (param.fieldType === "file") {
           for (const file of formFiles[param.id] ?? []) {
-            formData.push({ key, value: "", isFile: true, fileName: file.name, fileContentType: file.type || "application/octet-stream", fileBase64: arrayBufferToBase64(await file.arrayBuffer()) });
+            formData.push({
+              key,
+              value: "",
+              isFile: true,
+              fileName: file.name,
+              fileContentType: file.type || "application/octet-stream",
+              fileBase64: arrayBufferToBase64(await file.arrayBuffer()),
+            });
             browserFormData.push({ key, file });
           }
         } else {
@@ -620,8 +2097,18 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
           browserFormData.push({ key, value });
         }
       }
-      const bodyBase64 = draft.bodyMode === "binary" && requestFile ? arrayBufferToBase64(await requestFile.arrayBuffer()) : "";
-      const executionInput = { method: draft.method.toUpperCase(), url: url.toString(), headers, body: requestBody, bodyMode: draft.bodyMode, bodyBase64, bodyContentType: requestFile?.type || "application/octet-stream", formData };
+      const bodyBase64 =
+        draft.bodyMode === "binary" && requestFile ? arrayBufferToBase64(await requestFile.arrayBuffer()) : "";
+      const executionInput = {
+        method: draft.method.toUpperCase(),
+        url: url.toString(),
+        headers,
+        body: requestBody,
+        bodyMode: draft.bodyMode,
+        bodyBase64,
+        bodyContentType: requestFile?.type || "application/octet-stream",
+        formData,
+      };
       let result: ResponseData;
       if (activeEnvironment?.sendLocation === "browser") {
         const browserHeaders = new Headers(headers);
@@ -629,109 +2116,937 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
         if (draft.bodyMode === "binary" && requestFile) browserBody = requestFile;
         else if (draft.bodyMode === "form-data") {
           const data = new FormData();
-          browserFormData.forEach(({ key, value, file }) => file ? data.append(key, file, file.name) : data.append(key, value ?? ""));
+          browserFormData.forEach(({ key, value, file }) =>
+            file ? data.append(key, file, file.name) : data.append(key, value ?? ""),
+          );
           browserBody = data;
           browserHeaders.delete("Content-Type");
         } else if (draft.bodyMode !== "none") browserBody = requestBody;
         const started = performance.now();
-        const response = await fetch(executionInput.url, { method: executionInput.method, headers: browserHeaders, body: browserBody, signal: controller.signal });
+        const response = await fetch(executionInput.url, {
+          method: executionInput.method,
+          headers: browserHeaders,
+          body: browserBody,
+          signal: controller.signal,
+        });
         const fullBody = await response.text();
         const body = fullBody.slice(0, 20 * 1024 * 1024);
-        result = { status: response.status, statusText: response.statusText, headers: Object.fromEntries(response.headers.entries()), durationMs: Math.round(performance.now() - started), size: new TextEncoder().encode(fullBody).length, body, truncated: body.length < fullBody.length, finalUrl: response.url };
+        result = {
+          status: response.status,
+          statusText: response.statusText,
+          headers: Object.fromEntries(response.headers.entries()),
+          durationMs: Math.round(performance.now() - started),
+          size: new TextEncoder().encode(fullBody).length,
+          body,
+          truncated: body.length < fullBody.length,
+          finalUrl: response.url,
+        };
       } else {
-        result = await api<ResponseData>("/api/http/execute", { method: "POST", signal: controller.signal, body: JSON.stringify(executionInput) });
+        result = await api<ResponseData>("/api/http/execute", {
+          method: "POST",
+          signal: controller.signal,
+          body: JSON.stringify(executionInput),
+        });
       }
-      const entry: HistoryEntry = { id: makeId(), request: requestDraft, response: result, createdAt: new Date().toISOString() };
+      const entry: HistoryEntry = {
+        id: makeId(),
+        request: requestDraft,
+        response: result,
+        createdAt: new Date().toISOString(),
+      };
       persistHistory([entry, ...history].slice(0, 100));
-      setTabs((current) => current.map((tab) => tab.id === activeTab?.id ? { ...tab, response: result } : tab));
-    } catch (error) { if (!(error instanceof DOMException && error.name === "AbortError")) toast.error(error instanceof Error ? error.message : text.requestFailed); }
-    finally { requestControllerRef.current = null; setBusy(false); }
+      setTabs((current) => current.map((tab) => (tab.id === activeTab?.id ? { ...tab, response: result } : tab)));
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError"))
+        toast.error(error instanceof Error ? error.message : text.requestFailed);
+    } finally {
+      requestControllerRef.current = null;
+      setBusy(false);
+    }
   }
-  function openSaved(request: SavedRequest) { const collectionId = collections.find((collection) => collection.requests.some((item) => item.id === request.id))?.id ?? ""; addTab({ ...request }, null, { collectionId, requestId: request.id }); setSelectedCollectionId(collectionId); setMobileSidebarOpen(false); }
-  function openHistory(entry: HistoryEntry) { addTab(entry.request, entry.response, undefined, entry.id); setMobileSidebarOpen(false); }
-  async function copyResponse() { if (!response) return; try { await navigator.clipboard.writeText(response.body); toast.success(text.copy); } catch { toast.error(text.copy); } }
+  function openSaved(request: SavedRequest) {
+    const collectionId =
+      collections.find((collection) => collection.requests.some((item) => item.id === request.id))?.id ?? "";
+    addTab({ ...request }, null, { collectionId, requestId: request.id });
+    setSelectedCollectionId(collectionId);
+    setMobileSidebarOpen(false);
+  }
+  function openHistory(entry: HistoryEntry) {
+    addTab(entry.request, entry.response, undefined, entry.id);
+    setMobileSidebarOpen(false);
+  }
+  async function copyResponse() {
+    if (!response) return;
+    try {
+      await navigator.clipboard.writeText(response.body);
+      toast.success(text.copy);
+    } catch {
+      toast.error(text.copy);
+    }
+  }
   async function copyCurl() {
+    if (!validateForm()) return;
     const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
     const rawUrl = interpolate(draft.url.trim(), variables);
     const split = splitUrlQuery(rawUrl, draft.params);
-    const params = split.url === rawUrl ? split.params : [...split.params, ...draft.params.filter((item) => !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value))];
+    const params =
+      split.url === rawUrl
+        ? split.params
+        : [
+            ...split.params,
+            ...draft.params.filter(
+              (item) =>
+                !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value),
+            ),
+          ];
     let url = split.url;
     try {
       const parsed = new URL(url);
-      params.filter((param) => param.enabled && param.key).forEach((param) => parsed.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables)));
-      if (draft.auth === "api-key" && draft.apiKeyLocation === "query" && draft.apiKeyName) parsed.searchParams.set(interpolate(draft.apiKeyName, variables), interpolate(draft.apiKeyValue, variables));
+      params
+        .filter((param) => param.enabled && param.key)
+        .forEach((param) =>
+          parsed.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables)),
+        );
+      if (draft.auth === "api-key" && draft.apiKeyLocation === "query" && draft.apiKeyName)
+        parsed.searchParams.set(
+          interpolate(draft.apiKeyName, variables),
+          interpolate(draft.apiKeyValue, variables),
+        );
       url = parsed.toString();
-    } catch { toast.error(text.urlInvalid); return; }
-    const headers = draft.headers.filter((header) => header.enabled && header.key).map((header) => `-H ${quote(`${interpolate(header.key, variables)}: ${interpolate(header.value, variables)}`)}`);
-    if (draft.auth === "bearer" && draft.authValue) headers.push(`-H ${quote(`Authorization: Bearer ${interpolate(draft.authValue, variables)}`)}`);
-    if (draft.auth === "basic") headers.push(`-H ${quote(`Authorization: Basic ${btoa(unescape(encodeURIComponent(`${interpolate(draft.authValue, variables)}:${interpolate(draft.authPassword, variables)}`)))}`)}`);
-    if (draft.auth === "api-key" && draft.apiKeyLocation === "header" && draft.apiKeyName) headers.push(`-H ${quote(`${interpolate(draft.apiKeyName, variables)}: ${interpolate(draft.apiKeyValue, variables)}`)}`);
-    const hasContentType = draft.headers.some((item) => item.enabled && item.key.toLowerCase() === "content-type");
-    if (draft.bodyMode === "json" && draft.body && !hasContentType) headers.push(`-H ${quote("Content-Type: application/json")}`);
-    if (draft.bodyMode === "xml" && !hasContentType) headers.push(`-H ${quote("Content-Type: application/xml; charset=utf-8")}`);
-    if (draft.bodyMode === "form-urlencoded" && !hasContentType) headers.push(`-H ${quote("Content-Type: application/x-www-form-urlencoded")}`);
-    if (draft.bodyMode === "binary" && !hasContentType) headers.push(`-H ${quote(`Content-Type: ${activeTab ? binaryFiles[activeTab.id]?.type || "application/octet-stream" : "application/octet-stream"}`)}`);
-    if (draft.bodyMode === "form-data") {
-      for (let index = headers.length - 1; index >= 0; index--) if (/content-type/i.test(headers[index])) headers.splice(index, 1);
+    } catch {
+      toast.error(text.urlInvalid);
+      return;
     }
-    const body = draft.bodyMode === "none" ? "" : draft.bodyMode === "binary" ? ` --data-binary @${quote(draft.bodyFileName)}` : draft.bodyMode === "form-urlencoded" ? ` --data ${quote(new URLSearchParams(draft.formParams.filter((param) => param.enabled && param.key).map((param) => [interpolate(param.key, variables), interpolate(param.value, variables)])).toString())}` : draft.bodyMode === "form-data" ? draft.formParams.filter((param) => param.enabled && param.key).flatMap((param) => param.fieldType === "file" ? (formFiles[param.id] ?? []).map((file) => ` --form ${quote(`${interpolate(param.key, variables)}=@${file.name}`)}`) : [` --form-string ${quote(`${interpolate(param.key, variables)}=${interpolate(param.value, variables)}`)}`]).join("") : ` --data-raw ${quote(interpolate(draft.body, variables))}`;
-    try { await navigator.clipboard.writeText(`curl -X ${draft.method.toUpperCase()} ${quote(url)} ${headers.join(" ")}${body}`.trim()); toast.success(text.copyCurl); }
-    catch { toast.error(text.copyCurl); }
+    const headers = draft.headers
+      .filter((header) => header.enabled && header.key)
+      .map(
+        (header) =>
+          `-H ${quote(`${interpolate(header.key, variables)}: ${interpolate(header.value, variables)}`)}`,
+      );
+    if (draft.auth === "bearer" && draft.authValue)
+      headers.push(`-H ${quote(`Authorization: Bearer ${interpolate(draft.authValue, variables)}`)}`);
+    if (draft.auth === "basic")
+      headers.push(
+        `-H ${quote(`Authorization: Basic ${btoa(unescape(encodeURIComponent(`${interpolate(draft.authValue, variables)}:${interpolate(draft.authPassword, variables)}`)))}`)}`,
+      );
+    if (draft.auth === "api-key" && draft.apiKeyLocation === "header" && draft.apiKeyName)
+      headers.push(
+        `-H ${quote(`${interpolate(draft.apiKeyName, variables)}: ${interpolate(draft.apiKeyValue, variables)}`)}`,
+      );
+    const hasContentType = draft.headers.some((item) => item.enabled && item.key.toLowerCase() === "content-type");
+    if (draft.bodyMode === "json" && draft.body && !hasContentType)
+      headers.push(`-H ${quote("Content-Type: application/json")}`);
+    if (draft.bodyMode === "xml" && !hasContentType)
+      headers.push(`-H ${quote("Content-Type: application/xml; charset=utf-8")}`);
+    if (draft.bodyMode === "form-urlencoded" && !hasContentType)
+      headers.push(`-H ${quote("Content-Type: application/x-www-form-urlencoded")}`);
+    if (draft.bodyMode === "binary" && !hasContentType)
+      headers.push(
+        `-H ${quote(`Content-Type: ${activeTab ? binaryFiles[activeTab.id]?.type || "application/octet-stream" : "application/octet-stream"}`)}`,
+      );
+    if (draft.bodyMode === "form-data") {
+      for (let index = headers.length - 1; index >= 0; index--)
+        if (/content-type/i.test(headers[index])) headers.splice(index, 1);
+    }
+    const body =
+      draft.bodyMode === "none"
+        ? ""
+        : draft.bodyMode === "binary"
+          ? ` --data-binary @${quote(draft.bodyFileName)}`
+          : draft.bodyMode === "form-urlencoded"
+            ? ` --data ${quote(new URLSearchParams(draft.formParams.filter((param) => param.enabled && param.key && param.fieldType !== "file").map((param) => [interpolate(param.key, variables), interpolate(param.value, variables)])).toString())}`
+            : draft.bodyMode === "form-data"
+              ? draft.formParams
+                  .filter((param) => param.enabled && param.key)
+                  .flatMap((param) =>
+                    param.fieldType === "file"
+                      ? (formFiles[param.id] ?? []).map(
+                          (file) => ` --form ${quote(`${interpolate(param.key, variables)}=@${file.name}`)}`,
+                        )
+                      : [
+                          ` --form-string ${quote(`${interpolate(param.key, variables)}=${interpolate(param.value, variables)}`)}`,
+                        ],
+                  )
+                  .join("")
+              : ` --data-raw ${quote(interpolate(draft.body, variables))}`;
+    try {
+      await navigator.clipboard.writeText(
+        `curl -X ${draft.method.toUpperCase()} ${quote(url)} ${headers.join(" ")}${body}`.trim(),
+      );
+      toast.success(text.copyCurl);
+    } catch {
+      toast.error(text.copyCurl);
+    }
   }
 
-  return <div className="relative flex min-h-0 flex-1 gap-0 overflow-hidden" style={{ "--http-sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
-    <Card className={`absolute inset-y-0 left-0 z-20 w-72 shrink-0 flex-col p-0 md:static md:flex md:w-[var(--http-sidebar-width)] ${mobileSidebarOpen ? "flex" : "hidden"}`}>
-        <div className="flex h-12 items-center justify-between px-3"><TabList selectedValue={sidebarMode} onTabSelect={(_, data) => setSidebarMode(data.value as "collections" | "history")}><Tab value="collections" icon={<Braces />}>{text.collections}</Tab><Tab value="history" icon={<History />}>{text.history}</Tab></TabList>{sidebarMode === "collections" ? <Button size="small" appearance="subtle" aria-label={text.newCollection} title={text.newCollection} onClick={createCollection}><FolderPlus /></Button> : <Button size="small" appearance="subtle" aria-label={text.remove} title={text.remove} onClick={() => { persistHistory([]); }} disabled={!history.length}><Trash2 /></Button>}</div>
-      {sidebarMode === "collections" ? <div className="min-h-0 flex-1 overflow-y-auto p-2">
-        <Input className="w-full" placeholder={text.search} value={filter} onChange={(event) => setFilter(event.target.value)} />
-        <Tree aria-label={text.collections} openItems={openCollectionItems} onOpenChange={(_, data) => { if (data.type === "ExpandIconClick" || data.type === "ArrowLeft" || data.type === "ArrowRight") setOpenCollectionItems(data.openItems); }} onDragOver={(event) => { if (event.target !== event.currentTarget) return; event.preventDefault(); }}>
-          {collections.filter((collection) => collection.name.toLowerCase().includes(filter.toLowerCase())).map((collection) => {
-            const folders = collection.folders ?? [];
-            const rootRequests = collection.requests.filter((request) => !request.folderId).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-            const rootFolders = folders.filter((folder) => !folder.parentId).sort((a, b) => a.order - b.order);
-            return <TreeItem key={collection.id} value={`collection:${collection.id}`} itemType="branch"><Menu openOnContext><MenuTrigger disableButtonEnhancement><OptionalTooltip><TreeItemLayout onClick={() => { setSelectedCollectionId(collection.id); setOpenCollectionItems((current) => { const next = new Set(current); const value = `collection:${collection.id}`; if (next.has(value)) next.delete(value); else next.add(value); return next; }); }} onDragOver={(event) => event.preventDefault()} onDrop={(event) => handleTreeDrop(event, collection, { kind: "root" })}>{collection.name}</TreeItemLayout></OptionalTooltip></MenuTrigger><MenuPopover><MenuList>{collection.openApiSource?.url && <MenuItem onClick={() => startOpenApiSync(collection)}><Download />{text.syncOpenApi}</MenuItem>}<MenuItem onClick={() => createFolder(collection.id)}><FolderPlus />{addFolderLabel}</MenuItem><MenuItem onClick={() => renameCollection(collection)}><Pencil />{renameCollectionLabel}</MenuItem><MenuItem onClick={() => exportCollection(collection)}><Download />{text.export}</MenuItem><MenuItem onClick={() => deleteCollection(collection)}><Trash2 />{text.deleteCollection}</MenuItem></MenuList></MenuPopover></Menu><Tree>{rootRequests.map((request) => renderSavedRequest(collection, request))}{rootFolders.map((folder) => renderFolder(collection, folder))}</Tree></TreeItem>;
-          })}
-        </Tree>
-        {!collections.length && <p className="px-2 py-4 text-xs ">{text.emptyCollections}</p>}
-        <label className="mt-2 flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs  "><FilePlus2 className="size-4" />{text.import}<input className="hidden" type="file" accept="application/json,.json" onChange={(event) => { importCollection(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label><Button className="mt-1 w-full justify-start" appearance="subtle" onClick={() => setOpenApiDialog({ collectionId: selectedCollectionId || collections[0]?.id })}><Download />{text.importOpenApi}</Button>
-      </div> : <div className="min-h-0 flex-1 overflow-y-auto p-2">{history.map((entry) => <Button key={entry.id} appearance="subtle" className="mb-1 flex w-full items-start justify-start gap-2" onClick={() => openHistory(entry)}><span className="w-12 shrink-0 font-mono text-[10px] font-bold">{entry.request.method}</span><span className="min-w-0 flex-1 text-left"><span className="block truncate text-xs">{entry.request.url}</span><span className="mt-1 block text-[10px]">{entry.response.status} · {new Date(entry.createdAt).toLocaleString(locale)}</span></span></Button>)}{!history.length && <p className="px-2 py-4 text-xs">{text.emptyHistory}</p>}</div>}
-    </Card>
-    <div role="separator" aria-orientation="vertical" aria-label={text.collections} aria-valuenow={sidebarWidth} tabIndex={0} className="hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center outline-none hover:bg-neutral-200 focus-visible:bg-neutral-200 md:flex" onPointerDown={(event: PointerEvent<HTMLDivElement>) => event.currentTarget.setPointerCapture(event.pointerId)} onPointerMove={(event: PointerEvent<HTMLDivElement>) => { if (!(event.buttons & 1)) return; const bounds = event.currentTarget.parentElement?.getBoundingClientRect(); if (!bounds) return; setSidebarWidth(Math.min(Math.max(event.clientX - bounds.left, 240), bounds.width * 0.6)); }} onKeyDown={(event) => { if (event.key === "ArrowLeft") setSidebarWidth((width) => Math.max(240, width - 16)); if (event.key === "ArrowRight") setSidebarWidth((width) => width + 16); }}><span className="h-10 w-1 rounded-full bg-neutral-300" /></div>
-    <main className="flex min-w-0 flex-1 flex-col gap-2 overflow-hidden">
-      <Card orientation="horizontal" size="small" className="min-h-11 shrink-0 items-center">
-        <Button size="small" appearance="subtle" aria-label={text.collections} title={text.collections} onClick={() => setMobileSidebarOpen(true)}><PanelLeft /></Button>
-        <TabList size="small" className="min-w-0 flex-1 overflow-x-auto" selectedValue={activeTab?.id} onTabSelect={(_, data) => setActiveTabId(data.value as string)}>{tabs.map((tab) => { const label = tab.request.name || text.requestTab; return <Tab key={tab.id} value={tab.id} title={label}><span className="inline-flex max-w-44 items-center gap-1"><Text truncate className="max-w-40">{label}</Text><span role="button" tabIndex={0} aria-label={`${text.close}: ${label}`} title={text.close} className="inline-flex shrink-0 rounded p-0.5 hover:bg-black/10" onClick={(event) => { event.stopPropagation(); closeTab(tab.id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); closeTab(tab.id); } }}><X className="size-3" /></span></span></Tab>; })}</TabList>
-        <Button size="small" appearance="subtle" aria-label={text.newRequest} title={text.newRequest} onClick={() => addTab()}><Plus /></Button>
-        <div className="ml-auto flex shrink-0 items-center gap-2"><Dropdown className="w-40 shrink-0" selectedOptions={activeEnvironment ? [activeEnvironment.id] : []} value={activeEnvironment?.name ?? ""} onOptionSelect={(_, { optionValue }) => { if (optionValue) { setActiveEnvironmentId(optionValue); saveLocal(scopedKey("active-environment"), optionValue); } }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}>{environments.map((environment) => <Option key={environment.id} value={environment.id} text={environment.name}>{environment.name}</Option>)}</Dropdown><Button size="medium" appearance="subtle" aria-label={locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"} title={locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"} onClick={() => navigate("/http/environments")}><Settings2 /></Button></div>
-      </Card>
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(16rem,1fr)_minmax(12rem,0.8fr)] gap-3 overflow-y-auto xl:grid-cols-[minmax(440px,1fr)_minmax(360px,1fr)] xl:grid-rows-1 xl:overflow-hidden">
-        <Card className="min-h-0 min-w-0 overflow-y-auto">
-        <div className="pb-4 md:pb-6">
-          <div className="mb-3 flex items-center gap-2"><label htmlFor="request-name" className="shrink-0 text-xs font-medium ">{requestNameLabel}</label><Input id="request-name" className="w-full max-w-lg" value={draft.name} onChange={(event) => updateDraft({ name: event.target.value })} /></div>
-          <div className="flex flex-col gap-2 sm:flex-row">{!methods.includes(draft.method) && <Input className="w-28 shrink-0" aria-label={text.customMethod} placeholder={text.customMethod} value={draft.method} onChange={(event) => updateDraft({ method: event.target.value })} />}<Dropdown className="w-full sm:w-36" selectedOptions={[methods.includes(draft.method) ? draft.method : "CUSTOM"]} value={methods.includes(draft.method) ? draft.method : text.customMethod} onOptionSelect={(_, { optionValue }) => { if (optionValue === "CUSTOM") updateDraft({ method: "" }); else if (optionValue) updateDraft({ method: optionValue }); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}>{methods.map((method) => <Option key={method} value={method} text={method}>{method}</Option>)}<Option value="CUSTOM" text={text.customMethod}>{text.customMethod}</Option></Dropdown><VariableInput className="h-10 min-w-0 flex-1 font-mono" variables={variables} missingVariableLabel={missingVariableLabel} placeholder={text.url} value={draft.url} onChange={(event) => updateDraft({ url: event.target.value })} onBlur={syncUrlQuery} onKeyDown={(event) => { if (event.key === "Enter") { syncUrlQuery(); void sendRequest(); } }} /><Button onClick={() => busy ? requestControllerRef.current?.abort() : void sendRequest()} disabled={!busy && !draft.url.trim()}><Send />{busy ? stopLabel : text.send}</Button><Button appearance="outline" onClick={saveRequest}><Save />{text.save}</Button><Button size="medium" appearance="subtle" aria-label={text.copyCurl} title={text.copyCurl} onClick={() => void copyCurl()}><Copy /></Button></div>
-          <TabList className="mt-4" selectedValue={section} onTabSelect={(_, data) => setSection(data.value as typeof section)}>{([{ id: "params", label: text.params }, { id: "headers", label: text.headers }, { id: "auth", label: text.auth }, { id: "body", label: text.body }] as const).map((item) => <Tab key={item.id} value={item.id}>{item.label}{item.id === "params" && draft.params.filter((pair) => pair.enabled && pair.key).length ? ` (${draft.params.filter((pair) => pair.enabled && pair.key).length})` : ""}{item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})` : ""}</Tab>)}</TabList>
-          <div className="min-h-44 pt-3">
-            {section === "params" && <PairEditor rows={draft.params} label={text.query} addLabel={text.addParam} text={text} variables={variables} missingVariableLabel={missingVariableLabel} onChange={(rows) => updateDraft({ params: rows })} />}
-            {section === "headers" && <PairEditor rows={draft.headers} label={text.headers} addLabel={text.addHeader} text={text} variables={variables} missingVariableLabel={missingVariableLabel} keySuggestions={commonHeaders} valueSuggestionsByKey={commonHeaderValues} onChange={(rows) => updateDraft({ headers: rows })} />}
-            {section === "auth" && <div className="max-w-2xl space-y-3"><label className="block text-xs font-medium">{text.auth}</label><Dropdown className="w-full max-w-sm" selectedOptions={[draft.auth]} value={draft.auth === "none" ? text.none : draft.auth === "bearer" ? text.bearer : draft.auth === "basic" ? text.basic : text.apiKey} onOptionSelect={(_, { optionValue }) => { if (optionValue) updateDraft({ auth: optionValue as AuthType }); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}><Option value="none" text={text.none}>{text.none}</Option><Option value="bearer" text={text.bearer}>{text.bearer}</Option><Option value="basic" text={text.basic}>{text.basic}</Option><Option value="api-key" text={text.apiKey}>{text.apiKey}</Option></Dropdown>{draft.auth === "bearer" && <VariableInput type="password" className="min-w-0" variables={variables} missingVariableLabel={missingVariableLabel} placeholder={text.token} value={draft.authValue} onChange={(event) => updateDraft({ authValue: event.target.value })} />}{draft.auth === "basic" && <div className="grid gap-2 sm:grid-cols-2"><VariableInput className="min-w-0" variables={variables} missingVariableLabel={missingVariableLabel} placeholder={text.username} value={draft.authValue} onChange={(event) => updateDraft({ authValue: event.target.value })} /><VariableInput type="password" className="min-w-0" variables={variables} missingVariableLabel={missingVariableLabel} placeholder={text.password} value={draft.authPassword} onChange={(event) => updateDraft({ authPassword: event.target.value })} /></div>}{draft.auth === "api-key" && <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]"><VariableInput className="min-w-0" variables={variables} missingVariableLabel={missingVariableLabel} placeholder={text.key} value={draft.apiKeyName} onChange={(event) => updateDraft({ apiKeyName: event.target.value })} /><VariableInput className="min-w-0" variables={variables} missingVariableLabel={missingVariableLabel} placeholder={text.value} value={draft.apiKeyValue} onChange={(event) => updateDraft({ apiKeyValue: event.target.value })} /><Dropdown className="w-32 shrink-0" selectedOptions={[draft.apiKeyLocation]} value={draft.apiKeyLocation === "header" ? text.headers : text.params} onOptionSelect={(_, { optionValue }) => { if (optionValue === "header" || optionValue === "query") updateDraft({ apiKeyLocation: optionValue }); }}><Option value="header" text={text.headers}>{text.headers}</Option><Option value="query" text={text.params}>{text.params}</Option></Dropdown></div>}</div>}
-            {section === "body" && <div className="space-y-2"><Dropdown className="w-full max-w-sm" selectedOptions={[draft.bodyMode]} value={draft.bodyMode === "none" ? text.none : draft.bodyMode === "json" ? text.rawJson : draft.bodyMode === "xml" ? text.rawXml : draft.bodyMode === "text" ? text.rawText : draft.bodyMode === "binary" ? text.binary : draft.bodyMode} onOptionSelect={(_, { optionValue }) => { if (optionValue) updateDraft({ bodyMode: optionValue as Draft["bodyMode"] }); }} listbox={{ style: { maxHeight: "min(20rem, 40vh)", overflowY: "auto" } }}><Option value="none" text={text.none}>{text.none}</Option><Option value="json" text={text.rawJson}>{text.rawJson}</Option><Option value="xml" text={text.rawXml}>{text.rawXml}</Option><Option value="text" text={text.rawText}>{text.rawText}</Option><Option value="form-urlencoded" text="x-www-form-urlencoded">x-www-form-urlencoded</Option><Option value="form-data" text="form-data">form-data</Option><Option value="binary" text={text.binary}>{text.binary}</Option></Dropdown>{draft.bodyMode === "none" ? <p className="py-8 text-center text-xs">{text.noBody}</p> : draft.bodyMode === "binary" ? <div className="flex flex-wrap items-center gap-3 p-4"><Button appearance="outline" onClick={() => document.getElementById("request-body-file")?.click()}>{text.chooseFile}</Button><input id="request-body-file" type="file" className="hidden" onChange={(event) => { selectBinaryFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /><span className="break-all text-xs">{draft.bodyFileName || text.noFile}</span></div> : draft.bodyMode === "form-urlencoded" || draft.bodyMode === "form-data" ? <PairEditor rows={draft.formParams} label={draft.bodyMode === "form-data" ? "form-data" : "x-www-form-urlencoded"} addLabel={text.addParam} text={text} variables={variables} missingVariableLabel={missingVariableLabel} files={formFiles} onFilesChange={selectFormFiles} onChange={(rows) => updateDraft({ formParams: rows })} /> : <VariableTextarea rows={12} className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs" variables={variables} missingVariableLabel={missingVariableLabel} value={draft.body} onChange={(event) => updateDraft({ body: event.target.value })} placeholder={draft.bodyMode === "json" ? '{\n  "name": "example"\n}' : draft.bodyMode === "xml" ? "<root>\n  <name>example</name>\n</root>" : ""} />}</div>}
-          </div>
+  return (
+    <div
+      className="relative flex min-h-0 flex-1 gap-0 overflow-hidden"
+      style={{ "--http-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+    >
+      <Card
+        withBorder
+        className={`absolute! md:static! inset-y-0 left-0 z-20 w-72 shrink-0 flex-col p-0 md:static md:flex md:w-[var(--http-sidebar-width)] ${mobileSidebarOpen ? "flex" : "hidden"}`}
+      >
+        <div className="flex flex-wrap items-center justify-between px-2 py-2">
+          <ActionIcon
+            hiddenFrom="md"
+            aria-label={text.close}
+            variant="subtle"
+            onClick={() => setMobileSidebarOpen(false)}
+          >
+            <X size={16} />
+          </ActionIcon>
+          <Tabs
+            value={sidebarMode}
+            onChange={(value) => value && setSidebarMode(value as "collections" | "history")}
+          >
+            <Tabs.List>
+              <Tabs.Tab value="collections" leftSection={<Braces size={16} />}>
+                {text.collections}
+              </Tabs.Tab>
+              <Tabs.Tab value="history" leftSection={<History size={16} />}>
+                {text.history}
+              </Tabs.Tab>
+            </Tabs.List>
+          </Tabs>
+          {sidebarMode === "collections" ? (
+            <FileButton
+              accept="application/json,.json"
+              inputProps={{
+                onClick: (event) => {
+                  event.currentTarget.value = "";
+                },
+              }}
+              onChange={(file) => importCollection(file ?? undefined)}
+            >
+              {(props) => (
+                <Menu position="bottom-end" width={210}>
+                  <Menu.Target>
+                    <ActionIcon
+                      variant="subtle"
+                      aria-label={text.collectionActions}
+                      title={text.collectionActions}
+                    >
+                      <Ellipsis size={18} />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item leftSection={<Plus size={16} />} onClick={createCollection}>
+                      {text.newCollection}
+                    </Menu.Item>
+                    <Menu.Item
+                      leftSection={<FolderPlus size={16} />}
+                      disabled={!targetCollection}
+                      onClick={() => targetCollection && createFolder(targetCollection.id)}
+                    >
+                      {addFolderLabel}
+                      <Text size="xs" c="dimmed" truncate maw={150}>
+                        {targetCollection?.name ?? text.noCollections}
+                      </Text>
+                    </Menu.Item>
+                    <Menu.Divider />
+                    <Menu.Item leftSection={<FilePlus2 size={16} />} onClick={props.onClick}>
+                      {text.import}
+                    </Menu.Item>
+                    <Menu.Item leftSection={<Download size={16} />} onClick={startOpenApiImport}>
+                      {text.importOpenApi}
+                    </Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              )}
+            </FileButton>
+          ) : (
+            <ActionIcon
+              size="xs"
+              variant="subtle"
+              aria-label={text.remove}
+              title={text.remove}
+              onClick={() => {
+                persistHistory([]);
+              }}
+              disabled={!history.length}
+            >
+              <Trash2 size={16} />
+            </ActionIcon>
+          )}
         </div>
-
-        </Card>
-        <Card className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-          <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 px-4 md:px-6"><div className="flex items-center gap-3"><h2 className="text-sm font-semibold">{text.response}</h2>{response && <div className="flex items-center gap-2"><Badge appearance={response.status >= 400 ? "filled" : "tint"} color={response.status >= 400 ? "danger" : "informative"}>{response.status} {response.statusText}</Badge><span className="text-xs">{response.durationMs} ms</span><span className="text-xs">{formatBytes(response.size)}</span></div>}</div>{response && <div className="flex items-center gap-2"><Button size="small" appearance="subtle" onClick={() => void copyResponse()}><Copy />{text.copy}</Button><Button size="small" appearance="subtle" onClick={() => setResponseMode((mode) => mode === "pretty" ? "raw" : "pretty")}>{responseMode === "pretty" ? text.raw : text.pretty}</Button></div>}</div>
-          {response ? <><TabList selectedValue={responseSection} onTabSelect={(_, data) => setResponseSection(data.value as typeof responseSection)}>{([{ id: "body", label: text.responseBody }, { id: "headers", label: text.responseHeaders }] as const).map((item) => <Tab key={item.id} value={item.id}>{item.label}</Tab>)}</TabList><div className="min-h-0 flex-1 overflow-auto p-4 md:p-6">{responseSection === "body" ? response.body ? <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-5">{responseMode === "pretty" ? prettyBody(response.body, response.headers["Content-Type"] || response.headers["content-type"] || "") : response.body}</pre> : <p className="text-xs">{text.responseEmpty}</p> : <pre className="whitespace-pre-wrap break-all font-mono text-xs leading-5">{JSON.stringify(response.headers, null, 2)}</pre>}{response.truncated && <p className="mt-4">{text.truncated}</p>}{response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}</div></> : <div className="flex min-h-64 flex-1 flex-col items-center justify-center gap-2 text-center"><Activity className="size-8" /><p className="text-xs">{text.noResponse}</p></div>}
-        </Card>
+        {sidebarMode === "collections" ? (
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            <TextInput
+              className="w-full"
+              placeholder={text.search}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+            />
+            <BranchList>
+              <Stack gap={0} mt="xs">
+                {collections
+                  .filter((collection) => collection.name.toLowerCase().includes(filter.toLowerCase()))
+                  .map((collection) => {
+                    const folders = collection.folders ?? [];
+                    const rootRequests = collection.requests
+                      .filter((request) => !request.folderId)
+                      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+                    const rootFolders = folders
+                      .filter((folder) => !folder.parentId)
+                      .sort((a, b) => a.order - b.order);
+                    return (
+                      <Branch
+                        key={collection.id}
+                        label={collection.name}
+                        active={selectedCollectionId === collection.id}
+                        expanded={openCollectionItems.has(`collection:${collection.id}`)}
+                        actions={
+                          <>
+                            {collection.openApiSource?.url && (
+                              <Menu.Item
+                                onClick={() => startOpenApiSync(collection)}
+                                leftSection={<Download size={16} />}
+                              >
+                                {text.syncOpenApi}
+                              </Menu.Item>
+                            )}
+                            <Menu.Item
+                              onClick={() => createFolder(collection.id)}
+                              leftSection={<FolderPlus size={16} />}
+                            >
+                              {addFolderLabel}
+                            </Menu.Item>
+                            <Menu.Item
+                              onClick={() => renameCollection(collection)}
+                              leftSection={<Pencil size={16} />}
+                            >
+                              {renameCollectionLabel}
+                            </Menu.Item>
+                            <Menu.Item
+                              onClick={() => exportCollection(collection)}
+                              leftSection={<Download size={16} />}
+                            >
+                              {text.export}
+                            </Menu.Item>
+                            <Menu.Item
+                              onClick={() => deleteCollection(collection)}
+                              leftSection={<Trash2 size={16} />}
+                            >
+                              {text.deleteCollection}
+                            </Menu.Item>
+                          </>
+                        }
+                        onSelect={() => {
+                          setSelectedCollectionId(collection.id);
+                          setOpenCollectionItems((current) => {
+                            const next = new Set(current);
+                            const value = `collection:${collection.id}`;
+                            if (next.has(value)) next.delete(value);
+                            else next.add(value);
+                            return next;
+                          });
+                        }}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => handleTreeDrop(event, collection, { kind: "root" })}
+                      >
+                        {rootRequests.map((request) => renderSavedRequest(collection, request))}
+                        {rootFolders.map((folder) => renderFolder(collection, folder))}
+                      </Branch>
+                    );
+                  })}
+              </Stack>
+            </BranchList>
+            {!collections.length && <p className="px-2 py-4 text-xs ">{text.emptyCollections}</p>}
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto p-2">
+            {history.map((entry) => (
+              <Button
+                key={entry.id}
+                variant="subtle"
+                className="mb-1 flex w-full items-start justify-start gap-2"
+                onClick={() => openHistory(entry)}
+              >
+                <span className="w-12 shrink-0 font-mono text-[10px] font-bold">{entry.request.method}</span>
+                <span className="min-w-0 flex-1 text-left">
+                  <span className="block truncate text-xs">{entry.request.url}</span>
+                  <span className="mt-1 block text-[10px]">
+                    {entry.response.status} · {new Date(entry.createdAt).toLocaleString(locale)}
+                  </span>
+                </span>
+              </Button>
+            ))}
+            {!history.length && <p className="px-2 py-4 text-xs">{text.emptyHistory}</p>}
+          </div>
+        )}
+      </Card>
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={text.collections}
+        aria-valuenow={sidebarWidth}
+        tabIndex={0}
+        className="hidden w-2 shrink-0 cursor-col-resize touch-none items-center justify-center md:flex"
+        onPointerDown={(event: PointerEvent<HTMLDivElement>) =>
+          event.currentTarget.setPointerCapture(event.pointerId)
+        }
+        onPointerMove={(event: PointerEvent<HTMLDivElement>) => {
+          if (!(event.buttons & 1)) return;
+          const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
+          if (!bounds) return;
+          setSidebarWidth(Math.min(Math.max(event.clientX - bounds.left, 240), bounds.width * 0.6));
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft") setSidebarWidth((width) => Math.max(240, width - 16));
+          if (event.key === "ArrowRight") setSidebarWidth((width) => width + 16);
+        }}
+      >
+        <GripVertical size={16} />
       </div>
-    </main>
-    <PromptDialog open={Boolean(namePrompt)} onOpenChange={(open) => { if (!open) setNamePrompt(null); }} title={namePrompt?.mode === "collection" ? text.createCollectionPrompt : namePrompt?.mode === "folder" ? addFolderLabel : namePrompt?.mode === "rename-folder" ? renameFolderLabel : renameCollectionLabel} initialValue={namePrompt?.initialValue ?? ""} submitLabel={namePrompt?.mode === "rename-collection" || namePrompt?.mode === "rename-folder" ? text.save : text.add} onSubmit={submitName} />
-    <ConfirmDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }} title={text.deleteCollection} description={text.confirmDelete} confirmLabel={text.deleteCollection} destructive onConfirm={confirmDeleteCollection} />
-    <OpenApiImportDialog open={Boolean(openApiDialog)} initialCollectionId={openApiDialog?.collectionId ?? selectedCollectionId} initialFolderId={openApiDialog?.folderId} initialUrl={openApiDialog?.url} initialBasicAuth={openApiDialog?.basicAuth} collections={collections} locale={locale} sendLocation={activeEnvironment?.sendLocation ?? "server"} onClose={() => setOpenApiDialog(null)} onApply={applyOpenApiImport} /><ConfirmDialog open={Boolean(deleteRequestTarget)} onOpenChange={(open) => { if (!open) setDeleteRequestTarget(null); }} title={text.remove} description={deleteRequestConfirmation} confirmLabel={text.remove} destructive onConfirm={confirmDeleteRequest} />
-  </div>;
+      <Stack miw={0} flex={1} gap="xs" className="overflow-hidden">
+        <Card withBorder p="xs" className="flex flex-row! flex-wrap items-center gap-2 shrink-0">
+          <ActionIcon
+            size="xs"
+            variant="subtle"
+            hiddenFrom="md"
+            aria-label={text.collections}
+            title={text.collections}
+            onClick={() => setMobileSidebarOpen(true)}
+          >
+            <PanelLeft size={16} />
+          </ActionIcon>
+          <Group ref={tabStrip} gap={4} wrap="nowrap" className="min-w-32 flex-1 overflow-x-auto">
+            <Tabs
+              miw="max-content"
+              value={activeTab?.id}
+              onChange={(value) => value && setActiveTabId(value as string)}
+            >
+              <Tabs.List className="flex-nowrap!">
+                {tabs.map((tab) => {
+                  const label = tab.request.name || text.requestTab;
+                  return (
+                    <Tabs.Tab key={tab.id} value={tab.id} title={label}>
+                      <span className="inline-flex max-w-44 items-center gap-1">
+                        <Text component="span" size="sm" truncate maw={150}>
+                          {label}
+                        </Text>
+                        <ActionIcon
+                          component="span"
+                          variant="subtle"
+                          size="xs"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${text.close}: ${label}`}
+                          title={text.close}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            closeTab(tab.id);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              event.stopPropagation();
+                              closeTab(tab.id);
+                            }
+                          }}
+                        >
+                          <X size={12} />
+                        </ActionIcon>
+                      </span>
+                    </Tabs.Tab>
+                  );
+                })}
+              </Tabs.List>
+            </Tabs>
+            <ActionIcon
+              size="xs"
+              variant="subtle"
+              className="shrink-0"
+              aria-label={text.newRequest}
+              title={text.newRequest}
+              onClick={() => addTab()}
+            >
+              <Plus size={16} />
+            </ActionIcon>
+          </Group>
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <Select
+              allowDeselect={false}
+              className="w-40 shrink-0"
+              aria-label={environmentLabel}
+              value={activeEnvironment?.id ?? null}
+              onChange={(optionValue) => {
+                if (optionValue) {
+                  setActiveEnvironmentId(optionValue);
+                  saveLocal(scopedKey("active-environment"), optionValue);
+                }
+              }}
+              data={environments.map((environment) => ({ value: environment.id, label: environment.name }))}
+            />
+            <ActionIcon
+              size="sm"
+              variant="subtle"
+              aria-label={
+                locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"
+              }
+              title={locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"}
+              onClick={() => navigate("/http/environments")}
+            >
+              <Settings2 size={16} />
+            </ActionIcon>
+          </div>
+        </Card>
+        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(22rem,1fr)_minmax(14rem,0.8fr)] gap-3 overflow-y-auto xl:grid-cols-[minmax(560px,1.3fr)_minmax(360px,1fr)] xl:grid-rows-1 xl:overflow-hidden">
+          <Card withBorder className="min-h-0 min-w-0 overflow-y-auto!">
+            <div className="pb-1">
+              <div className="mb-3 flex items-center gap-2">
+                <label htmlFor="request-name" className="shrink-0 text-xs font-medium ">
+                  {requestNameLabel}
+                </label>
+                <TextInput
+                  id="request-name"
+                  className="min-w-0 flex-1"
+                  value={draft.name}
+                  onChange={(event) => updateDraft({ name: event.target.value })}
+                />
+                <ActionIcon
+                  size="sm"
+                  variant="subtle"
+                  aria-label={text.copyCurl}
+                  title={text.copyCurl}
+                  onClick={() => void copyCurl()}
+                >
+                  <Copy size={16} />
+                </ActionIcon>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {!methods.includes(draft.method) && (
+                  <TextInput
+                    className="w-28 shrink-0"
+                    aria-label={text.customMethod}
+                    placeholder={text.customMethod}
+                    value={draft.method}
+                    onChange={(event) => updateDraft({ method: event.target.value })}
+                  />
+                )}
+                <Select
+                  allowDeselect={false}
+                  className="w-full sm:w-32"
+                  value={methods.includes(draft.method) ? draft.method : "CUSTOM"}
+                  onChange={(optionValue) => {
+                    if (optionValue === "CUSTOM") updateDraft({ method: "" });
+                    else if (optionValue) updateDraft({ method: optionValue });
+                  }}
+                  data={[...methods, { value: "CUSTOM", label: text.customMethod }]}
+                />
+                <VariableInput
+                  className="min-w-40 flex-1 font-mono"
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  placeholder={text.url}
+                  value={draft.url}
+                  onChange={(event) => updateDraft({ url: event.target.value })}
+                  onBlur={syncUrlQuery}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      syncUrlQuery();
+                      void sendRequest();
+                    }
+                  }}
+                />
+                <Button
+                  onClick={() => (busy ? requestControllerRef.current?.abort() : void sendRequest())}
+                  leftSection={<Send size={16} />}
+                  disabled={!busy && !draft.url.trim()}
+                >
+                  {busy ? stopLabel : text.send}
+                </Button>
+                <Button variant="outline" onClick={saveRequest} leftSection={<Save size={16} />}>
+                  {text.save}
+                </Button>
+              </div>
+              <Tabs
+                className="mt-4"
+                value={section}
+                onChange={(value) => value && setSection(value as typeof section)}
+              >
+                <Tabs.List>
+                  {(
+                    [
+                      { id: "params", label: text.params },
+                      { id: "headers", label: text.headers },
+                      { id: "auth", label: text.auth },
+                      { id: "body", label: text.body },
+                    ] as const
+                  ).map((item) => (
+                    <Tabs.Tab key={item.id} value={item.id}>
+                      {item.label}
+                      {item.id === "params" && draft.params.filter((pair) => pair.enabled && pair.key).length
+                        ? ` (${draft.params.filter((pair) => pair.enabled && pair.key).length})`
+                        : ""}
+                      {item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length
+                        ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})`
+                        : ""}
+                    </Tabs.Tab>
+                  ))}
+                </Tabs.List>
+              </Tabs>
+              <div className="min-h-44 pt-3">
+                {section === "params" && (
+                  <PairEditor
+                    rows={draft.params}
+                    label={text.query}
+                    addLabel={text.addParam}
+                    text={text}
+                    variables={variables}
+                    missingVariableLabel={missingVariableLabel}
+                    onChange={(rows) => updateDraft({ params: rows })}
+                  />
+                )}
+                {section === "headers" && (
+                  <PairEditor
+                    rows={draft.headers}
+                    label={text.headers}
+                    addLabel={text.addHeader}
+                    text={text}
+                    variables={variables}
+                    missingVariableLabel={missingVariableLabel}
+                    keySuggestions={commonHeaders}
+                    valueSuggestionsByKey={commonHeaderValues}
+                    onChange={(rows) => updateDraft({ headers: rows })}
+                  />
+                )}
+                {section === "auth" && (
+                  <div className="max-w-2xl space-y-3">
+                    <label className="block text-xs font-medium">{text.auth}</label>
+                    <Select
+                      allowDeselect={false}
+                      className="w-full max-w-sm"
+                      value={draft.auth}
+                      onChange={(optionValue) => {
+                        if (optionValue) updateDraft({ auth: optionValue as AuthType });
+                      }}
+                      data={[
+                        { value: "none", label: text.none },
+                        { value: "bearer", label: text.bearer },
+                        { value: "basic", label: text.basic },
+                        { value: "api-key", label: text.apiKey },
+                      ]}
+                    />
+                    {draft.auth === "bearer" && (
+                      <VariableInput
+                        type="password"
+                        className="min-w-0"
+                        variables={variables}
+                        missingVariableLabel={missingVariableLabel}
+                        placeholder={text.token}
+                        value={draft.authValue}
+                        onChange={(event) => updateDraft({ authValue: event.target.value })}
+                      />
+                    )}
+                    {draft.auth === "basic" && (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <VariableInput
+                          className="min-w-0"
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          placeholder={text.username}
+                          value={draft.authValue}
+                          onChange={(event) => updateDraft({ authValue: event.target.value })}
+                        />
+                        <VariableInput
+                          type="password"
+                          className="min-w-0"
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          placeholder={text.password}
+                          value={draft.authPassword}
+                          onChange={(event) => updateDraft({ authPassword: event.target.value })}
+                        />
+                      </div>
+                    )}
+                    {draft.auth === "api-key" && (
+                      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                        <VariableInput
+                          className="min-w-0"
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          placeholder={text.key}
+                          value={draft.apiKeyName}
+                          onChange={(event) => updateDraft({ apiKeyName: event.target.value })}
+                        />
+                        <VariableInput
+                          className="min-w-0"
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          placeholder={text.value}
+                          value={draft.apiKeyValue}
+                          onChange={(event) => updateDraft({ apiKeyValue: event.target.value })}
+                        />
+                        <Select
+                          allowDeselect={false}
+                          className="w-32 shrink-0"
+                          value={draft.apiKeyLocation}
+                          onChange={(optionValue) => {
+                            if (optionValue === "header" || optionValue === "query")
+                              updateDraft({ apiKeyLocation: optionValue });
+                          }}
+                          data={[
+                            { value: "header", label: text.headers },
+                            { value: "query", label: text.params },
+                          ]}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                {section === "body" && (
+                  <div className="space-y-2">
+                    <Select
+                      allowDeselect={false}
+                      className="w-full max-w-sm"
+                      value={draft.bodyMode}
+                      onChange={(optionValue) => {
+                        if (optionValue) updateDraft({ bodyMode: optionValue as Draft["bodyMode"] });
+                      }}
+                      data={[
+                        { value: "none", label: text.none },
+                        { value: "json", label: text.rawJson },
+                        { value: "xml", label: text.rawXml },
+                        { value: "text", label: text.rawText },
+                        { value: "form-urlencoded", label: "x-www-form-urlencoded" },
+                        "form-data",
+                        { value: "binary", label: text.binary },
+                      ]}
+                    />
+                    {draft.bodyMode === "none" ? (
+                      <p className="py-8 text-center text-xs">{text.noBody}</p>
+                    ) : draft.bodyMode === "binary" ? (
+                      <div className="flex flex-wrap items-center gap-3 p-4">
+                        <FileButton
+                          inputProps={{
+                            onClick: (event) => {
+                              event.currentTarget.value = "";
+                            },
+                          }}
+                          onChange={(file) => selectBinaryFile(file ?? undefined)}
+                        >
+                          {(props) => (
+                            <Button {...props} variant="outline">
+                              {text.chooseFile}
+                            </Button>
+                          )}
+                        </FileButton>
+                        <span className="break-all text-xs">{draft.bodyFileName || text.noFile}</span>
+                      </div>
+                    ) : draft.bodyMode === "form-urlencoded" || draft.bodyMode === "form-data" ? (
+                      <PairEditor
+                        rows={
+                          draft.bodyMode === "form-data"
+                            ? draft.formParams
+                            : draft.formParams.filter((row) => row.fieldType !== "file")
+                        }
+                        label={draft.bodyMode === "form-data" ? "form-data" : "x-www-form-urlencoded"}
+                        addLabel={text.addParam}
+                        text={text}
+                        variables={variables}
+                        missingVariableLabel={missingVariableLabel}
+                        files={draft.bodyMode === "form-data" ? formFiles : undefined}
+                        onFilesChange={selectFormFiles}
+                        onChange={(rows) =>
+                          updateDraft({
+                            formParams:
+                              draft.bodyMode === "form-data"
+                                ? rows
+                                : [...rows, ...draft.formParams.filter((row) => row.fieldType === "file")],
+                          })
+                        }
+                      />
+                    ) : (
+                      <VariableTextarea
+                        rows={12}
+                        className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs"
+                        variables={variables}
+                        missingVariableLabel={missingVariableLabel}
+                        value={draft.body}
+                        onChange={(event) => updateDraft({ body: event.target.value })}
+                        placeholder={
+                          draft.bodyMode === "json"
+                            ? '{\n  "name": "example"\n}'
+                            : draft.bodyMode === "xml"
+                              ? "<root>\n  <name>example</name>\n</root>"
+                              : ""
+                        }
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Card>
+          <Card withBorder className="flex min-h-0 min-w-0 flex-col overflow-y-auto">
+            <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <h2 className="text-sm font-semibold">{text.response}</h2>
+                {response && (
+                  <div className="flex items-center gap-2">
+                    <Badge
+                      variant={response.status >= 400 ? "filled" : "light"}
+                      color={response.status >= 400 ? "red" : "teal"}
+                    >
+                      {response.status} {response.statusText}
+                    </Badge>
+                    <span className="text-xs">{response.durationMs} ms</span>
+                    <span className="text-xs">{formatBytes(response.size)}</span>
+                  </div>
+                )}
+              </div>
+              {response && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => void copyResponse()}
+                    leftSection={<Copy size={16} />}
+                  >
+                    {text.copy}
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    onClick={() => setResponseMode((mode) => (mode === "pretty" ? "raw" : "pretty"))}
+                  >
+                    {responseMode === "pretty" ? text.raw : text.pretty}
+                  </Button>
+                </div>
+              )}
+            </div>
+            {response ? (
+              <>
+                <Tabs
+                  value={responseSection}
+                  onChange={(value) => value && setResponseSection(value as typeof responseSection)}
+                >
+                  <Tabs.List>
+                    {(
+                      [
+                        { id: "body", label: text.responseBody },
+                        { id: "headers", label: text.responseHeaders },
+                      ] as const
+                    ).map((item) => (
+                      <Tabs.Tab key={item.id} value={item.id}>
+                        {item.label}
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </Tabs>
+                <div className="min-h-32 flex-1 overflow-auto pt-3">
+                  {responseSection === "body" ? (
+                    response.body ? (
+                      <Code block>
+                        {responseMode === "pretty"
+                          ? prettyBody(
+                              response.body,
+                              response.headers["Content-Type"] || response.headers["content-type"] || "",
+                            )
+                          : response.body}
+                      </Code>
+                    ) : (
+                      <p className="text-xs">{text.responseEmpty}</p>
+                    )
+                  ) : (
+                    <Code block>{JSON.stringify(response.headers, null, 2)}</Code>
+                  )}
+                  {response.truncated && <p className="mt-4">{text.truncated}</p>}
+                  {response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}
+                </div>
+              </>
+            ) : (
+              <Stack flex={1} align="center" justify="center" gap="xs" c="dimmed">
+                <Activity size={32} />
+                <Text size="sm" ta="center">
+                  {text.noResponse}
+                </Text>
+              </Stack>
+            )}
+          </Card>
+        </div>
+      </Stack>
+      <PromptDialog
+        open={Boolean(namePrompt)}
+        onOpenChange={(open) => {
+          if (!open) setNamePrompt(null);
+        }}
+        title={
+          namePrompt?.mode === "collection"
+            ? text.createCollectionPrompt
+            : namePrompt?.mode === "folder"
+              ? addFolderLabel
+              : namePrompt?.mode === "rename-folder"
+                ? renameFolderLabel
+                : renameCollectionLabel
+        }
+        initialValue={namePrompt?.initialValue ?? ""}
+        submitLabel={
+          namePrompt?.mode === "rename-collection" || namePrompt?.mode === "rename-folder" ? text.save : text.add
+        }
+        onSubmit={submitName}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={text.deleteCollection}
+        description={text.confirmDelete}
+        confirmLabel={text.deleteCollection}
+        destructive
+        onConfirm={confirmDeleteCollection}
+      />
+      <OpenApiImportDialog
+        open={Boolean(openApiDialog)}
+        initialCollectionId={openApiDialog?.collectionId ?? selectedCollectionId}
+        initialFolderId={openApiDialog?.folderId}
+        initialUrl={openApiDialog?.url}
+        initialBasicAuth={openApiDialog?.basicAuth}
+        collections={importTargets}
+        locale={locale}
+        onClose={() => setOpenApiDialog(null)}
+        onApply={applyOpenApiImport}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteRequestTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteRequestTarget(null);
+        }}
+        title={text.remove}
+        description={deleteRequestConfirmation}
+        confirmLabel={text.remove}
+        destructive
+        onConfirm={confirmDeleteRequest}
+      />
+    </div>
+  );
 }
 
-function OpenApiImportDialog({ open, initialCollectionId, initialFolderId, initialUrl, initialBasicAuth, collections, locale, sendLocation, onClose, onApply }: { open: boolean; initialCollectionId?: string; initialFolderId?: string; initialUrl?: string; initialBasicAuth?: { username: string; password: string }; collections: Collection[]; locale: string; sendLocation: "browser" | "server"; onClose: () => void; onApply: (collectionId: string, folderId: string | undefined, operations: OpenApiOperation[], sourceUrl: string, basicAuth?: { username: string; password: string }) => void }) {
+function OpenApiImportDialog({
+  open,
+  initialCollectionId,
+  initialFolderId,
+  initialUrl,
+  initialBasicAuth,
+  collections,
+  locale,
+  onClose,
+  onApply,
+}: {
+  open: boolean;
+  initialCollectionId?: string;
+  initialFolderId?: string;
+  initialUrl?: string;
+  initialBasicAuth?: { username: string; password: string };
+  collections: Collection[];
+  locale: string;
+  onClose: () => void;
+  onApply: (collection: Collection, result: ImportResult) => void;
+}) {
   const text = labels[(locale in labels ? locale : "zh-CN") as keyof typeof labels];
   const [collectionId, setCollectionId] = useState(initialCollectionId ?? collections[0]?.id ?? "");
   const [folderId, setFolderId] = useState(initialFolderId ?? "");
@@ -741,26 +3056,38 @@ function OpenApiImportDialog({ open, initialCollectionId, initialFolderId, initi
   const [basicPassword, setBasicPassword] = useState(initialBasicAuth?.password ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [folderFiles, setFolderFiles] = useState<File[]>([]);
-  const folderInputRef = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<{ operations: OpenApiOperation[]; sourceUrl: string; auth?: { username: string; password: string }; added: number; updated: number; removed: number; changes: { added: string[]; updated: string[]; removed: string[] } } | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const buildPreviewId = useRef(0);
   const collection = collections.find((item) => item.id === collectionId);
-  useEffect(() => { folderInputRef.current?.setAttribute("webkitdirectory", ""); }, []);
   useEffect(() => {
     buildPreviewId.current++;
     setLoading(false);
     if (!open) return;
     setCollectionId(initialCollectionId ?? collections[0]?.id ?? "");
     setFolderId(initialFolderId ?? "");
-    setUrl(initialUrl ?? ""); setFile(null); setFolderFiles([]); setPreview(null); setError("");
-    setBasicAuthEnabled(Boolean(initialBasicAuth)); setBasicUsername(initialBasicAuth?.username ?? ""); setBasicPassword(initialBasicAuth?.password ?? "");
+    setUrl(initialUrl ?? "");
+    setFile(null);
+    setFolderFiles([]);
+    setPreview(null);
+    setError("");
+    setBasicAuthEnabled(Boolean(initialBasicAuth));
+    setBasicUsername(initialBasicAuth?.username ?? "");
+    setBasicPassword(initialBasicAuth?.password ?? "");
   }, [open, initialCollectionId, initialFolderId, initialUrl, initialBasicAuth, collections]);
   const folderOptions = useMemo(() => {
     const result: Array<{ id: string; path: string }> = [];
     const folders = collection?.folders ?? [];
-    const visit = (parentId: string | undefined, parentPath = "") => folders.filter((item) => item.parentId === parentId).sort((a, b) => a.order - b.order).forEach((folder) => { const path = parentPath ? `${parentPath} / ${folder.name}` : folder.name; result.push({ id: folder.id, path }); visit(folder.id, path); });
+    const visit = (parentId: string | undefined, parentPath = "") =>
+      folders
+        .filter((item) => item.parentId === parentId)
+        .sort((a, b) => a.order - b.order)
+        .forEach((folder) => {
+          const path = parentPath ? `${parentPath} / ${folder.name}` : folder.name;
+          result.push({ id: folder.id, path });
+          visit(folder.id, path);
+        });
     visit(undefined);
     return result;
   }, [collection]);
@@ -771,10 +3098,18 @@ function OpenApiImportDialog({ open, initialCollectionId, initialFolderId, initi
     setError("");
   }
   async function buildPreview() {
-    if (!collection) { setError(text.noCollections); return; }
-    if (!file && !url.trim()) { setError(text.openApiInvalid); return; }
+    if (!collection) {
+      setError(text.noCollections);
+      return;
+    }
+    if (!file && !url.trim()) {
+      setError(text.openApiInvalid);
+      return;
+    }
     const previewId = ++buildPreviewId.current;
-    setLoading(true); setError(""); setPreview(null);
+    setLoading(true);
+    setError("");
+    setPreview(null);
     try {
       let source = "";
       let sourceUrl = "";
@@ -783,78 +3118,340 @@ function OpenApiImportDialog({ open, initialCollectionId, initialFolderId, initi
         sourceUrl = url.trim();
         source = await fetchOpenApiDocument(sourceUrl, sourceUrl);
       }
-      const referenceBaseUrl = folderFiles.length && file ? new URL(file.webkitRelativePath || file.name, "https://openapi.local/").href : sourceUrl;
+      const referenceBaseUrl =
+        folderFiles.length && file
+          ? new URL(file.webkitRelativePath || file.name, "https://openapi.local/").href
+          : sourceUrl;
       const loadReference = async (referenceUrl: string) => {
         if (folderFiles.length) {
           const parsedReference = new URL(referenceUrl);
           if (parsedReference.origin === "https://openapi.local") {
             const relativePath = decodeURIComponent(parsedReference.pathname.slice(1));
-            const referencedFile = folderFiles.find((item) => (item.webkitRelativePath || item.name).replace(/\\/g, "/") === relativePath);
-            if (!referencedFile) throw new Error(`Referenced file was not included in the selected folder: ${relativePath}`);
+            const referencedFile = folderFiles.find(
+              (item) => (item.webkitRelativePath || item.name).replace(/\\/g, "/") === relativePath,
+            );
+            if (!referencedFile)
+              throw new Error(`Referenced file was not included in the selected folder: ${relativePath}`);
             return referencedFile.text();
           }
         }
         return fetchOpenApiDocument(referenceUrl, sourceUrl);
       };
-      const operations = await parseOpenApi(source, sourceUrl, loadReference, referenceBaseUrl);
-      const auth = sourceUrl && basicAuthEnabled ? { username: basicUsername, password: basicPassword } : undefined;
-      const diff = reconcileOpenApi(collection, folderId || undefined, operations, sourceUrl, auth);
+      const document = await bundleOpenApi(source, referenceBaseUrl, loadReference);
+      const auth =
+        sourceUrl && basicAuthEnabled ? { username: basicUsername, password: basicPassword } : undefined;
+      const diff = await api<ImportSummary>("/api/http/openapi/import", {
+        method: "POST",
+        body: JSON.stringify({ ...importSnapshot(collection, folderId, sourceUrl, document), preview: true }),
+      });
       if (previewId !== buildPreviewId.current || !open) return;
-      setPreview({ operations, sourceUrl, auth, added: diff.added, updated: diff.updated, removed: diff.removed, changes: diff.changes });
-    } catch (reason) { if (previewId === buildPreviewId.current && open) setError(reason instanceof Error ? reason.message : text.openApiInvalid); }
-    finally { if (previewId === buildPreviewId.current) setLoading(false); }
+      setPreview({
+        document,
+        total: diff.total,
+        sourceUrl,
+        auth,
+        added: diff.added,
+        updated: diff.updated,
+        removed: diff.removed,
+        changes: diff.changes,
+      });
+    } catch (reason) {
+      if (previewId === buildPreviewId.current && open)
+        setError(reason instanceof Error ? reason.message : text.openApiInvalid);
+    } finally {
+      if (previewId === buildPreviewId.current) setLoading(false);
+    }
   }
   async function fetchOpenApiDocument(documentUrl: string, mainSourceUrl: string) {
-    const headers: Record<string, string> = { Accept: "application/json, application/yaml, text/yaml, text/plain" };
+    const headers: Record<string, string> = {
+      Accept: "application/json, application/yaml, text/yaml, text/plain",
+    };
     const parsedDocumentUrl = new URL(documentUrl);
-    if (parsedDocumentUrl.protocol !== "http:" && parsedDocumentUrl.protocol !== "https:") throw new Error(text.openApiInvalid);
-    const sameOriginAsSource = Boolean(mainSourceUrl && parsedDocumentUrl.origin === new URL(mainSourceUrl).origin);
-    if (basicAuthEnabled && sameOriginAsSource) headers.Authorization = `Basic ${btoa(unescape(encodeURIComponent(`${basicUsername}:${basicPassword}`)))}`;
-    if (sendLocation === "browser") {
-      const response = await fetch(parsedDocumentUrl.href, { method: "GET", headers });
-      if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-      const body = await response.text();
-      if (new TextEncoder().encode(body).byteLength > 20 * 1024 * 1024) throw new Error(text.openApiInvalid);
-      return body;
-    }
-    const result = await api<ResponseData>("/api/http/execute", { method: "POST", body: JSON.stringify({ method: "GET", url: documentUrl, headers, body: "", bodyMode: "none", bodyBase64: "", bodyContentType: "", formData: [] }) });
-    if (result.status < 200 || result.status >= 300) throw new Error(`${result.status} ${result.statusText}`);
-    if (result.truncated) throw new Error(text.openApiInvalid);
-    return result.body;
+    if (parsedDocumentUrl.protocol !== "http:" && parsedDocumentUrl.protocol !== "https:")
+      throw new Error(text.openApiInvalid);
+    const sameOriginAsSource = Boolean(
+      mainSourceUrl && parsedDocumentUrl.origin === new URL(mainSourceUrl).origin,
+    );
+    if (basicAuthEnabled && sameOriginAsSource)
+      headers.Authorization = `Basic ${btoa(unescape(encodeURIComponent(`${basicUsername}:${basicPassword}`)))}`;
+    const response = await fetch(parsedDocumentUrl.href, { headers, cache: "no-store" }).catch(() => {
+      throw new Error(text.openApiFetchFailed);
+    });
+    if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
+    return response.text();
   }
-  return <Dialog open={open} onOpenChange={(_, data) => { if (!data.open) onClose(); }}>
-    <DialogSurface><DialogBody>
-      <DialogTitle>{initialUrl ? text.syncOpenApi : text.importOpenApi}</DialogTitle>
-      <DialogContent className="space-y-4">
-        <Field label={text.openApiCollection}><Dropdown className="w-full" disabled={loading} selectedOptions={collectionId ? [collectionId] : []} value={collection?.name ?? ""} onOptionSelect={(_, data) => { if (data.optionValue) { setCollectionId(data.optionValue); setFolderId(""); invalidatePreview(); } }}>{collections.map((item) => <Option key={item.id} value={item.id} text={item.name}>{item.name}</Option>)}</Dropdown></Field>
-        <Field label={text.openApiFolder}><Dropdown className="w-full" disabled={loading} selectedOptions={[folderId || "root"]} value={folderOptions.find((item) => item.id === folderId)?.path ?? text.rootFolder} onOptionSelect={(_, data) => { setFolderId(data.optionValue === "root" ? "" : data.optionValue ?? ""); invalidatePreview(); }}><Option value="root" text={text.rootFolder}>{text.rootFolder}</Option>{folderOptions.map((item) => <Option key={item.id} value={item.id} text={item.path}>{item.path}</Option>)}</Dropdown></Field>
-        <Field label={text.openApiUrl}><Input className="w-full" value={url} disabled={Boolean(file) || loading} onChange={(event) => { setUrl(event.target.value); invalidatePreview(); }} placeholder="https://example.com/openapi.yaml" /></Field>
-        {!file && <div className="space-y-2"><Checkbox disabled={loading} checked={basicAuthEnabled} onChange={(_, data) => { setBasicAuthEnabled(data.checked === true); invalidatePreview(); }} label={text.basicAuth} />{basicAuthEnabled && <div className="grid gap-2 sm:grid-cols-2"><Input className="w-full" disabled={loading} autoComplete="username" placeholder={text.username} value={basicUsername} onChange={(event) => { setBasicUsername(event.target.value); invalidatePreview(); }} /><Input className="w-full" disabled={loading} type="password" autoComplete="current-password" placeholder={text.password} value={basicPassword} onChange={(event) => { setBasicPassword(event.target.value); invalidatePreview(); }} /></div>}</div>}
-        <div className="flex flex-wrap items-center gap-2"><label className={`flex items-center gap-2 text-sm ${loading ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}><FilePlus2 />{folderFiles.length && file ? file.webkitRelativePath || file.name : file?.name ?? text.chooseOpenApiFile}<input className="hidden" disabled={loading} type="file" accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml" onChange={(event) => { const selected = event.target.files?.[0] ?? null; setFile(selected); setFolderFiles([]); invalidatePreview(); if (selected) setUrl(""); event.currentTarget.value = ""; }} /></label><Button appearance="subtle" size="small" disabled={loading} onClick={() => folderInputRef.current?.click()}>{locale === "zh-CN" ? "选择 OpenAPI 文件夹" : locale === "zh-TW" ? "選擇 OpenAPI 資料夾" : "Choose OpenAPI folder"}</Button><input ref={folderInputRef} className="hidden" type="file" disabled={loading} multiple accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml" onChange={(event) => { const selectedFiles = Array.from(event.target.files ?? []); const documents = selectedFiles.filter((item) => /\.(json|ya?ml)$/i.test(item.name)); const preferred = [...documents].sort((left, right) => { const rank = (item: File) => /(^|\/)(openapi|swagger|api)\.(json|ya?ml)$/i.test(item.webkitRelativePath || item.name) ? 0 : 1; return rank(left) - rank(right) || (left.webkitRelativePath || left.name).localeCompare(right.webkitRelativePath || right.name); }); setFolderFiles(selectedFiles); setFile(preferred[0] ?? null); invalidatePreview(); if (selectedFiles.length) setUrl(""); event.currentTarget.value = ""; }} />{folderFiles.length > 0 && <Dropdown className="w-full" disabled={loading} selectedOptions={file ? [file.webkitRelativePath || file.name] : []} value={file?.webkitRelativePath || file?.name || ""} onOptionSelect={(_, data) => { const next = folderFiles.find((item) => (item.webkitRelativePath || item.name) === data.optionValue); if (next) { setFile(next); invalidatePreview(); } }}>{folderFiles.filter((item) => /\.(json|ya?ml)$/i.test(item.name)).map((item) => { const path = item.webkitRelativePath || item.name; return <Option key={path} value={path} text={path}>{path}</Option>; })}</Dropdown>}{file && <Button appearance="subtle" size="small" disabled={loading} onClick={() => { setFile(null); setFolderFiles([]); invalidatePreview(); }}>{text.remove}</Button>}</div>
-        {preview && <div className="max-h-52 space-y-2 overflow-y-auto rounded-md bg-neutral-100 p-3 text-sm"><p className="font-medium">{text.openApiPreview}: {preview.operations.length} · {text.openApiAdded} {preview.added} · {text.openApiUpdated} {preview.updated} · {text.openApiRemoved} {preview.removed}</p>{(["added", "updated", "removed"] as const).map((kind) => preview.changes[kind].length > 0 && <div key={kind}><p className="text-xs font-semibold">{kind === "added" ? text.openApiAdded : kind === "updated" ? text.openApiUpdated : text.openApiRemoved}</p><ul className="list-inside list-disc">{preview.changes[kind].map((name, index) => <li key={`${kind}-${index}`} className="truncate">{name}</li>)}</ul></div>)}</div>}
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      </DialogContent>
-      <DialogActions><Button appearance="secondary" onClick={onClose}>{text.cancel}</Button>{preview ? <Button appearance="primary" onClick={() => onApply(collectionId, folderId || undefined, preview.operations, preview.sourceUrl, preview.auth)}>{text.openApiApply}</Button> : <Button appearance="primary" disabled={loading || !collection} onClick={() => void buildPreview()}>{loading ? text.openApiLoading : text.openApiPreview}</Button>}</DialogActions>
-    </DialogBody></DialogSurface>
-  </Dialog>;
+
+  async function applyPreview() {
+    if (!collection || !preview || loading) return;
+    const current = ++buildPreviewId.current;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await api<ImportResult>("/api/http/openapi/import", {
+        method: "POST",
+        body: JSON.stringify(importSnapshot(collection, folderId, preview.sourceUrl, preview.document)),
+      });
+      if (current !== buildPreviewId.current) return;
+      onApply(applyImportResult(collection, folderId, preview, result), result);
+    } catch (reason) {
+      if (current === buildPreviewId.current)
+        setError(reason instanceof Error ? reason.message : text.openApiInvalid);
+    } finally {
+      if (current === buildPreviewId.current) setLoading(false);
+    }
+  }
+  return (
+    <Modal opened={open} onClose={onClose} size="lg" title={initialUrl ? text.syncOpenApi : text.importOpenApi}>
+      <Stack>
+        <Input.Wrapper label={text.openApiCollection}>
+          <Select
+            allowDeselect={false}
+            className="w-full"
+            disabled={loading}
+            value={collectionId || null}
+            onChange={(optionValue) => {
+              if (optionValue) {
+                setCollectionId(optionValue);
+                setFolderId("");
+                invalidatePreview();
+              }
+            }}
+            data={collections.map((item) => ({ value: item.id, label: item.name }))}
+          />
+        </Input.Wrapper>
+        <Input.Wrapper label={text.openApiFolder}>
+          <Select
+            allowDeselect={false}
+            className="w-full"
+            disabled={loading}
+            value={folderId || "root"}
+            onChange={(optionValue) => {
+              setFolderId(optionValue === "root" ? "" : (optionValue ?? ""));
+              invalidatePreview();
+            }}
+            data={[
+              { value: "root", label: text.rootFolder },
+              ...folderOptions.map((item) => ({ value: item.id, label: item.path })),
+            ]}
+          />
+        </Input.Wrapper>
+        <Input.Wrapper label={text.openApiUrl}>
+          <TextInput
+            className="w-full"
+            value={url}
+            disabled={Boolean(file) || loading}
+            onChange={(event) => {
+              setUrl(event.target.value);
+              invalidatePreview();
+            }}
+            placeholder="https://example.com/openapi.yaml"
+          />
+        </Input.Wrapper>
+        {!file && (
+          <div className="space-y-2">
+            <Checkbox
+              disabled={loading}
+              checked={basicAuthEnabled}
+              onChange={(event) => {
+                setBasicAuthEnabled(event.currentTarget.checked);
+                invalidatePreview();
+              }}
+              label={text.basicAuth}
+            />
+            {basicAuthEnabled && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <TextInput
+                  className="w-full"
+                  disabled={loading}
+                  autoComplete="username"
+                  placeholder={text.username}
+                  value={basicUsername}
+                  onChange={(event) => {
+                    setBasicUsername(event.target.value);
+                    invalidatePreview();
+                  }}
+                />
+                <TextInput
+                  className="w-full"
+                  disabled={loading}
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder={text.password}
+                  value={basicPassword}
+                  onChange={(event) => {
+                    setBasicPassword(event.target.value);
+                    invalidatePreview();
+                  }}
+                />
+              </div>
+            )}
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <FileButton
+            inputProps={{
+              onClick: (event) => {
+                event.currentTarget.value = "";
+              },
+            }}
+            accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
+            disabled={loading}
+            onChange={(selected) => {
+              if (!selected) return;
+              setFile(selected);
+              setFolderFiles([]);
+              invalidatePreview();
+              setUrl("");
+            }}
+          >
+            {(props) => (
+              <Button {...props} disabled={loading} variant="default" leftSection={<FilePlus2 size={16} />}>
+                {folderFiles.length && file
+                  ? file.webkitRelativePath || file.name
+                  : (file?.name ?? text.chooseOpenApiFile)}
+              </Button>
+            )}
+          </FileButton>
+          <FileButton
+            inputProps={{
+              onClick: (event) => {
+                event.currentTarget.value = "";
+              },
+            }}
+            multiple
+            disabled={loading}
+            ref={(node) => {
+              node?.setAttribute("webkitdirectory", "");
+            }}
+            onChange={(selectedFiles) => {
+              const documents = selectedFiles.filter((item) => /\.(json|ya?ml)$/i.test(item.name));
+              const preferred = [...documents].sort((left, right) => {
+                const rank = (item: File) =>
+                  /(^|\/)(openapi|swagger|api)\.(json|ya?ml)$/i.test(item.webkitRelativePath || item.name) ? 0 : 1;
+                return (
+                  rank(left) - rank(right) ||
+                  (left.webkitRelativePath || left.name).localeCompare(right.webkitRelativePath || right.name)
+                );
+              });
+              setFolderFiles(selectedFiles);
+              setFile(preferred[0] ?? null);
+              invalidatePreview();
+              if (selectedFiles.length) setUrl("");
+            }}
+          >
+            {(props) => (
+              <Button {...props} variant="subtle" size="xs" disabled={loading}>
+                {locale === "zh-CN"
+                  ? "选择 OpenAPI 文件夹"
+                  : locale === "zh-TW"
+                    ? "選擇 OpenAPI 資料夾"
+                    : "Choose OpenAPI folder"}
+              </Button>
+            )}
+          </FileButton>
+          {folderFiles.length > 0 && (
+            <Select
+              allowDeselect={false}
+              className="w-full"
+              disabled={loading}
+              value={file ? file.webkitRelativePath || file.name : null}
+              onChange={(optionValue) => {
+                const next = folderFiles.find((item) => (item.webkitRelativePath || item.name) === optionValue);
+                if (next) {
+                  setFile(next);
+                  invalidatePreview();
+                }
+              }}
+              data={folderFiles
+                .filter((item) => /\.(json|ya?ml)$/i.test(item.name))
+                .map((item) => item.webkitRelativePath || item.name)}
+            />
+          )}
+          {file && (
+            <Button
+              variant="subtle"
+              size="xs"
+              disabled={loading}
+              onClick={() => {
+                setFile(null);
+                setFolderFiles([]);
+                invalidatePreview();
+              }}
+            >
+              {text.remove}
+            </Button>
+          )}
+        </div>
+        {preview && (
+          <div className="max-h-52 space-y-2 overflow-y-auto p-3 text-sm">
+            <p className="font-medium">
+              {text.openApiPreview}: {preview.total} · {text.openApiAdded} {preview.added} · {text.openApiUpdated}{" "}
+              {preview.updated} · {text.openApiRemoved} {preview.removed}
+            </p>
+            {(["added", "updated", "removed"] as const).map(
+              (kind) =>
+                preview.changes[kind].length > 0 && (
+                  <div key={kind}>
+                    <p className="text-xs font-semibold">
+                      {kind === "added"
+                        ? text.openApiAdded
+                        : kind === "updated"
+                          ? text.openApiUpdated
+                          : text.openApiRemoved}
+                    </p>
+                    <ul className="list-inside list-disc">
+                      {preview.changes[kind].map((name, index) => (
+                        <li key={`${kind}-${index}`} className="truncate">
+                          {name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ),
+            )}
+          </div>
+        )}
+        {error && <Input.Error>{error}</Input.Error>}
+
+        <Group justify="end">
+          <Button variant="default" onClick={onClose}>
+            {text.cancel}
+          </Button>
+          {preview ? (
+            <Button variant="filled" loading={loading} onClick={() => void applyPreview()}>
+              {text.openApiApply}
+            </Button>
+          ) : (
+            <Button variant="filled" disabled={loading || !collection} onClick={() => void buildPreview()}>
+              {loading ? text.openApiLoading : text.openApiPreview}
+            </Button>
+          )}
+        </Group>
+      </Stack>
+    </Modal>
+  );
 }
 
 export function EnvironmentSettingsPage() {
-  return <ProjectLayout>{(projectId) => <EnvironmentSettingsWorkspace key={projectId} projectId={projectId} />}</ProjectLayout>;
+  return (
+    <ProjectLayout>
+      {(projectId) => <EnvironmentSettingsWorkspace key={projectId} projectId={projectId} />}
+    </ProjectLayout>
+  );
 }
 
 function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
-  const { dispatchToast } = useToastController("app");
-  const toast = { success: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "success", timeout: 5000 }), error: (message: string) => dispatchToast(<Toast><ToastTitle>{message}</ToastTitle></Toast>, { intent: "error", timeout: 5000 }) };
   const { locale } = usePreferences();
   const scopedKey = (key: string) => projectLocalKey(projectId, key);
   const title = locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings";
-  const variablesLabel = locale === "zh-CN" ? "环境变量" : locale === "zh-TW" ? "環境變數" : "Environment variables";
+  const variablesLabel =
+    locale === "zh-CN" ? "环境变量" : locale === "zh-TW" ? "環境變數" : "Environment variables";
   const addLabel = locale === "zh-CN" ? "新建环境" : locale === "zh-TW" ? "新增環境" : "New environment";
   const importLabel = locale === "zh-CN" ? "导入环境" : locale === "zh-TW" ? "匯入環境" : "Import environment";
   const exportLabel = locale === "zh-CN" ? "导出环境" : locale === "zh-TW" ? "匯出環境" : "Export environment";
   const nameLabel = locale === "zh-CN" ? "环境名称" : locale === "zh-TW" ? "環境名稱" : "Environment name";
-  const sendLocationLabel = locale === "zh-CN" ? "请求发送位置" : locale === "zh-TW" ? "請求傳送位置" : "Send requests from";
+  const sendLocationLabel =
+    locale === "zh-CN" ? "请求发送位置" : locale === "zh-TW" ? "請求傳送位置" : "Send requests from";
   const browserLabel = locale === "zh-CN" ? "浏览器" : locale === "zh-TW" ? "瀏覽器" : "Browser";
   const serverLabel = locale === "zh-CN" ? "服务端" : locale === "zh-TW" ? "伺服器" : "Server";
   const [environments, setEnvironments] = useState<Environment[]>(() => loadEnvironments(projectId));
@@ -863,15 +3460,24 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
   const [deleteTarget, setDeleteTarget] = useState<Environment | null>(null);
   const active = environments.find((environment) => environment.id === activeId) ?? environments[0];
 
-  function persist(next: Environment[]) { setEnvironments(next); saveLocal(scopedKey("environments"), next); }
+  function persist(next: Environment[]) {
+    setEnvironments(next);
+    saveLocal(scopedKey("environments"), next);
+  }
   function updateActive(update: Partial<Environment>) {
     if (!active) return;
-    persist(environments.map((environment) => environment.id === active.id ? { ...environment, ...update } : environment));
+    persist(
+      environments.map((environment) =>
+        environment.id === active.id ? { ...environment, ...update } : environment,
+      ),
+    );
   }
   function addEnvironment(name: string) {
     if (!name.trim()) return;
     const environment: Environment = { id: makeId(), name: name.trim(), variables: [], sendLocation: "server" };
-    persist([...environments, environment]); setActiveId(environment.id); saveLocal(scopedKey("active-environment"), environment.id);
+    persist([...environments, environment]);
+    setActiveId(environment.id);
+    saveLocal(scopedKey("active-environment"), environment.id);
     setNamePromptOpen(false);
   }
   function confirmDelete() {
@@ -879,67 +3485,464 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
     let next = environments.filter((environment) => environment.id !== deleteTarget.id);
     if (!next.length) next = [{ id: makeId(), name: "Development", variables: [], sendLocation: "server" }];
     persist(next);
-    if (active?.id === deleteTarget.id) { setActiveId(next[0].id); saveLocal(scopedKey("active-environment"), next[0].id); }
+    if (active?.id === deleteTarget.id) {
+      setActiveId(next[0].id);
+      saveLocal(scopedKey("active-environment"), next[0].id);
+    }
     setDeleteTarget(null);
   }
   function exportActive() {
     if (!active) return;
-    const data = { name: active.name, sendLocation: active.sendLocation ?? "server", values: active.variables.map((variable) => ({ key: variable.key, value: variable.value, enabled: variable.enabled, type: "default" })), _postman_variable_scope: "environment", _postman_exported_at: new Date().toISOString(), _postman_exported_using: "Mock API Studio" };
+    const data = {
+      name: active.name,
+      sendLocation: active.sendLocation ?? "server",
+      values: active.variables.map((variable) => ({
+        key: variable.key,
+        value: variable.value,
+        enabled: variable.enabled,
+        type: "default",
+      })),
+      _postman_variable_scope: "environment",
+      _postman_exported_at: new Date().toISOString(),
+      _postman_exported_using: "Mock API Studio",
+    };
     const href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
-    const anchor = document.createElement("a"); anchor.href = href; anchor.download = `${active.name.replace(/[^\w-]+/g, "-")}.postman_environment.json`; anchor.click(); URL.revokeObjectURL(href);
+    const anchor = document.createElement("a");
+    anchor.href = href;
+    anchor.download = `${active.name.replace(/[^\w-]+/g, "-")}.postman_environment.json`;
+    anchor.click();
+    URL.revokeObjectURL(href);
   }
   function importEnvironment(file?: File) {
     if (!file) return;
-    void file.text().then((raw) => {
-      const data = JSON.parse(raw) as { name?: string; sendLocation?: "browser" | "server"; values?: Array<{ key?: string; value?: string; enabled?: boolean; description?: string }> };
-      if (!Array.isArray(data.values)) throw new Error("Invalid environment file");
-      const environment: Environment = { id: makeId(), name: data.name || file.name.replace(/\.json$/i, ""), sendLocation: data.sendLocation === "browser" ? "browser" : "server", variables: data.values.map((item) => ({ ...emptyPair(), key: item.key || "", value: item.value || "", description: item.description || "", enabled: item.enabled !== false })) };
-      const next = [...environments, environment]; persist(next); setActiveId(environment.id); saveLocal(scopedKey("active-environment"), environment.id);
-    }).catch(() => toast.error(locale === "zh-CN" ? "无法读取环境文件" : locale === "zh-TW" ? "無法讀取環境檔案" : "Could not read environment file"));
+    void file
+      .text()
+      .then((raw) => {
+        const data = JSON.parse(raw) as {
+          name?: string;
+          sendLocation?: "browser" | "server";
+          values?: Array<{ key?: string; value?: string; enabled?: boolean; description?: string }>;
+        };
+        if (!Array.isArray(data.values)) throw new Error("Invalid environment file");
+        const environment: Environment = {
+          id: makeId(),
+          name: data.name || file.name.replace(/\.json$/i, ""),
+          sendLocation: data.sendLocation === "browser" ? "browser" : "server",
+          variables: data.values.map((item) => ({
+            ...emptyPair(),
+            key: item.key || "",
+            value: item.value || "",
+            description: item.description || "",
+            enabled: item.enabled !== false,
+          })),
+        };
+        const next = [...environments, environment];
+        persist(next);
+        setActiveId(environment.id);
+        saveLocal(scopedKey("active-environment"), environment.id);
+      })
+      .catch(() =>
+        toast.error(
+          locale === "zh-CN"
+            ? "无法读取环境文件"
+            : locale === "zh-TW"
+              ? "無法讀取環境檔案"
+              : "Could not read environment file",
+        ),
+      );
   }
 
-  return <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(9rem,30%)_minmax(0,1fr)] gap-3 p-3 xl:grid-cols-[18rem_minmax(0,1fr)] xl:grid-rows-1">
-    <Card className="flex min-h-0 flex-col overflow-hidden p-0">
-      <div className="flex h-12 shrink-0 items-center justify-between px-3"><h1 className="text-sm font-semibold">{title}</h1><Button size="medium" appearance="subtle" aria-label={addLabel} title={addLabel} onClick={() => setNamePromptOpen(true)}><Plus /></Button></div>
-      <nav aria-label={title} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">{environments.map((environment) => <div key={environment.id} className="flex items-center"><Button appearance={environment.id === active?.id ? "primary" : "subtle"} className="min-w-0 flex-1" onClick={() => { setActiveId(environment.id); saveLocal(scopedKey("active-environment"), environment.id); }}>{environment.name}</Button><Button size="small" appearance="subtle" aria-label={locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment"} onClick={() => setDeleteTarget(environment)}><Trash2 /></Button></div>)}</nav>
-      <div className="p-2"><Button appearance="subtle" icon={<FilePlus2 />} onClick={() => document.getElementById("environment-import")?.click()}>{importLabel}</Button><input id="environment-import" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { importEnvironment(event.target.files?.[0]); event.currentTarget.value = ""; }} /></div>
-    </Card>
-    <Card className="min-h-0 min-w-0 overflow-y-auto">
-      <div className="mx-auto w-full max-w-5xl"><Link to="/http" className="mb-4 inline-flex h-8 items-center gap-2 px-2 text-xs"><ArrowLeft className="size-4" />HTTP Request</Link>{active ? <div className="space-y-6"><div className="flex flex-wrap items-end justify-between gap-3 pb-4"><label className="min-w-60 flex-1 space-y-2 max-w-lg"><span className="text-xs font-medium">{nameLabel}</span><Input value={active.name} onChange={(event) => updateActive({ name: event.target.value })} /></label><Button appearance="outline" onClick={exportActive}><Download />{exportLabel}</Button></div><Field label={sendLocationLabel}><Dropdown className="w-full max-w-sm" selectedOptions={[active.sendLocation ?? "server"]} value={(active.sendLocation ?? "server") === "browser" ? browserLabel : serverLabel} onOptionSelect={(_, { optionValue }) => { if (optionValue === "browser" || optionValue === "server") updateActive({ sendLocation: optionValue }); }}><Option value="browser" text={browserLabel}>{browserLabel}</Option><Option value="server" text={serverLabel}>{serverLabel}</Option></Dropdown></Field><PairEditor rows={active.variables} label={variablesLabel} addLabel={locale === "zh-CN" ? "添加变量" : locale === "zh-TW" ? "新增變數" : "Add variable"} text={labels[locale]} onChange={(variables) => updateActive({ variables })} /></div> : <div className="flex h-full items-center justify-center text-sm">{title}</div>}</div>
-    </Card>
-    <PromptDialog open={namePromptOpen} onOpenChange={setNamePromptOpen} title={addLabel} submitLabel={locale === "zh-CN" ? "创建" : locale === "zh-TW" ? "建立" : "Create"} onSubmit={addEnvironment} />
-    <ConfirmDialog open={Boolean(deleteTarget)} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }} title={locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment"} description={locale === "zh-CN" ? `确定删除“${deleteTarget?.name ?? ""}”环境吗？` : locale === "zh-TW" ? `確定刪除「${deleteTarget?.name ?? ""}」環境嗎？` : `Delete the â€œ${deleteTarget?.name ?? ""}â€ environment?`} confirmLabel={locale === "zh-CN" ? "删除" : locale === "zh-TW" ? "刪除" : "Delete"} destructive onConfirm={confirmDelete} />
-  </div>;
+  return (
+    <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(9rem,30%)_minmax(0,1fr)] gap-3 p-3 xl:grid-cols-[18rem_minmax(0,1fr)] xl:grid-rows-1">
+      <Card withBorder className="flex min-h-0 flex-col overflow-hidden p-0">
+        <div className="flex h-12 shrink-0 items-center justify-between px-3">
+          <h1 className="text-sm font-semibold">{title}</h1>
+          <ActionIcon
+            size="sm"
+            variant="subtle"
+            aria-label={addLabel}
+            title={addLabel}
+            onClick={() => setNamePromptOpen(true)}
+          >
+            <Plus size={16} />
+          </ActionIcon>
+        </div>
+        <nav aria-label={title} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
+          {environments.map((environment) => (
+            <div key={environment.id} className="flex items-center">
+              <Button
+                variant={environment.id === active?.id ? "primary" : "subtle"}
+                className="min-w-0 flex-1"
+                onClick={() => {
+                  setActiveId(environment.id);
+                  saveLocal(scopedKey("active-environment"), environment.id);
+                }}
+              >
+                {environment.name}
+              </Button>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                aria-label={
+                  locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment"
+                }
+                onClick={() => setDeleteTarget(environment)}
+              >
+                <Trash2 size={16} />
+              </ActionIcon>
+            </div>
+          ))}
+        </nav>
+        <div className="p-2">
+          <FileButton
+            inputProps={{
+              onClick: (event) => {
+                event.currentTarget.value = "";
+              },
+            }}
+            accept="application/json,.json"
+            onChange={(file) => importEnvironment(file ?? undefined)}
+          >
+            {(props) => (
+              <Button {...props} variant="subtle" leftSection={<FilePlus2 size={16} />}>
+                {importLabel}
+              </Button>
+            )}
+          </FileButton>
+        </div>
+      </Card>
+      <Card withBorder className="min-h-0 min-w-0 overflow-y-auto!">
+        <div className="mx-auto w-full max-w-5xl">
+          <Link to="/http" className="mb-4 inline-flex h-8 items-center gap-2 px-2 text-xs">
+            <ArrowLeft size={16} />
+            HTTP Request
+          </Link>
+          {active ? (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
+                <label className="min-w-60 flex-1 space-y-2 max-w-lg">
+                  <span className="text-xs font-medium">{nameLabel}</span>
+                  <TextInput
+                    value={active.name}
+                    onChange={(event) => updateActive({ name: event.target.value })}
+                  />
+                </label>
+                <Button variant="outline" onClick={exportActive} leftSection={<Download size={16} />}>
+                  {exportLabel}
+                </Button>
+              </div>
+              <Input.Wrapper label={sendLocationLabel}>
+                <Select
+                  allowDeselect={false}
+                  className="w-full max-w-sm"
+                  value={active.sendLocation ?? "server"}
+                  onChange={(optionValue) => {
+                    if (optionValue === "browser" || optionValue === "server")
+                      updateActive({ sendLocation: optionValue });
+                  }}
+                  data={[
+                    { value: "browser", label: browserLabel },
+                    { value: "server", label: serverLabel },
+                  ]}
+                />
+              </Input.Wrapper>
+              <PairEditor
+                rows={active.variables}
+                label={variablesLabel}
+                addLabel={locale === "zh-CN" ? "添加变量" : locale === "zh-TW" ? "新增變數" : "Add variable"}
+                text={labels[locale]}
+                onChange={(variables) => updateActive({ variables })}
+              />
+            </div>
+          ) : (
+            <div className="flex h-full items-center justify-center text-sm">{title}</div>
+          )}
+        </div>
+      </Card>
+      <PromptDialog
+        open={namePromptOpen}
+        onOpenChange={setNamePromptOpen}
+        title={addLabel}
+        submitLabel={locale === "zh-CN" ? "创建" : locale === "zh-TW" ? "建立" : "Create"}
+        onSubmit={addEnvironment}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment"}
+        description={
+          locale === "zh-CN"
+            ? `确定删除“${deleteTarget?.name ?? ""}”环境吗？`
+            : locale === "zh-TW"
+              ? `確定刪除「${deleteTarget?.name ?? ""}」環境嗎？`
+              : `Delete the “${deleteTarget?.name ?? ""}” environment?`
+        }
+        confirmLabel={locale === "zh-CN" ? "删除" : locale === "zh-TW" ? "刪除" : "Delete"}
+        destructive
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
 }
 
-
-function PairEditor({ rows, label, addLabel, text, keySuggestions, valueSuggestionsByKey, variables, missingVariableLabel, files, onFilesChange, onChange }: { rows: Pair[]; label: string; addLabel: string; text: Labels; keySuggestions?: string[]; valueSuggestionsByKey?: Record<string, string[]>; variables?: Record<string, string>; missingVariableLabel?: string; files?: Record<string, File[]>; onFilesChange?: (pairId: string, files: File[]) => void; onChange: (rows: Pair[]) => void }) {
-  const update = (id: string, patch: Partial<Pair>) => onChange(rows.map((row) => row.id === id ? { ...row, ...patch } : row));
-  return <div>
-    <div className="mb-2 flex items-center justify-between"><span className="text-xs font-medium">{label}</span><Button type="button" size="small" appearance="subtle" onClick={() => onChange([...rows, emptyPair()])}><Plus />{text.add}</Button></div>
-    <Card className="overflow-x-auto"><div className="grid min-w-[560px] grid-cols-[32px_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_36px] px-2 py-2 text-[10px] font-medium"><span /><span>{text.key}</span><span>{text.value}</span><span>{text.description}</span><span /></div>
-      {rows.map((row) => {
-        const valueSuggestions = valueSuggestionsByKey?.[row.key.trim().toLowerCase()];
-        const keyHint = variableFieldHint(row.key, variables ?? {}, missingVariableLabel ?? "Not set in the current environment");
-        const valueHint = variableFieldHint(row.value, variables ?? {}, missingVariableLabel ?? "Not set in the current environment");
-        const keyClass = "h-8 shadow-none";
-        const valueClass = "h-8 shadow-none";
-        return <div key={row.id} className="grid min-w-[560px] grid-cols-[32px_minmax(8rem,1fr)_minmax(8rem,1fr)_minmax(8rem,1fr)_36px] items-center gap-2 px-2 py-1">
-          <Checkbox checked={row.enabled} onChange={(_, data) => update(row.id, { enabled: data.checked === true })} aria-label={text.add} />
-          {keySuggestions ? <AutocompleteInput value={row.key} suggestions={keySuggestions} aria-label={text.key} placeholder={text.key} className={keyClass} variables={variables} missingVariableLabel={missingVariableLabel} title={keyHint.title} onChange={(key) => update(row.id, { key })} /> : <VariableInput className={keyClass} variables={variables ?? {}} missingVariableLabel={missingVariableLabel ?? "Not set in the current environment"} placeholder={text.key} value={row.key} onChange={(event) => update(row.id, { key: event.target.value })} />}
-          {row.fieldType === "file" ? <div className="flex min-w-0 items-center gap-1"><input id={`form-file-${row.id}`} type="file" multiple={row.multiple} className="hidden" onChange={(event) => { const selected = Array.from(event.target.files ?? []); onFilesChange?.(row.id, selected); update(row.id, { fileName: selected.map((file) => file.name).join(", "), fileContentType: selected[0]?.type ?? "" }); event.currentTarget.value = ""; }} /><Button appearance="outline" size="small" onClick={() => document.getElementById(`form-file-${row.id}`)?.click()}>{files?.[row.id]?.map((file) => file.name).join(", ") || text.chooseFile}</Button>{files?.[row.id]?.length ? <Button appearance="subtle" size="small" aria-label={text.remove} onClick={() => { onFilesChange?.(row.id, []); update(row.id, { fileName: "", fileContentType: "" }); }}><X /></Button> : null}</div> : valueSuggestions ? <AutocompleteInput value={row.value} suggestions={valueSuggestions} aria-label={text.value} placeholder={text.value} className={valueClass} variables={variables} missingVariableLabel={missingVariableLabel} title={valueHint.title} onChange={(value) => update(row.id, { value })} /> : <VariableInput className={valueClass} variables={variables ?? {}} missingVariableLabel={missingVariableLabel ?? "Not set in the current environment"} placeholder={text.value} value={row.value} onChange={(event) => update(row.id, { value: event.target.value })} />}
-          <Input placeholder={text.description} value={row.description} onChange={(event) => update(row.id, { description: event.target.value })} />
-          <Button size="small" appearance="subtle" aria-label={text.remove} onClick={() => { onFilesChange?.(row.id, []); onChange(rows.filter((item) => item.id !== row.id)); }}><X /></Button>
-        </div>;
-      })}
-      {!rows.length && <div className="px-3 py-4 text-center text-xs ">{text.emptyRows}</div>}
-    </Card>
-  </div>;
+function PairEditor({
+  rows,
+  label,
+  addLabel,
+  text,
+  keySuggestions,
+  valueSuggestionsByKey,
+  variables,
+  missingVariableLabel,
+  files,
+  onFilesChange,
+  onChange,
+}: {
+  rows: Pair[];
+  label: string;
+  addLabel: string;
+  text: Labels;
+  keySuggestions?: string[];
+  valueSuggestionsByKey?: Record<string, string[]>;
+  variables?: Record<string, string>;
+  missingVariableLabel?: string;
+  files?: Record<string, File[]>;
+  onFilesChange?: (pairId: string, files: File[]) => void;
+  onChange: (rows: Pair[]) => void;
+}) {
+  const typed = Boolean(onFilesChange);
+  const columns = typed
+    ? "grid min-w-[480px] grid-cols-[20px_minmax(5rem,1fr)_6.5rem_minmax(7rem,1.4fr)_minmax(5rem,1fr)_24px] gap-2 px-2"
+    : "grid min-w-[460px] grid-cols-[32px_minmax(6rem,1fr)_minmax(6rem,1fr)_minmax(6rem,1fr)_36px] gap-2 px-2";
+  const types = [
+    { value: "string", label: text.stringType },
+    { value: "integer", label: text.integerType },
+    { value: "number", label: text.numberType },
+    { value: "boolean", label: text.booleanType },
+    ...(files ? [{ value: "file", label: text.fileType }] : []),
+  ];
+  const update = (id: string, patch: Partial<Pair>) =>
+    onChange(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
+  return (
+    <div>
+      <Group mb="xs" justify="space-between" gap="xs">
+        <Text size="sm" fw={500}>
+          {label}
+        </Text>
+        <Group gap="xs">
+          {files && (
+            <Button
+              type="button"
+              size="xs"
+              variant="subtle"
+              leftSection={<FilePlus2 size={16} />}
+              onClick={() =>
+                onChange([...rows, { ...emptyPair(), fieldType: "file", multiple: true, required: true }])
+              }
+            >
+              {text.addFile}
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="xs"
+            variant="subtle"
+            leftSection={<Plus size={16} />}
+            onClick={() => onChange([...rows, emptyPair()])}
+          >
+            {addLabel}
+          </Button>
+        </Group>
+      </Group>
+      <Card withBorder className="overflow-x-auto">
+        <div className={`${columns} py-2 text-xs font-medium`}>
+          <span />
+          <span>{text.key}</span>
+          {typed && <span>{text.paramType}</span>}
+          <span>{text.value}</span>
+          <span>{text.description}</span>
+          <span />
+        </div>
+        {rows.map((row) => {
+          const valueSuggestions = valueSuggestionsByKey?.[row.key.trim().toLowerCase()];
+          return (
+            <div key={row.id} className={`${columns} items-center py-1`}>
+              <Checkbox
+                checked={row.enabled}
+                onChange={(event) => update(row.id, { enabled: event.currentTarget.checked })}
+                aria-label={text.add}
+              />
+              {keySuggestions ? (
+                <AutocompleteInput
+                  value={row.key}
+                  suggestions={keySuggestions}
+                  aria-label={text.key}
+                  placeholder={text.key}
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  onChange={(key) => update(row.id, { key })}
+                />
+              ) : (
+                <VariableInput
+                  variables={variables ?? {}}
+                  missingVariableLabel={missingVariableLabel ?? "Not set in the current environment"}
+                  placeholder={text.key}
+                  value={row.key}
+                  onChange={(event) => update(row.id, { key: event.target.value })}
+                />
+              )}
+              {typed && (
+                <Select
+                  aria-label={text.paramType}
+                  data={types}
+                  value={formType(row)}
+                  allowDeselect={false}
+                  onChange={(value) => {
+                    if (!value || value === formType(row)) return;
+                    const file = value === "file";
+                    const wasFile = row.fieldType === "file";
+                    if (wasFile) onFilesChange?.(row.id, []);
+                    update(row.id, {
+                      fieldType: file ? "file" : "text",
+                      valueType: file ? "string" : value,
+                      value: file || wasFile ? "" : row.value,
+                      multiple: file,
+                      required: file ? true : wasFile ? undefined : row.required,
+                      fileName: undefined,
+                      fileContentType: undefined,
+                    });
+                  }}
+                />
+              )}
+              {row.fieldType === "file" ? (
+                <div className="flex min-w-0 items-center gap-1">
+                  <FileButton
+                    inputProps={{
+                      onClick: (event) => {
+                        event.currentTarget.value = "";
+                      },
+                    }}
+                    multiple={row.multiple}
+                    onChange={(value) => {
+                      const selected: File[] = Array.isArray(value) ? value : value ? [value] : [];
+                      onFilesChange?.(row.id, selected);
+                      update(row.id, {
+                        fileName: selected.map((file) => file.name).join(", "),
+                        fileContentType: selected[0]?.type ?? "",
+                      });
+                    }}
+                  >
+                    {(props) => (
+                      <Button
+                        {...props}
+                        variant="outline"
+                        size="xs"
+                        miw={0}
+                        title={row.fileName || text.chooseFile}
+                      >
+                        {files?.[row.id]?.map((file) => file.name).join(", ") || text.chooseFile}
+                      </Button>
+                    )}
+                  </FileButton>
+                  {files?.[row.id]?.length ? (
+                    <ActionIcon
+                      variant="subtle"
+                      size="xs"
+                      aria-label={text.remove}
+                      onClick={() => {
+                        onFilesChange?.(row.id, []);
+                        update(row.id, { fileName: "", fileContentType: "" });
+                      }}
+                    >
+                      <X size={16} />
+                    </ActionIcon>
+                  ) : null}
+                </div>
+              ) : typed && formType(row) === "boolean" ? (
+                <Autocomplete
+                  data={["true", "false"]}
+                  value={row.value}
+                  placeholder={text.value}
+                  aria-label={text.value}
+                  error={!validFormValue(row, variables ?? {})}
+                  onChange={(value) => update(row.id, { value })}
+                />
+              ) : valueSuggestions ? (
+                <AutocompleteInput
+                  value={row.value}
+                  suggestions={valueSuggestions}
+                  aria-label={text.value}
+                  placeholder={text.value}
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  onChange={(value) => update(row.id, { value })}
+                />
+              ) : (
+                <VariableInput
+                  variables={variables ?? {}}
+                  missingVariableLabel={missingVariableLabel ?? "Not set in the current environment"}
+                  placeholder={text.value}
+                  error={typed && !validFormValue(row, variables ?? {})}
+                  inputMode={
+                    typed && formType(row) === "integer"
+                      ? "numeric"
+                      : typed && formType(row) === "number"
+                        ? "decimal"
+                        : undefined
+                  }
+                  value={row.value}
+                  onChange={(event) => update(row.id, { value: event.target.value })}
+                />
+              )}
+              <TextInput
+                placeholder={text.description}
+                value={row.description}
+                onChange={(event) => update(row.id, { description: event.target.value })}
+              />
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                aria-label={text.remove}
+                onClick={() => {
+                  onFilesChange?.(row.id, []);
+                  onChange(rows.filter((item) => item.id !== row.id));
+                }}
+              >
+                <X size={16} />
+              </ActionIcon>
+            </div>
+          );
+        })}
+        {!rows.length && <div className="px-3 py-4 text-center text-xs ">{text.emptyRows}</div>}
+      </Card>
+    </div>
+  );
 }
 
-function AutocompleteInput({ value, suggestions, onChange, variables, missingVariableLabel, className, title: _title, ...inputProps }: { value: string; suggestions: string[]; onChange: (value: string) => void; variables?: Record<string, string>; missingVariableLabel?: string; className?: string; placeholder?: string; title?: string; "aria-label"?: string }) {
-  const matches = suggestions.filter((suggestion) => suggestion.toLowerCase().includes(value.trim().toLowerCase()));
-  const hint = variableFieldHint(value, variables ?? {}, missingVariableLabel ?? "Not set in the current environment");
-  // Height auto-sizing overwrites the listbox's maxHeight during positioning.
-  return <VariableHint content={hint.title}><Combobox {...inputProps} className={className} freeform value={value} positioning={{ autoSize: "width", fallbackPositions: ["above"] }} listbox={{ style: { maxHeight: "min(240px, 40vh)", overflowY: "auto" } }} onChange={(event) => onChange(event.target.value)} onOptionSelect={(_, data) => { if (data.optionValue) onChange(data.optionValue); }}>{matches.map((suggestion) => <Option key={suggestion} value={suggestion} text={suggestion}>{suggestion}</Option>)}</Combobox></VariableHint>;
+function AutocompleteInput({
+  suggestions,
+  variables,
+  missingVariableLabel,
+  ...props
+}: {
+  value: string;
+  suggestions: string[];
+  onChange: (value: string) => void;
+  variables?: Record<string, string>;
+  missingVariableLabel?: string;
+  placeholder?: string;
+  "aria-label"?: string;
+}) {
+  const hint = variableFieldHint(
+    props.value,
+    variables ?? {},
+    missingVariableLabel ?? "Not set in the current environment",
+  );
+  return (
+    <VariableHint content={hint.title}>
+      <Autocomplete {...props} data={suggestions} maxDropdownHeight={240} />
+    </VariableHint>
+  );
 }

@@ -57,6 +57,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.GET("/tree", s.managementTree)
 	api.POST("/tree/move", s.moveTreeNode)
 	api.POST("/http/execute", s.executeHttpRequest)
+	api.POST("/http/openapi/import", s.importOpenAPI)
 	api.GET("/folders", s.listFolders)
 	api.POST("/folders", s.createFolder)
 	api.PUT("/folders/:id", s.updateFolder)
