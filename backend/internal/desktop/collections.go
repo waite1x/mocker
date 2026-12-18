@@ -110,14 +110,17 @@ func orderButtons(pos, count int, sibling func(int) bool, swap func(int)) {
 	}
 }
 
-func collections(store *mockapi.Store, tab *requestTab, save func(), open func(string, savedRequest), message *ui.Signal[string]) {
+type applySync func(mockapi.WorkspaceEdit, collection, collection) error
+
+func collections(store *mockapi.Store, tab *requestTab, save func(), open func(string, savedRequest), message *ui.Signal[string], syncTabs applySync) {
 	selected := tab.SavedRef["collectionId"]
 	destination := ""
 	revision := ui.NewSignal(0)
 	refresh := func() { revision.Update(func(n int) int { return n + 1 }) }
 	ui.DynamicOn(revision.Get, func(int) {
 		list := []collection{}
-		if err := store.ReadWorkspace("collections", &list); err != nil {
+		version, err := store.LoadWorkspace("collections", &list)
+		if err != nil {
 			ui.Text(err.Error())
 			return
 		}
@@ -132,7 +135,7 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 			names[item.ID] = item.Name
 		}
 		persist := func(next []collection) bool {
-			if err := store.WriteWorkspace("collections", next); err != nil {
+			if err := store.CommitWorkspace(mockapi.WorkspaceEdit{Before: version, After: next}); err != nil {
 				message.Set(err.Error())
 				refresh()
 				return false
@@ -261,8 +264,14 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 			})
 		}
 		openAPIControls(*group, destination, message, func(next collection) {
-			list[index] = next
-			persist(list)
+			updated := slices.Clone(list)
+			updated[index] = next
+			if err := syncTabs(mockapi.WorkspaceEdit{Before: version, After: updated}, *group, next); err != nil {
+				message.Set(err.Error())
+				refresh()
+				return
+			}
+			message.Set(tr("集合已保存"))
 		})
 		storeRequest := func(copyRequest bool) {
 			if strings.TrimSpace(tab.Request.Name) == "" {

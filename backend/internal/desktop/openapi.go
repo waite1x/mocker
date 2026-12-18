@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -86,6 +87,36 @@ func previewSpec(group collection, folderID string, source specSource, doc map[s
 	return &specPreview{next, result}, nil
 }
 
+// Preserve local edits as independent drafts when a sync replaces their source.
+func syncedTabs(tabs []requestTab, before, after collection) []requestTab {
+	old := make(map[string]draft)
+	next := make(map[string]draft)
+	for _, item := range before.Requests {
+		old[item.ID] = item.draft
+	}
+	for _, item := range after.Requests {
+		next[item.ID] = item.draft
+	}
+	result := slices.Clone(tabs)
+	for i, tab := range tabs {
+		if tab.SavedRef["collectionId"] != before.ID {
+			continue
+		}
+		id := tab.SavedRef["requestId"]
+		previous, existed := old[id]
+		updated, kept := next[id]
+		if !existed || (kept && reflect.DeepEqual(previous, updated)) {
+			continue
+		}
+		if !kept || !reflect.DeepEqual(previous, tab.Request) {
+			result[i].SavedRef = nil
+		} else {
+			result[i].Request = updated
+		}
+	}
+	return result
+}
+
 func openAPIControls(group collection, folderID string, message *ui.Signal[string], apply func(collection)) {
 	expanded := ui.NewSignal(false)
 	ui.Checkbox(expanded, tr("OpenAPI 导入与同步 · ")+group.paths()[folderID])
@@ -130,11 +161,15 @@ func openAPIControls(group collection, folderID string, message *ui.Signal[strin
 			preview.Set(nil)
 			busy.Set(true)
 			message.Set(tr("正在读取文档…"))
+			// Folder moves and request renames can run while the document loads.
+			snapshot := group
+			snapshot.Folders = slices.Clone(group.Folders)
+			snapshot.Requests = slices.Clone(group.Requests)
 			go func() {
 				doc, err := loadSpec(ctx, source, local)
 				var plan *specPreview
 				if err == nil {
-					plan, err = previewSpec(group, folderID, source, doc)
+					plan, err = previewSpec(snapshot, folderID, source, doc)
 				}
 				if ctx.Err() != nil {
 					return

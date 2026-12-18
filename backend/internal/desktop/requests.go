@@ -27,7 +27,8 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 	selected := ui.NewSignal(active)
 	var tabs []requestTab
 	var current string
-	if err := store.ReadWorkspace("tabs", &tabs); err != nil {
+	tabVersion, err := store.LoadWorkspace("tabs", &tabs)
+	if err != nil {
 		ui.Text(err.Error())
 		return
 	}
@@ -50,10 +51,27 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 			message.Set(err.Error())
 		}
 	}
+	saveTabs := func() bool {
+		if err := store.CommitWorkspace(mockapi.WorkspaceEdit{Before: tabVersion, After: tabs}); err != nil {
+			message.Set(err.Error())
+			return false
+		}
+		return true
+	}
+	syncTabs := func(edit mockapi.WorkspaceEdit, before, after collection) error {
+		next := syncedTabs(tabs, before, after)
+		if err := store.CommitWorkspace(edit, mockapi.WorkspaceEdit{Before: tabVersion, After: next}); err != nil {
+			return err
+		}
+		tabs = next
+		revision.Update(func(value int) int { return value + 1 })
+		return nil
+	}
 	show := func(index int) {
 		position = index
-		write("tabs", tabs)
-		write("active-tab", tabs[position].ID)
+		if saveTabs() {
+			write("active-tab", tabs[position].ID)
+		}
 		revision.Update(func(value int) int { return value + 1 })
 	}
 	row(func() {
@@ -102,7 +120,7 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 			tabs = append(tabs, next)
 			show(len(tabs) - 1)
 		}
-		requestEditor(store, tab, func() { write("tabs", tabs) }, func() environment { return byID[selected.Peek()] }, message, openSaved, func(entry historyEntry) {
+		requestEditor(store, tab, func() { saveTabs() }, func() environment { return byID[selected.Peek()] }, message, openSaved, syncTabs, func(entry historyEntry) {
 			for index, item := range tabs {
 				if item.SourceHistoryID == entry.ID {
 					show(index)
@@ -117,7 +135,7 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 	})
 }
 
-func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func() environment, message *ui.Signal[string], openSaved func(string, savedRequest), restore func(historyEntry)) {
+func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func() environment, message *ui.Signal[string], openSaved func(string, savedRequest), syncTabs applySync, restore func(historyEntry)) {
 	data := tab.Request
 	name, method, address := ui.NewSignal(data.Name), ui.NewSignal(data.Method), ui.NewSignal(data.URL)
 	params, headers, form := pairSignal(data.Params), pairSignal(data.Headers), pairSignal(data.FormParams)
@@ -256,7 +274,7 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 					}
 				})
 			case 5:
-				collections(store, tab, save, openSaved, message)
+				collections(store, tab, save, openSaved, message, syncTabs)
 			case 4:
 				ui.DynamicOn(historyVersion.Get, func(int) {
 					var entries []historyEntry

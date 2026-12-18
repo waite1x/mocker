@@ -81,11 +81,81 @@ func (s *Store) initHttpData() error {
 	return err
 }
 func (s *Store) ReadWorkspace(key string, destination any) error {
+	_, err := s.LoadWorkspace(key, destination)
+	return err
+}
+
+// WorkspaceSnapshot remembers the exact JSON read by an editor, including
+// fields owned by another client and the distinction between absent and null.
+type WorkspaceSnapshot struct {
+	project, key, raw string
+	found             bool
+}
+
+func (s *Store) LoadWorkspace(key string, destination any) (*WorkspaceSnapshot, error) {
 	value, found, err := s.getHttpData(s.projectID, key)
-	if err != nil || !found {
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		if err := json.Unmarshal([]byte(value), destination); err != nil {
+			return nil, err
+		}
+	}
+	return &WorkspaceSnapshot{s.projectID, key, value, found}, nil
+}
+
+type WorkspaceEdit struct {
+	Before *WorkspaceSnapshot
+	After  any
+}
+
+var ErrWorkspaceChanged = errors.New("workspace changed in another client, refresh before saving")
+
+// CommitWorkspace applies linked edits together or leaves all records intact.
+func (s *Store) CommitWorkspace(edits ...WorkspaceEdit) error {
+	values := make([]string, len(edits))
+	for i, edit := range edits {
+		if edit.Before == nil || edit.Before.project != s.projectID {
+			return ErrWorkspaceChanged
+		}
+		raw, err := json.Marshal(edit.After)
+		if err != nil {
+			return err
+		}
+		values[i] = string(raw)
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
 		return err
 	}
-	return json.Unmarshal([]byte(value), destination)
+	defer tx.Rollback()
+	for i, edit := range edits {
+		prev := edit.Before
+		var result sql.Result
+		if prev.found {
+			result, err = tx.Exec("UPDATE http_project_data SET value=?, updated_at=? WHERE project_id=? AND key=? AND value=?", values[i], nowString(), s.projectID, prev.key, prev.raw)
+		} else {
+			result, err = tx.Exec("INSERT INTO http_project_data(project_id,key,value,updated_at) VALUES(?,?,?,?) ON CONFLICT(project_id,key) DO NOTHING", s.projectID, prev.key, values[i], nowString())
+		}
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrWorkspaceChanged
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for i, edit := range edits {
+		edit.Before.raw, edit.Before.found = values[i], true
+	}
+	return nil
 }
 
 func (s *Store) WriteWorkspace(key string, value any) error {
