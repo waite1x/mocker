@@ -27,9 +27,10 @@ func TestNativeWorkspace(t *testing.T) {
 			t.Fatalf("%v %q", err, window.Texts())
 		}
 	}
+	click("新建")
 	click("项目名称")
 	window.Type("Desktop")
-	click("新建")
+	click("保存")
 	click("跟随系统")
 	click("深色")
 	if theme != "dark" {
@@ -80,6 +81,33 @@ func TestNativeWorkspace(t *testing.T) {
 	}
 	window.Resize(1220, 820)
 	click("请求日志")
+	for i := 0; i < 26; i++ {
+		if err := project.AddRequestLog(mockapi.RequestLog{Method: "GET", Path: "/orders", Status: 200}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := project.AddRequestLog(mockapi.RequestLog{Method: "POST", Path: "/missing", Status: 404}); err != nil {
+		t.Fatal(err)
+	}
+	click("刷新")
+	click("下一页")
+	if !slices.Contains(window.Texts(), "第 2 页 · 共 27 条") {
+		t.Fatal("log pagination failed")
+	}
+	click("路径或匹配规则")
+	window.Type("missing")
+	if !slices.Contains(window.Texts(), "第 1 页 · 共 1 条") {
+		t.Fatalf("failed to reset page on search: %q", window.Texts())
+	}
+	click("复制路径")
+	if window.Clipboard() != "/missing" {
+		t.Fatal("incorrect filtered path")
+	}
+	click("清空日志")
+	click("确认清空日志")
+	if !slices.Contains(window.Texts(), "第 1 页 · 共 0 条") {
+		t.Fatal("logs not cleared")
+	}
 	click("HTTP 请求")
 	click("新请求")
 	click("https://…")

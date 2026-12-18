@@ -28,7 +28,6 @@ func confirm(label string, run func()) {
 
 func logs(store *mockapi.Store, message *ui.Signal[string]) {
 	search, method, status := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
-	page := ui.NewSignal(1)
 	revision := ui.NewSignal(0)
 	row(func() {
 		ui.TextInput(search).Placeholder(tr("路径或匹配规则")).Style(layout.Width(170))
@@ -46,13 +45,13 @@ func logs(store *mockapi.Store, message *ui.Signal[string]) {
 				message.Set(err.Error())
 				return
 			}
-			page.Set(1)
 			revision.Update(func(value int) int { return value + 1 })
 		})
 	})
 	ui.Dynamic(func() {
 		query, verb, filter := search.Get(), method.Get(), status.Get()
 		revision.Get()
+		page := ui.NewSignal(1)
 		ui.Dynamic(func() {
 			current := page.Get()
 			data, err := store.ListRequestLogs(query, verb, filter, current, 25)

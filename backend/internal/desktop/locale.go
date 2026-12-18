@@ -22,6 +22,13 @@ func tr(key string) string {
 }
 
 var translations = map[string]struct{ english, traditional string }{
+	"查看全部": {"View all", "檢視全部"},
+	"访问项目的 Mock 地址后，请求记录会显示在这里。": {"Requests to this project's Mock URL will appear here.", "存取專案的 Mock 位址後，請求記錄會顯示在這裡。"},
+	"管理接口":             {"Manage endpoints", "管理介面"},
+	"打开请求工具":           {"Open HTTP client", "開啟請求工具"},
+	"已启用接口":            {"Active endpoints", "已啟用介面"},
+	"已启用响应":            {"Active responses", "已啟用回應"},
+	"请求总数":             {"Total requests", "請求總數"},
 	"字段 %s 的值不符合类型 %s": {"Invalid value for %s, expected %s", "欄位 %s 的值不符合類型 %s"},
 	"提取 URL 参数":        {"Extract URL parameters", "擷取 URL 參數"},
 	"语言":               {"Language", "語言"},
