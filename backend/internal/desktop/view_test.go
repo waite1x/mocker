@@ -95,6 +95,7 @@ func TestNativeWorkspace(t *testing.T) {
 	window.Type("paid")
 	window.Resize(1220, 1200)
 	click("保存响应")
+	previewWindow(t, window, "variant")
 	match, err := project.FindMatch(mockapi.MatchRequest{Method: "GET", Path: "/", Query: map[string][]string{"status": {"paid"}}})
 	if err != nil || match == nil || match.Variant.Name != "Paid" {
 		t.Fatalf("match %v %v", match, err)
@@ -172,6 +173,26 @@ func TestNativeWorkspace(t *testing.T) {
 	click("English")
 	click("简体中文")
 	click("概览")
+}
+
+func TestCodePaneEditing(t *testing.T) {
+	for _, readOnly := range []bool{false, true} {
+		var text *ui.Signal[string]
+		window := ui.NewTester(func() {
+			text = ui.NewSignal("")
+			codePane(text, "json", readOnly, 160)
+		}, 480, 200)
+		window.ClickAt(ui.Point{X: 95, Y: 12})
+		window.Type("42")
+		window.Frame()
+		want := "42"
+		if readOnly {
+			want = ""
+		}
+		if text.Peek() != want {
+			t.Fatalf("readOnly=%v, editor value %q", readOnly, text.Peek())
+		}
+	}
 }
 
 func TestGuidePreservesWildcards(t *testing.T) {

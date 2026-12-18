@@ -22,6 +22,9 @@ func tr(key string) string {
 }
 
 var translations = map[string]struct{ english, traditional string }{
+	"暂无匹配接口":   {"No matching endpoints", "沒有符合的介面"},
+	"接口配置":     {"Endpoint settings", "介面設定"},
+	"响应配置":     {"Response settings", "回應設定"},
 	"此操作无法撤销。": {"This action cannot be undone.", "此操作無法復原。"},
 	"方法":       {"Method", "方法"},
 	"路径":       {"Path", "路徑"},

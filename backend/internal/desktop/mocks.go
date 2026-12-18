@@ -41,8 +41,9 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 	revision := ui.NewSignal(0)
 	search := ui.NewSignal("")
 	method, state := ui.NewSignal(""), ui.NewSignal("")
-	row(func() {
-		ui.TextInput(search).Placeholder(tr("搜索接口")).Style(layout.Width(150))
+	width := ui.NewSignal(float32(260))
+	ui.Toolbar(func() {
+		ui.SearchField(search).Placeholder(tr("搜索接口")).Style(layout.Width(150))
 		ui.SelectNamed(method, append([]string{""}, methods...), func(value string) string {
 			if value == "" {
 				return tr("全部方法")
@@ -52,9 +53,10 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 		ui.SelectNamed(state, []string{"", "true", "false"}, func(value string) string {
 			return map[string]string{"": tr("全部"), "true": tr("启用"), "false": tr("停用")}[value]
 		})
+		ui.Spacer()
 		ui.Button(tr("新增接口")).OnClick(func() { selected.Set(selection{kind: "endpoint"}) })
 		ui.Button(tr("新建目录")).OnClick(func() { selected.Set(selection{kind: "folder"}) })
-	})
+	}).Style(layout.Width(layout.Fill))
 	ui.DynamicOn(revision.Get, func(int) {
 		tree, err := store.ManagementTree()
 		if err != nil {
@@ -62,9 +64,9 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 			return
 		}
 		ed := editor{store, tree, func(item selection) { message.Set(""); selected.Set(item) }, message, func() { revision.Update(func(value int) int { return value + 1 }) }}
-		ui.Row().Style(layout.Width(layout.Fill), layout.Grow(1), layout.Gap(16)).Children(func() {
-			ui.ScrollView().Style(layout.Width(245), layout.Height(layout.Fill), layout.Gap(6)).Children(func() {
-				row(func() {
+		ui.Split(width, func() {
+			ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8), layout.Padding(6), layout.Background(layout.Palette.Surface), layout.Radius(8)).Children(func() {
+				ui.Toolbar(func() {
 					ui.Button(tr("导入接口")).OnClick(func() { ed.importMocks(nil) })
 					ui.Button(tr("导出全部")).OnClick(ed.exportMocks)
 				})
@@ -78,11 +80,12 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 					for _, item := range list {
 						visible[item.ID] = true
 					}
-					ed.branch("", "", visible, 0)
+					ed.navigation(visible, selected)
 				})
 			})
+		}, func() {
 			ui.DynamicOn(selected.Get, func(item selection) {
-				ui.ScrollView().Style(layout.Grow(1), layout.Height(layout.Fill), layout.Gap(10)).Children(func() {
+				ui.ScrollView().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(10), layout.Padding(4, 12)).Children(func() {
 					switch item.kind {
 					case "endpoint":
 						ed.endpoint(item.id)
@@ -93,7 +96,7 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 					}
 				})
 			})
-		})
+		}).Limits(ui.SplitLimits{FirstMin: 180, FirstMax: 420, SecondMin: 415}).Style(layout.Width(layout.Fill), layout.Grow(1))
 	})
 }
 
@@ -116,32 +119,52 @@ func enabledLabel(enabled bool) string {
 	return tr("停用 · ")
 }
 
-func (ed *editor) branch(parent, owner string, visible map[string]bool, depth int) {
-	button := func(label string, item selection) {
-		ui.Button(label).Style(layout.MarginLeft(min(depth, 5) * 10)).OnClick(func() { ed.selectItem(item) })
+type mockNode struct {
+	key   selection
+	label string
+}
+
+func (ed *editor) navigation(visible map[string]bool, selected *ui.Signal[selection]) {
+	children := map[selection][]mockNode{}
+	parent := func(folder, owner string) selection {
+		if folder != "" {
+			return selection{"folder", folder, owner}
+		}
+		if owner != "" {
+			return selection{"endpoint", owner, ""}
+		}
+		return selection{}
 	}
 	for _, folder := range ed.tree.Folders {
-		if valueOf(folder.ParentID) != parent || valueOf(folder.ResponseEndpointID) != owner {
+		owner := valueOf(folder.ResponseEndpointID)
+		if owner != "" && !visible[owner] {
 			continue
 		}
-		button("▸ "+folder.Name, selection{"folder", folder.ID, owner})
-		ed.branch(folder.ID, owner, visible, depth+1)
+		p := parent(valueOf(folder.ParentID), owner)
+		children[p] = append(children[p], mockNode{selection{"folder", folder.ID, owner}, folder.Name})
 	}
-	for _, endpoint := range ed.tree.Endpoints {
-		if !visible[endpoint.ID] {
+	for _, e := range ed.tree.Endpoints {
+		if !visible[e.ID] {
 			continue
 		}
-		if owner == "" && valueOf(endpoint.FolderID) == parent {
-			button(enabledLabel(endpoint.Enabled)+endpoint.Method+" "+endpoint.Path, selection{"endpoint", endpoint.ID, ""})
-			ed.branch("", endpoint.ID, visible, depth+1)
-		} else if owner == endpoint.ID {
-			for _, variant := range endpoint.Variants {
-				if valueOf(variant.FolderID) == parent {
-					button(enabledLabel(variant.Enabled)+variant.Name, selection{"variant", variant.ID, owner})
-				}
-			}
+		p := parent(valueOf(e.FolderID), "")
+		children[p] = append(children[p], mockNode{selection{"endpoint", e.ID, ""}, enabledLabel(e.Enabled) + e.Method + " " + e.Path})
+		for _, v := range e.Variants {
+			p := parent(valueOf(v.FolderID), e.ID)
+			children[p] = append(children[p], mockNode{selection{"variant", v.ID, e.ID}, enabledLabel(v.Enabled) + v.Name})
 		}
 	}
+	roots := children[selection{}]
+	if len(roots) == 0 {
+		ui.Text(tr("暂无匹配接口")).Style(layout.TextColor(layout.Palette.TextMuted), layout.Padding(10))
+		return
+	}
+	ui.Tree(roots, func(n mockNode) selection { return n.key }, func(n mockNode) []mockNode { return children[n.key] }, func(n mockNode, _ ui.TreeRow) {
+		if n.key.kind == "folder" {
+			ui.Icon(folderIcon).Style(layout.Width(16), layout.Height(16))
+		}
+		ui.Text(n.label).Style(layout.SingleLine(true))
+	}).Select(selected).Expanded(ui.NewSet(slices.Collect(maps.Keys(children))...)).RowHeight(32).RowLabel(func(n mockNode) string { return n.label }).Label(tr("Mock 接口")).Style(layout.Grow(1), layout.Width(layout.Fill))
 }
 
 func (ed *editor) destination(owner, current, exclude string) *ui.Signal[string] {
@@ -228,12 +251,13 @@ func (ed *editor) endpoint(id string) {
 	}
 	name, method, path, description := ui.NewSignal(data.Name), ui.NewSignal(data.Method), ui.NewSignal(data.Path), ui.NewSignal(data.Description)
 	enabled := ui.NewSignal(data.Enabled)
-	ui.TextInput(name).Placeholder(tr("接口名称"))
+	ui.Text(tr("接口配置")).Style(layout.FontSize(19))
+	ui.TextInput(name).Placeholder(tr("接口名称")).Style(layout.Width(layout.Fill))
 	row(func() {
 		ui.Select(method, methods)
 		ui.TextInput(path).Placeholder("/users/:id").Style(layout.Width(230))
 	})
-	ui.TextInput(description).Placeholder(tr("描述"))
+	ui.TextInput(description).Placeholder(tr("描述")).Style(layout.Width(layout.Fill))
 	folder := ed.destination("", valueOf(data.FolderID), "")
 	ui.Checkbox(enabled, tr("启用"))
 	ui.PrimaryButton(tr("保存接口")).OnClick(func() {
@@ -296,18 +320,21 @@ func conditionFields(label string, initial []mockapi.MatchCondition, match bool)
 		appendRow(item)
 	}
 	count := ui.NewSignal(len(rows))
-	ui.Button(tr("添加") + label).OnClick(func() {
-		appendRow(mockapi.MatchCondition{Operator: "equals"})
-		count.Set(len(rows))
+	ui.Toolbar(func() {
+		ui.Button(tr("添加") + label).OnClick(func() {
+			appendRow(mockapi.MatchCondition{Operator: "equals"})
+			count.Set(len(rows))
+		})
+		ui.Badge(func() string { return strconv.Itoa(count.Get()) })
 	})
 	ui.DynamicOn(count.Get, func(int) {
 		for index, item := range rows {
-			row(func() {
-				ui.TextInput(item.key).Placeholder(label + tr("字段")).Style(layout.Width(125))
+			ui.Row().Style(layout.Width(layout.Fill), layout.Gap(6), layout.Align(layout.Center)).Children(func() {
+				ui.TextInput(item.key).Placeholder(label+tr("字段")).Style(layout.Width(0), layout.Grow(1))
 				if match {
 					ui.Select(item.operator, []string{"equals", "contains", "regex", "exists"}).Style(layout.Width(105))
 				}
-				ui.TextInput(item.value).Placeholder(label + tr("值")).Style(layout.Width(125)).Disabled(func() bool { return item.operator.Get() == "exists" })
+				ui.TextInput(item.value).Placeholder(label+tr("值")).Style(layout.Width(0), layout.Grow(1)).Disabled(func() bool { return item.operator.Get() == "exists" })
 				ui.Button(tr("移除")).OnClick(func() {
 					rows = slices.Delete(rows, index, index+1)
 					count.Set(len(rows))
@@ -341,10 +368,12 @@ func (ed *editor) variant(item selection) {
 	name, enabled := ui.NewSignal(data.Name), ui.NewSignal(data.Enabled)
 	status, kind, format := ui.NewSignal(strconv.Itoa(data.Status)), ui.NewSignal(data.ResponseType), ui.NewSignal(data.BodyFormat)
 	body := ui.NewSignal(data.ResponseBody)
-	ui.TextInput(name).Placeholder(tr("响应名称"))
+	ui.Text(tr("响应配置")).Style(layout.FontSize(19))
+	ui.TextInput(name).Placeholder(tr("响应名称")).Style(layout.Width(layout.Fill))
 	folder := ed.destination(item.endpoint, valueOf(data.FolderID), "")
 	row(func() {
 		ui.Checkbox(enabled, tr("启用"))
+		ui.Text(tr("状态码"))
 		ui.TextInput(status).Style(layout.Width(70))
 		ui.Select(kind, []string{"json", "xml", "text", "empty", "file"})
 	})
@@ -371,7 +400,7 @@ func (ed *editor) variant(item selection) {
 				return file.Name
 			})
 		} else if value != "empty" {
-			ui.TextArea(body).Style(layout.Width(layout.Fill), layout.Height(150))
+			codePane(body, value, false, 165)
 		}
 	})
 	ui.PrimaryButton(tr("保存响应")).OnClick(func() {

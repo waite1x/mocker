@@ -270,7 +270,7 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 					case "form-urlencoded":
 						pairEditor(form, nil, message, true)
 					case "json", "xml", "text":
-						ui.TextArea(body).Style(layout.Height(180), layout.Width(layout.Fill))
+						codePane(body, kind, false, 180)
 					}
 				})
 			case 5:
@@ -322,7 +322,11 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 					content = buffer.String()
 				}
 			}
-			ui.TextArea(ui.NewSignal(content)).Style(layout.Height(180), layout.Width(layout.Fill))
+			language := "text"
+			if json.Valid([]byte(content)) {
+				language = "json"
+			}
+			codePane(ui.NewSignal(content), language, true, 180)
 		})
 	})
 }

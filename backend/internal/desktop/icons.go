@@ -7,6 +7,7 @@ func navigationIcon(path string) *ui.SVG {
 }
 
 var (
+	folderIcon   = navigationIcon("M3 5h7l2 2h9v12H3z")
 	overviewIcon = navigationIcon("M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z")
 	routesIcon   = navigationIcon("M3 3h6v6H3z M15 4h6v5h-6z M15 15h6v5h-6z M6 9v8h9 M9 6h6")
 	logsIcon     = navigationIcon("M4 3h16v18H4z M8 8h8 M8 12h8 M8 16h5")
