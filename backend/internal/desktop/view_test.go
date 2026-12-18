@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"image/png"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -10,6 +12,23 @@ import (
 	"github.com/waite1x/mocker/internal/application"
 	"github.com/waite1x/mocker/internal/mockapi"
 )
+
+// Set MOCK_UI_PREVIEWS to an existing directory to inspect native layouts.
+func previewWindow(t *testing.T, window *ui.Tester, name string) {
+	t.Helper()
+	dir := os.Getenv("MOCK_UI_PREVIEWS")
+	if dir == "" {
+		return
+	}
+	out, err := os.Create(filepath.Join(dir, name+".png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := png.Encode(out, window.Image()); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestNativeWorkspace(t *testing.T) {
 	store, err := mockapi.OpenStore(filepath.Join(t.TempDir(), "native.sqlite"))
@@ -54,6 +73,7 @@ func TestNativeWorkspace(t *testing.T) {
 		t.Fatal("wrong project URL")
 	}
 	click("Mock 接口")
+	previewWindow(t, window, "mocks")
 	click("接口名称")
 	window.Type("Orders")
 	click("保存接口")
@@ -90,6 +110,8 @@ func TestNativeWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("刷新")
+	window.Resize(900, 600)
+	previewWindow(t, window, "logs")
 	click("下一页")
 	if !slices.Contains(window.Texts(), "第 2 页 · 共 27 条") {
 		t.Fatal("log pagination failed")
@@ -109,6 +131,8 @@ func TestNativeWorkspace(t *testing.T) {
 		t.Fatal("logs not cleared")
 	}
 	click("HTTP 请求")
+	window.Resize(1220, 820)
+	previewWindow(t, window, "http")
 	click("新请求")
 	click("https://…")
 	window.Type("https://example.org/orders")
@@ -127,6 +151,7 @@ func TestNativeWorkspace(t *testing.T) {
 		t.Fatalf("collections %v %v", groups, err)
 	}
 	click("环境")
+	previewWindow(t, window, "environment")
 	click("新增环境")
 	click("添加字段")
 	click("保存")

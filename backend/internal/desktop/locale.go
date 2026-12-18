@@ -22,7 +22,14 @@ func tr(key string) string {
 }
 
 var translations = map[string]struct{ english, traditional string }{
-	"查看全部": {"View all", "檢視全部"},
+	"此操作无法撤销。": {"This action cannot be undone.", "此操作無法復原。"},
+	"方法":       {"Method", "方法"},
+	"路径":       {"Path", "路徑"},
+	"状态码":      {"Status", "狀態碼"},
+	"匹配规则":     {"Matched rule", "比對規則"},
+	"耗时":       {"Duration", "耗時"},
+	"时间":       {"Time", "時間"},
+	"查看全部":     {"View all", "檢視全部"},
 	"访问项目的 Mock 地址后，请求记录会显示在这里。": {"Requests to this project's Mock URL will appear here.", "存取專案的 Mock 位址後，請求記錄會顯示在這裡。"},
 	"管理接口":             {"Manage endpoints", "管理介面"},
 	"打开请求工具":           {"Open HTTP client", "開啟請求工具"},
