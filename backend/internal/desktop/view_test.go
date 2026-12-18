@@ -16,7 +16,9 @@ func TestNativeWorkspace(t *testing.T) {
 	}
 	defer store.Close()
 	app := &application.Application{Store: store, Config: mockapi.Config{Port: "3000", MockPrefix: "/mock"}}
-	window := ui.NewTester(func() { View(app) }, 1220, 820)
+	var theme string
+	render := func() { View(app, func(value string) { theme = value }) }
+	window := ui.NewTester(render, 1220, 820)
 	click := func(label string) {
 		t.Helper()
 		if err := window.Click(label); err != nil {
@@ -26,6 +28,16 @@ func TestNativeWorkspace(t *testing.T) {
 	click("项目名称")
 	window.Type("Desktop")
 	click("新建")
+	click("跟随系统")
+	click("深色")
+	if theme != "dark" {
+		t.Fatalf("theme %q", theme)
+	}
+	theme = ""
+	window = ui.NewTester(render, 1220, 820)
+	if theme != "dark" {
+		t.Fatalf("restored theme %q", theme)
+	}
 	projects, err := store.ListProjects()
 	if err != nil || len(projects) != 2 || projects[1].Name != "Desktop" {
 		t.Fatalf("projects %v: %v", projects, err)

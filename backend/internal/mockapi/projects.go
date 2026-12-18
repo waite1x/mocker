@@ -125,7 +125,7 @@ func (s *Store) listHttpData(projectID string) (map[string]string, error) {
 	return result, rows.Err()
 }
 
-func (s *Store) listAppSettings() (map[string]string, error) {
+func (s *Store) ListAppSettings() (map[string]string, error) {
 	rows, err := s.db.Query("SELECT key,value FROM app_settings")
 	if err != nil {
 		return nil, err
@@ -142,13 +142,13 @@ func (s *Store) listAppSettings() (map[string]string, error) {
 	return result, rows.Err()
 }
 
-func (s *Store) putAppSetting(key, value string) error {
+func (s *Store) PutAppSetting(key, value string) error {
 	_, err := s.db.Exec("INSERT INTO app_settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at", key, value, nowString())
 	return err
 }
 
 func (s *Server) getAppSettings(c *gin.Context) {
-	data, err := s.store.listAppSettings()
+	data, err := s.store.ListAppSettings()
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Application settings unavailable"})
 		return
@@ -169,7 +169,7 @@ func (s *Server) putAppSetting(c *gin.Context) {
 		writeFailure(c, err)
 		return
 	}
-	if err := s.store.putAppSetting(key, body.Value); err != nil {
+	if err := s.store.PutAppSetting(key, body.Value); err != nil {
 		c.JSON(500, gin.H{"error": "Application settings unavailable"})
 		return
 	}

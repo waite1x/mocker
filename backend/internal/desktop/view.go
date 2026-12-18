@@ -37,10 +37,27 @@ func mockAddress(config mockapi.Config, id string) string {
 	return "http://" + net.JoinHostPort(host, config.Port) + base + "/" + prefix + "/" + id
 }
 
-func View(app *application.Application) {
-	selected := ui.NewSignal("")
+func View(app *application.Application, applyTheme func(string)) {
+	settings, err := app.Store.ListAppSettings()
+	if err != nil {
+		ui.Text(err.Error())
+		return
+	}
+	selected := ui.NewSignal(settings["desktop-active-project"])
+	source := settings["theme"]
+	if source != "light" && source != "dark" {
+		source = "system"
+	}
+	applyTheme(source)
 	revision := ui.NewSignal(0)
 	message := ui.NewSignal("")
+	selectProject := func(id string) {
+		if err := app.Store.PutAppSetting("desktop-active-project", id); err != nil {
+			message.Set(err.Error())
+			return
+		}
+		selected.Set(id)
+	}
 	page := ui.NewSignal(0)
 	refresh := func() { revision.Update(func(value int) int { return value + 1 }) }
 	ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Padding(20), layout.Gap(14)).Children(func() {
@@ -67,7 +84,7 @@ func View(app *application.Application) {
 				ui.ScrollView().Style(layout.Width(190), layout.Gap(8), layout.Height(layout.Fill)).Children(func() {
 					ui.Text("项目")
 					for _, project := range projects {
-						ui.Button(project.Name).Disabled(project.ID == active.ID).OnClick(func() { selected.Set(project.ID) })
+						ui.Button(project.Name).Disabled(project.ID == active.ID).OnClick(func() { selectProject(project.ID) })
 					}
 					name := ui.NewSignal("")
 					ui.TextInput(name).Placeholder("项目名称")
@@ -78,12 +95,26 @@ func View(app *application.Application) {
 							return
 						}
 						message.Set("")
-						selected.Set(project.ID)
+						selectProject(project.ID)
 						refresh()
 					}
 					ui.Row().Style(layout.Gap(8)).Children(func() {
 						ui.PrimaryButton("新建").OnClick(func() { save("") })
 						ui.Button("重命名").OnClick(func() { save(active.ID) })
+					})
+					ui.Text("主题")
+					theme := ui.NewSignal(source)
+					ui.SelectNamed(theme, []string{"system", "light", "dark"}, func(value string) string {
+						return map[string]string{"system": "跟随系统", "light": "浅色", "dark": "深色"}[value]
+					}).OnChange(func() {
+						next := theme.Peek()
+						if err := app.Store.PutAppSetting("theme", next); err != nil {
+							theme.Set(source)
+							message.Set(err.Error())
+							return
+						}
+						source = next
+						applyTheme(next)
 					})
 				})
 				store, err := app.Store.ProjectStore(active.ID)
