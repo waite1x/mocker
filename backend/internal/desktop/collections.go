@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -57,6 +58,56 @@ func (group collection) paths() map[string]string {
 		paths[folder.ID] = strings.Join(parts, " / ")
 	}
 	return paths
+}
+
+// Web orders folders and requests separately within each parent.
+func sortChildren[T any](items []T, location func(*T) (string, *int)) {
+	slices.SortStableFunc(items, func(a, b T) int {
+		ap, ao := location(&a)
+		bp, bo := location(&b)
+		return cmp.Or(cmp.Compare(ap, bp), cmp.Compare(*ao, *bo))
+	})
+	last, order := "", 0
+	for i := range items {
+		parent, rank := location(&items[i])
+		if last != parent {
+			last, order = parent, 0
+		}
+		*rank = order
+		order++
+	}
+}
+
+func (group *collection) sortTree() {
+	sortChildren(group.Folders, func(f *requestFolder) (string, *int) { return f.ParentID, &f.Order })
+	sortChildren(group.Requests, func(r *savedRequest) (string, *int) { return r.FolderID, &r.Order })
+}
+
+func (group collection) validParents(id string) []string {
+	parents := map[string]string{}
+	for _, f := range group.Folders {
+		parents[f.ID] = f.ParentID
+	}
+	options := []string{""}
+	for _, f := range group.Folders {
+		current := f.ID
+		for depth := 0; current != "" && current != id && depth < len(parents); depth++ {
+			current = parents[current]
+		}
+		if current == "" {
+			options = append(options, f.ID)
+		}
+	}
+	return options
+}
+
+func orderButtons(pos, count int, sibling func(int) bool, swap func(int)) {
+	if pos > 0 && sibling(pos-1) {
+		ui.Button("上移").OnClick(func() { swap(pos - 1) })
+	}
+	if pos+1 < count && sibling(pos+1) {
+		ui.Button("下移").OnClick(func() { swap(pos + 1) })
+	}
 }
 
 func collections(store *mockapi.Store, tab *requestTab, save func(), open func(string, savedRequest), message *ui.Signal[string]) {
@@ -119,6 +170,7 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 			return
 		}
 		group := &list[index]
+		group.sortTree()
 		selected = group.ID
 		choice := ui.NewSignal(selected)
 		row(func() {
@@ -188,6 +240,26 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 				})
 			}
 		})
+		for i, f := range group.Folders {
+			if f.ID != destination {
+				continue
+			}
+			row(func() {
+				fs := group.Folders
+				orderButtons(i, len(fs), func(j int) bool { return fs[j].ParentID == f.ParentID }, func(j int) {
+					fs[i].Order, fs[j].Order = fs[j].Order, fs[i].Order
+					persist(list)
+				})
+				parent := ui.NewSignal(f.ParentID)
+				ui.SelectNamed(parent, group.validParents(f.ID), func(id string) string { return paths[id] })
+				ui.Button("更改父目录").OnClick(func() {
+					if parent.Peek() != f.ParentID {
+						fs[i].ParentID, fs[i].Order = parent.Peek(), len(fs)
+						persist(list)
+					}
+				})
+			})
+		}
 		openAPIControls(*group, destination, message, func(next collection) {
 			list[index] = next
 			persist(list)
@@ -237,8 +309,16 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 				row(func() {
 					ui.Text(paths[item.FolderID])
 					ui.Button(item.Method + "  " + item.Name).OnClick(func() { open(group.ID, item) })
+					rs := group.Requests
+					orderButtons(pos, len(rs), func(j int) bool { return rs[j].FolderID == item.FolderID }, func(j int) {
+						rs[pos].Order, rs[j].Order = rs[j].Order, rs[pos].Order
+						persist(list)
+					})
 					if item.FolderID != destination {
-						ui.Button("移入所选目录").OnClick(func() { group.Requests[pos].FolderID = destination; persist(list) })
+						ui.Button("移入所选目录").OnClick(func() {
+							rs[pos].FolderID, rs[pos].Order = destination, len(rs)
+							persist(list)
+						})
 					}
 					confirm("删除请求", func() {
 						group.Requests = slices.Delete(group.Requests, pos, pos+1)
