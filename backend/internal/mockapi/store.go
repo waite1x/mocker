@@ -15,9 +15,25 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db        *sql.DB
+	path      string
+	projectID string
+}
 
 func OpenStore(path string) (*Store, error) {
+	root, err := openDatabase(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := root.initProjects(); err != nil {
+		root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+func openDatabase(path string) (*Store, error) {
 	if path == "" {
 		path = "data/mock-api.sqlite"
 	}
@@ -39,7 +55,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	store := &Store{db: db}
+	store := &Store{db: db, path: abs}
 	if err := store.initialize(); err != nil {
 		db.Close()
 		return nil, err
@@ -53,14 +69,14 @@ func (s *Store) initialize() error {
 	statements := []string{
 		`PRAGMA foreign_keys = ON`,
 		`PRAGMA busy_timeout = 5000`,
-		`CREATE TABLE IF NOT EXISTS mock_endpoints (id TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, method TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(method, path))`,
+		`CREATE TABLE IF NOT EXISTS mock_endpoints (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, method TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id, method, path))`,
 		`CREATE INDEX IF NOT EXISTS idx_mock_endpoints_order ON mock_endpoints(created_at ASC)`,
-		`CREATE TABLE IF NOT EXISTS mock_folders (id TEXT PRIMARY KEY, parent_id TEXT REFERENCES mock_folders(id) ON DELETE SET NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS mock_folders (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', parent_id TEXT REFERENCES mock_folders(id) ON DELETE SET NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_mock_folders_parent ON mock_folders(parent_id,name)`,
-		`CREATE TABLE IF NOT EXISTS mock_variants (id TEXT PRIMARY KEY, endpoint_id TEXT NOT NULL REFERENCES mock_endpoints(id) ON DELETE CASCADE, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS mock_variants (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', endpoint_id TEXT NOT NULL REFERENCES mock_endpoints(id) ON DELETE CASCADE, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, position INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_mock_variants_order ON mock_variants(endpoint_id, position, created_at)`,
 		`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`,
-		`CREATE TABLE IF NOT EXISTS request_logs (id TEXT PRIMARY KEY, method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, matched_rule_id TEXT, matched_rule_name TEXT, duration_ms INTEGER NOT NULL, created_at TEXT NOT NULL)`,
+		`CREATE TABLE IF NOT EXISTS request_logs (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', method TEXT NOT NULL, path TEXT NOT NULL, status INTEGER NOT NULL, matched_rule_id TEXT, matched_rule_name TEXT, duration_ms INTEGER NOT NULL, created_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_request_logs_created ON request_logs(created_at DESC)`,
 	}
 	for _, statement := range statements {
@@ -77,7 +93,10 @@ func (s *Store) initialize() error {
 	if err := s.migrateEndpointChildFolders(); err != nil {
 		return err
 	}
-	return s.migrateVariantFolders()
+	if err := s.migrateVariantFolders(); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Store) migrateFolders() error {
@@ -265,7 +284,7 @@ func (s *Store) ListEndpointsInFolder(search, method, enabled, folderID string) 
 }
 
 func (s *Store) listEndpoints(search, method, enabled string, folderID *string) ([]Endpoint, error) {
-	where, args := []string{}, []any{}
+	where, args := []string{"e.project_id=?"}, []any{s.projectID}
 	if search != "" {
 		q := "%" + strings.ReplaceAll(search[:min(len(search), 200)], "%", "\\%") + "%"
 		where = append(where, `(e.name LIKE ? ESCAPE '\' OR e.path LIKE ? ESCAPE '\' OR e.description LIKE ? ESCAPE '\')`)
@@ -287,7 +306,7 @@ func (s *Store) listEndpoints(search, method, enabled string, folderID *string) 
 			args = append(args, *folderID)
 		}
 	}
-	query := `SELECT e.id,e.name,e.description,e.enabled,e.method,e.path,e.folder_id,e.created_at,e.updated_at,COUNT(v.id),COALESCE(SUM(CASE WHEN v.enabled=1 THEN 1 ELSE 0 END),0) FROM mock_endpoints e LEFT JOIN mock_variants v ON v.endpoint_id=e.id`
+	query := `SELECT e.id,e.name,e.description,e.enabled,e.method,e.path,e.folder_id,e.created_at,e.updated_at,COUNT(v.id),COALESCE(SUM(CASE WHEN v.enabled=1 THEN 1 ELSE 0 END),0) FROM mock_endpoints e LEFT JOIN mock_variants v ON v.project_id=e.project_id AND v.endpoint_id=e.id`
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
@@ -309,7 +328,7 @@ func (s *Store) listEndpoints(search, method, enabled string, folderID *string) 
 }
 
 func (s *Store) ListFolders() ([]Folder, error) {
-	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.folder_id=f.id),(SELECT COUNT(*) FROM mock_variants v WHERE v.folder_id=f.id) FROM mock_folders f ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.name,f.rowid`)
+	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.project_id=f.project_id AND e.folder_id=f.id),(SELECT COUNT(*) FROM mock_variants v WHERE v.project_id=f.project_id AND v.folder_id=f.id) FROM mock_folders f WHERE f.project_id=? ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.name,f.rowid`, s.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -356,7 +375,7 @@ func (s *Store) ListFolders() ([]Folder, error) {
 
 func (s *Store) FolderExists(id string) (bool, error) {
 	var exists int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, id).Scan(&exists)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, id).Scan(&exists)
 	return exists > 0, err
 }
 
@@ -366,7 +385,7 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 	}
 	if input.ParentID != nil && *input.ParentID != "" {
 		var exists int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, *input.ParentID).Scan(&exists); err != nil {
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, *input.ParentID).Scan(&exists); err != nil {
 			return Folder{}, err
 		}
 		if exists == 0 {
@@ -377,7 +396,7 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 	}
 	if input.ParentEndpointID != nil && *input.ParentEndpointID != "" {
 		var exists int
-		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE id=?`, *input.ParentEndpointID).Scan(&exists); err != nil {
+		if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, *input.ParentEndpointID).Scan(&exists); err != nil {
 			return Folder{}, err
 		}
 		if exists == 0 {
@@ -387,7 +406,7 @@ func (s *Store) CreateFolder(input FolderInput) (Folder, error) {
 		input.ParentEndpointID = nil
 	}
 	now, id := nowString(), uuid.NewString()
-	if _, err := s.db.Exec(`INSERT INTO mock_folders(id,parent_id,parent_endpoint_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)`, id, input.ParentID, input.ParentEndpointID, input.Name, now, now); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO mock_folders(project_id,id,parent_id,parent_endpoint_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`, s.projectID, id, input.ParentID, input.ParentEndpointID, input.Name, now, now); err != nil {
 		return Folder{}, err
 	}
 	return Folder{ID: id, ParentID: input.ParentID, ParentEndpointID: input.ParentEndpointID, Name: input.Name, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, nil
@@ -408,20 +427,20 @@ func (s *Store) FolderBelongsToEndpoint(folderID, endpointID string) (bool, erro
 }
 
 func (s *Store) FolderResponseOwner(folderID string) (*string, error) {
-	return folderResponseOwner(s.db, folderID)
+	return s.folderResponseOwner(s.db, folderID)
 }
 
 type queryRower interface {
 	QueryRow(string, ...any) *sql.Row
 }
 
-func folderResponseOwner(query queryRower, folderID string) (*string, error) {
+func (s *Store) folderResponseOwner(query queryRower, folderID string) (*string, error) {
 	var ownerID sql.NullString
 	err := query.QueryRow(`WITH RECURSIVE ancestors(id,parent_id,parent_endpoint_id) AS (
-		SELECT id,parent_id,parent_endpoint_id FROM mock_folders WHERE id=?
+		SELECT id,parent_id,parent_endpoint_id FROM mock_folders WHERE project_id=? AND id=?
 		UNION ALL
-		SELECT f.id,f.parent_id,f.parent_endpoint_id FROM mock_folders f JOIN ancestors a ON f.id=a.parent_id
-	) SELECT parent_endpoint_id FROM ancestors WHERE parent_endpoint_id IS NOT NULL LIMIT 1`, folderID).Scan(&ownerID)
+		SELECT f.id,f.parent_id,f.parent_endpoint_id FROM mock_folders f JOIN ancestors a ON f.id=a.parent_id WHERE f.project_id=?
+	) SELECT parent_endpoint_id FROM ancestors WHERE parent_endpoint_id IS NOT NULL LIMIT 1`, s.projectID, folderID, s.projectID).Scan(&ownerID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -435,7 +454,7 @@ func folderResponseOwner(query queryRower, folderID string) (*string, error) {
 }
 
 func (s *Store) RenameFolder(id, name string) (bool, error) {
-	result, err := s.db.Exec(`UPDATE mock_folders SET name=?,updated_at=? WHERE id=?`, name, nowString(), id)
+	result, err := s.db.Exec(`UPDATE mock_folders SET name=?,updated_at=? WHERE id=? AND project_id=?`, name, nowString(), id, s.projectID)
 	return affected(result, err)
 }
 
@@ -445,7 +464,7 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 		return false, err
 	}
 	var parentID, parentEndpointID sql.NullString
-	if err := tx.QueryRow(`SELECT parent_id,parent_endpoint_id FROM mock_folders WHERE id=?`, id).Scan(&parentID, &parentEndpointID); errors.Is(err, sql.ErrNoRows) {
+	if err := tx.QueryRow(`SELECT parent_id,parent_endpoint_id FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, id).Scan(&parentID, &parentEndpointID); errors.Is(err, sql.ErrNoRows) {
 		tx.Rollback()
 		return false, nil
 	} else if err != nil {
@@ -456,13 +475,13 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 	if parentID.Valid {
 		promotedFolderParent = parentID.String
 		endpointFolderID = parentID.String
-		ownerID, err := folderResponseOwner(tx, parentID.String)
+		ownerID, err := s.folderResponseOwner(tx, parentID.String)
 		if err != nil {
 			tx.Rollback()
 			return false, err
 		}
 		if ownerID != nil {
-			if _, err := tx.Exec(`UPDATE mock_variants SET folder_id=? WHERE folder_id=?`, parentID.String, id); err != nil {
+			if _, err := tx.Exec(`UPDATE mock_variants SET folder_id=? WHERE folder_id=? AND project_id=?`, parentID.String, id, s.projectID); err != nil {
 				tx.Rollback()
 				return false, err
 			}
@@ -470,7 +489,7 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 	} else if parentEndpointID.Valid {
 		promotedEndpointParent = parentEndpointID.String
 		var parentFolderID sql.NullString
-		if err := tx.QueryRow(`SELECT folder_id FROM mock_endpoints WHERE id=?`, parentEndpointID.String).Scan(&parentFolderID); err != nil {
+		if err := tx.QueryRow(`SELECT folder_id FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, parentEndpointID.String).Scan(&parentFolderID); err != nil {
 			tx.Rollback()
 			return false, err
 		}
@@ -478,15 +497,15 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 			endpointFolderID = parentFolderID.String
 		}
 	}
-	if _, err := tx.Exec(`UPDATE mock_endpoints SET folder_id=? WHERE folder_id=?`, endpointFolderID, id); err != nil {
+	if _, err := tx.Exec(`UPDATE mock_endpoints SET folder_id=? WHERE folder_id=? AND project_id=?`, endpointFolderID, id, s.projectID); err != nil {
 		tx.Rollback()
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=?,updated_at=? WHERE parent_id=?`, promotedFolderParent, promotedEndpointParent, nowString(), id); err != nil {
+	if _, err := tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=?,updated_at=? WHERE parent_id=? AND project_id=?`, promotedFolderParent, promotedEndpointParent, nowString(), id, s.projectID); err != nil {
 		tx.Rollback()
 		return false, err
 	}
-	result, err := tx.Exec(`DELETE FROM mock_folders WHERE id=?`, id)
+	result, err := tx.Exec(`DELETE FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, id)
 	if err != nil {
 		tx.Rollback()
 		return false, err
@@ -542,17 +561,17 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 	case "endpoint":
 		var exists int
 		var current sql.NullString
-		if err := tx.QueryRow(`SELECT folder_id FROM mock_endpoints WHERE id=?`, input.ID).Scan(&current); err != nil {
+		if err := tx.QueryRow(`SELECT folder_id FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, input.ID).Scan(&current); err != nil {
 			return false, err
 		}
 		if input.ParentType == "root" {
 			if !current.Valid {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=NULL,updated_at=? WHERE id=?`, nowString(), input.ID)
+			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=NULL,updated_at=? WHERE id=? AND project_id=?`, nowString(), input.ID, s.projectID)
 		} else if input.ParentType == "folder" {
 			var owner *string
-			owner, err = folderResponseOwner(tx, input.ParentID)
+			owner, err = s.folderResponseOwner(tx, input.ParentID)
 			if err != nil {
 				return false, err
 			}
@@ -562,22 +581,22 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 			if current.Valid && current.String == input.ParentID {
 				return false, nil
 			}
-			if err = tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, input.ParentID).Scan(&exists); err != nil {
+			if err = tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, input.ParentID).Scan(&exists); err != nil {
 				return false, err
 			}
 			if exists == 0 {
 				return false, sql.ErrNoRows
 			}
-			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=?,updated_at=? WHERE id=?`, input.ParentID, nowString(), input.ID)
+			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=?,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
 		} else {
 			return false, errors.New("invalid tree move")
 		}
 	case "folder":
 		var sourceParent, sourceEndpoint sql.NullString
-		if err := tx.QueryRow(`SELECT parent_id,parent_endpoint_id FROM mock_folders WHERE id=?`, input.ID).Scan(&sourceParent, &sourceEndpoint); err != nil {
+		if err := tx.QueryRow(`SELECT parent_id,parent_endpoint_id FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, input.ID).Scan(&sourceParent, &sourceEndpoint); err != nil {
 			return false, err
 		}
-		sourceOwner, err := folderResponseOwner(tx, input.ID)
+		sourceOwner, err := s.folderResponseOwner(tx, input.ID)
 		if err != nil {
 			return false, err
 		}
@@ -589,32 +608,32 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 				return false, errors.New("invalid tree move")
 			}
 			var exists int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, input.ParentID).Scan(&exists); err != nil {
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, input.ParentID).Scan(&exists); err != nil {
 				return false, err
 			}
 			if exists == 0 {
 				return false, sql.ErrNoRows
 			}
 			var descendant int
-			if err := tx.QueryRow(`WITH RECURSIVE descendants(id) AS (SELECT id FROM mock_folders WHERE parent_id=? UNION ALL SELECT f.id FROM mock_folders f JOIN descendants d ON f.parent_id=d.id) SELECT COUNT(*) FROM descendants WHERE id=?`, input.ID, input.ParentID).Scan(&descendant); err != nil {
+			if err := tx.QueryRow(`WITH RECURSIVE descendants(id) AS (SELECT id FROM mock_folders WHERE project_id=?1 AND parent_id=? UNION ALL SELECT f.id FROM mock_folders f JOIN descendants d ON f.parent_id=d.id WHERE f.project_id=?1) SELECT COUNT(*) FROM descendants WHERE id=?`, s.projectID, input.ID, input.ParentID).Scan(&descendant); err != nil {
 				return false, err
 			}
 			if descendant > 0 {
 				return false, errors.New("invalid tree move")
 			}
-			destinationOwner, err = folderResponseOwner(tx, input.ParentID)
+			destinationOwner, err = s.folderResponseOwner(tx, input.ParentID)
 			if err != nil {
 				return false, err
 			}
 		case "endpoint":
 			var exists, nestedEndpoints int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE id=?`, input.ParentID).Scan(&exists); err != nil {
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, input.ParentID).Scan(&exists); err != nil {
 				return false, err
 			}
 			if exists == 0 {
 				return false, sql.ErrNoRows
 			}
-			if err := tx.QueryRow(`WITH RECURSIVE descendants(id) AS (SELECT id FROM mock_folders WHERE id=? UNION ALL SELECT f.id FROM mock_folders f JOIN descendants d ON f.parent_id=d.id) SELECT COUNT(*) FROM mock_endpoints e JOIN descendants d ON e.folder_id=d.id`, input.ID).Scan(&nestedEndpoints); err != nil {
+			if err := tx.QueryRow(`WITH RECURSIVE descendants(id) AS (SELECT id FROM mock_folders WHERE project_id=?1 AND id=? UNION ALL SELECT f.id FROM mock_folders f JOIN descendants d ON f.parent_id=d.id WHERE f.project_id=?1) SELECT COUNT(*) FROM mock_endpoints e JOIN descendants d ON e.folder_id=d.id WHERE e.project_id=?1`, s.projectID, input.ID).Scan(&nestedEndpoints); err != nil {
 				return false, err
 			}
 			if nestedEndpoints > 0 {
@@ -631,17 +650,17 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 			if !sourceParent.Valid && !sourceEndpoint.Valid {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=NULL,updated_at=? WHERE id=?`, nowString(), input.ID)
+			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=NULL,updated_at=? WHERE id=? AND project_id=?`, nowString(), input.ID, s.projectID)
 		} else if input.ParentType == "folder" {
 			if sourceParent.Valid && sourceParent.String == input.ParentID {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=NULL,updated_at=? WHERE id=?`, input.ParentID, nowString(), input.ID)
+			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=NULL,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
 		} else {
 			if sourceEndpoint.Valid && sourceEndpoint.String == input.ParentID {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=?,updated_at=? WHERE id=?`, input.ParentID, nowString(), input.ID)
+			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=?,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
 		}
 	case "variant":
 		if input.EndpointID == "" {
@@ -649,7 +668,7 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 		}
 		var currentFolder sql.NullString
 		var actualEndpoint string
-		if err := tx.QueryRow(`SELECT endpoint_id,folder_id FROM mock_variants WHERE endpoint_id=? AND id=?`, input.EndpointID, input.ID).Scan(&actualEndpoint, &currentFolder); err != nil {
+		if err := tx.QueryRow(`SELECT endpoint_id,folder_id FROM mock_variants WHERE project_id=? AND endpoint_id=? AND id=?`, s.projectID, input.EndpointID, input.ID).Scan(&actualEndpoint, &currentFolder); err != nil {
 			return false, err
 		}
 		var destinationFolder any
@@ -659,7 +678,7 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 				return false, errors.New("invalid tree move")
 			}
 		case "folder":
-			owner, err := folderResponseOwner(tx, input.ParentID)
+			owner, err := s.folderResponseOwner(tx, input.ParentID)
 			if err != nil {
 				return false, err
 			}
@@ -667,7 +686,7 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 				return false, errors.New("invalid tree move")
 			}
 			var folderExists int
-			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE id=?`, input.ParentID).Scan(&folderExists); err != nil {
+			if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_folders WHERE project_id=? AND id=?`, s.projectID, input.ParentID).Scan(&folderExists); err != nil {
 				return false, err
 			}
 			if folderExists == 0 {
@@ -683,7 +702,7 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 		if input.ParentType == "folder" && currentFolder.Valid && currentFolder.String == input.ParentID {
 			return false, nil
 		}
-		_, err = tx.Exec(`UPDATE mock_variants SET folder_id=?,updated_at=? WHERE endpoint_id=? AND id=?`, destinationFolder, nowString(), actualEndpoint, input.ID)
+		_, err = tx.Exec(`UPDATE mock_variants SET folder_id=?,updated_at=? WHERE endpoint_id=? AND id=? AND project_id=?`, destinationFolder, nowString(), actualEndpoint, input.ID, s.projectID)
 	default:
 		return false, errors.New("invalid tree move")
 	}
@@ -718,7 +737,7 @@ func (s *Store) GetEndpoint(id string) (EndpointDetail, bool, error) {
 	var enabled int
 	var folderID sql.NullString
 	var created, updated string
-	err := s.db.QueryRow(`SELECT id,name,description,enabled,method,path,folder_id,created_at,updated_at FROM mock_endpoints WHERE id=?`, id).Scan(&item.ID, &item.Name, &item.Description, &enabled, &item.Method, &item.Path, &folderID, &created, &updated)
+	err := s.db.QueryRow(`SELECT id,name,description,enabled,method,path,folder_id,created_at,updated_at FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, id).Scan(&item.ID, &item.Name, &item.Description, &enabled, &item.Method, &item.Path, &folderID, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
 	}
@@ -745,7 +764,7 @@ func (s *Store) GetVariant(endpointID, variantID string) (Variant, bool, error) 
 	var enabled int
 	var name, data, created, updated string
 	var folderID sql.NullString
-	err := s.db.QueryRow(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id FROM mock_variants WHERE endpoint_id=? AND id=?`, endpointID, variantID).Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated, &folderID)
+	err := s.db.QueryRow(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id FROM mock_variants WHERE project_id=? AND endpoint_id=? AND id=?`, s.projectID, endpointID, variantID).Scan(&item.ID, &item.EndpointID, &name, &enabled, &item.Position, &data, &created, &updated, &folderID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return item, false, nil
 	}
@@ -766,7 +785,7 @@ func (s *Store) GetVariant(endpointID, variantID string) (Variant, bool, error) 
 
 func (s *Store) CreateEndpoint(input EndpointInput) (Endpoint, error) {
 	now, id := nowString(), uuid.NewString()
-	_, err := s.db.Exec(`INSERT INTO mock_endpoints(id,name,description,enabled,method,path,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, input.Name, input.Description, input.Enabled, input.Method, input.Path, nullableID(input.FolderID), now, now)
+	_, err := s.db.Exec(`INSERT INTO mock_endpoints(project_id,id,name,description,enabled,method,path,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, s.projectID, id, input.Name, input.Description, input.Enabled, input.Method, input.Path, nullableID(input.FolderID), now, now)
 	if err != nil {
 		return Endpoint{}, err
 	}
@@ -776,7 +795,7 @@ func (s *Store) CreateEndpoint(input EndpointInput) (Endpoint, error) {
 func (s *Store) UpdateEndpoint(id string, input EndpointInput) (Endpoint, bool, error) {
 	var created string
 	var currentFolderID sql.NullString
-	if err := s.db.QueryRow(`SELECT created_at,folder_id FROM mock_endpoints WHERE id=?`, id).Scan(&created, &currentFolderID); errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.QueryRow(`SELECT created_at,folder_id FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, id).Scan(&created, &currentFolderID); errors.Is(err, sql.ErrNoRows) {
 		return Endpoint{}, false, nil
 	} else if err != nil {
 		return Endpoint{}, false, err
@@ -786,11 +805,11 @@ func (s *Store) UpdateEndpoint(id string, input EndpointInput) (Endpoint, bool, 
 		folderID = &currentFolderID.String
 	}
 	now := nowString()
-	if _, err := s.db.Exec(`UPDATE mock_endpoints SET name=?,description=?,enabled=?,method=?,path=?,folder_id=?,updated_at=? WHERE id=?`, input.Name, input.Description, input.Enabled, input.Method, input.Path, nullableID(folderID), now, id); err != nil {
+	if _, err := s.db.Exec(`UPDATE mock_endpoints SET name=?,description=?,enabled=?,method=?,path=?,folder_id=?,updated_at=? WHERE id=? AND project_id=?`, input.Name, input.Description, input.Enabled, input.Method, input.Path, nullableID(folderID), now, id, s.projectID); err != nil {
 		return Endpoint{}, true, err
 	}
 	var total, enabled int
-	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(enabled),0) FROM mock_variants WHERE endpoint_id=?`, id).Scan(&total, &enabled)
+	_ = s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(enabled),0) FROM mock_variants WHERE project_id=? AND endpoint_id=?`, s.projectID, id).Scan(&total, &enabled)
 	return Endpoint{ID: id, Name: input.Name, Description: input.Description, Enabled: input.Enabled, Method: input.Method, Path: input.Path, FolderID: folderID, VariantCount: total, EnabledVariantCount: enabled, CreatedAt: mustTime(created), UpdatedAt: mustTime(now)}, true, nil
 }
 
@@ -802,12 +821,12 @@ func nullableID(id *string) any {
 }
 
 func (s *Store) SetEndpointEnabled(id string, enabled bool) (bool, error) {
-	result, err := s.db.Exec(`UPDATE mock_endpoints SET enabled=?,updated_at=? WHERE id=?`, enabled, nowString(), id)
+	result, err := s.db.Exec(`UPDATE mock_endpoints SET enabled=?,updated_at=? WHERE id=? AND project_id=?`, enabled, nowString(), id, s.projectID)
 	return affected(result, err)
 }
 
 func (s *Store) DeleteEndpoint(id string) (bool, error) {
-	result, err := s.db.Exec(`DELETE FROM mock_endpoints WHERE id=?`, id)
+	result, err := s.db.Exec(`DELETE FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, id)
 	return affected(result, err)
 }
 
@@ -817,7 +836,7 @@ func (s *Store) DeleteEndpoints(ids []string) (int, error) {
 		return 0, err
 	}
 	for _, id := range ids {
-		if _, err := tx.Exec(`DELETE FROM mock_endpoints WHERE id=?`, id); err != nil {
+		if _, err := tx.Exec(`DELETE FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, id); err != nil {
 			tx.Rollback()
 			return 0, err
 		}
@@ -827,15 +846,15 @@ func (s *Store) DeleteEndpoints(ids []string) (int, error) {
 
 func (s *Store) CreateVariant(endpointID string, input VariantInput) (Variant, bool, error) {
 	var exists int
-	if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE id=?`, endpointID).Scan(&exists); err != nil || exists == 0 {
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, endpointID).Scan(&exists); err != nil || exists == 0 {
 		return Variant{}, false, err
 	}
 	var position int
-	if err := s.db.QueryRow(`SELECT COALESCE(MAX(position),-1)+1 FROM mock_variants WHERE endpoint_id=?`, endpointID).Scan(&position); err != nil {
+	if err := s.db.QueryRow(`SELECT COALESCE(MAX(position),-1)+1 FROM mock_variants WHERE project_id=? AND endpoint_id=?`, s.projectID, endpointID).Scan(&position); err != nil {
 		return Variant{}, true, err
 	}
 	now, id := nowString(), uuid.NewString()
-	if err := insertVariant(s.db, endpointID, input, position, now, id); err != nil {
+	if err := s.insertVariant(s.db, endpointID, input, position, now, id); err != nil {
 		return Variant{}, true, err
 	}
 	return Variant{VariantInput: input, ID: id, EndpointID: endpointID, Position: position, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, true, nil
@@ -854,7 +873,7 @@ func (s *Store) UpdateVariant(endpointID, variantID string, input VariantInput) 
 		return old, true, err
 	}
 	now := nowString()
-	_, err = s.db.Exec(`UPDATE mock_variants SET name=?,enabled=?,data=?,folder_id=?,updated_at=? WHERE endpoint_id=? AND id=?`, input.Name, input.Enabled, data, nullableID(input.FolderID), now, endpointID, variantID)
+	_, err = s.db.Exec(`UPDATE mock_variants SET name=?,enabled=?,data=?,folder_id=?,updated_at=? WHERE endpoint_id=? AND id=? AND project_id=?`, input.Name, input.Enabled, data, nullableID(input.FolderID), now, endpointID, variantID, s.projectID)
 	if err != nil {
 		return old, true, err
 	}
@@ -863,17 +882,17 @@ func (s *Store) UpdateVariant(endpointID, variantID string, input VariantInput) 
 }
 
 func (s *Store) SetVariantEnabled(endpointID, variantID string, enabled bool) (bool, error) {
-	result, err := s.db.Exec(`UPDATE mock_variants SET enabled=?,updated_at=? WHERE endpoint_id=? AND id=?`, enabled, nowString(), endpointID, variantID)
+	result, err := s.db.Exec(`UPDATE mock_variants SET enabled=?,updated_at=? WHERE endpoint_id=? AND id=? AND project_id=?`, enabled, nowString(), endpointID, variantID, s.projectID)
 	return affected(result, err)
 }
 
 func (s *Store) DeleteVariant(endpointID, variantID string) (bool, error) {
-	result, err := s.db.Exec(`DELETE FROM mock_variants WHERE endpoint_id=? AND id=?`, endpointID, variantID)
+	result, err := s.db.Exec(`DELETE FROM mock_variants WHERE project_id=? AND endpoint_id=? AND id=?`, s.projectID, endpointID, variantID)
 	return affected(result, err)
 }
 
 func (s *Store) ReorderVariants(endpointID string, ids []string) (bool, error) {
-	rows, err := s.db.Query(`SELECT id FROM mock_variants WHERE endpoint_id=? ORDER BY position,rowid`, endpointID)
+	rows, err := s.db.Query(`SELECT id FROM mock_variants WHERE project_id=? AND endpoint_id=? ORDER BY position,rowid`, s.projectID, endpointID)
 	if err != nil {
 		return false, err
 	}
@@ -907,7 +926,7 @@ func (s *Store) ReorderVariants(endpointID string, ids []string) (bool, error) {
 		return false, err
 	}
 	for i, id := range ids {
-		if _, err := tx.Exec(`UPDATE mock_variants SET position=? WHERE endpoint_id=? AND id=?`, i, endpointID, id); err != nil {
+		if _, err := tx.Exec(`UPDATE mock_variants SET position=? WHERE endpoint_id=? AND id=? AND project_id=?`, i, endpointID, id, s.projectID); err != nil {
 			tx.Rollback()
 			return false, err
 		}
@@ -924,7 +943,7 @@ func (s *Store) ExportEndpoints() ([]EndpointBundle, error) {
 	for _, folder := range folders {
 		folderByID[folder.ID] = folder
 	}
-	rows, err := s.db.Query(`SELECT id,name,description,enabled,method,path,folder_id FROM mock_endpoints ORDER BY rowid`)
+	rows, err := s.db.Query(`SELECT id,name,description,enabled,method,path,folder_id FROM mock_endpoints WHERE project_id=? ORDER BY rowid`, s.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -985,20 +1004,20 @@ func (s *Store) ImportEndpointsInFolder(bundles []EndpointBundle, folderID *stri
 		id := uuid.NewString()
 		assignedFolderID := nullableID(folderID)
 		if len(bundle.FolderPath) > 0 {
-			pathID, err := ensureFolderPath(tx, bundle.FolderPath, now)
+			pathID, err := s.ensureFolderPath(tx, bundle.FolderPath, now)
 			if err != nil {
 				tx.Rollback()
 				return err
 			}
 			assignedFolderID = pathID
 		}
-		if _, err := tx.Exec(`INSERT INTO mock_endpoints(id,name,description,enabled,method,path,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`, id, bundle.Name, bundle.Description, bundle.Enabled, bundle.Method, bundle.Path, assignedFolderID, now, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO mock_endpoints(project_id,id,name,description,enabled,method,path,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, s.projectID, id, bundle.Name, bundle.Description, bundle.Enabled, bundle.Method, bundle.Path, assignedFolderID, now, now); err != nil {
 			tx.Rollback()
 			return err
 		}
 		for position, input := range bundle.Variants {
 			input.FolderID = nil
-			if err := insertVariant(tx, id, input, position, now, uuid.NewString()); err != nil {
+			if err := s.insertVariant(tx, id, input, position, now, uuid.NewString()); err != nil {
 				tx.Rollback()
 				return err
 			}
@@ -1026,19 +1045,19 @@ func folderPath(id string, folders map[string]Folder) []string {
 	return path
 }
 
-func ensureFolderPath(tx *sql.Tx, names []string, now string) (string, error) {
+func (s *Store) ensureFolderPath(tx *sql.Tx, names []string, now string) (string, error) {
 	var parentID *string
 	for _, name := range names {
 		var id string
 		var err error
 		if parentID == nil {
-			err = tx.QueryRow(`SELECT id FROM mock_folders WHERE parent_id IS NULL AND name=? ORDER BY rowid LIMIT 1`, name).Scan(&id)
+			err = tx.QueryRow(`SELECT id FROM mock_folders WHERE project_id=? AND parent_id IS NULL AND name=? ORDER BY rowid LIMIT 1`, s.projectID, name).Scan(&id)
 		} else {
-			err = tx.QueryRow(`SELECT id FROM mock_folders WHERE parent_id=? AND name=? ORDER BY rowid LIMIT 1`, *parentID, name).Scan(&id)
+			err = tx.QueryRow(`SELECT id FROM mock_folders WHERE project_id=? AND parent_id=? AND name=? ORDER BY rowid LIMIT 1`, s.projectID, *parentID, name).Scan(&id)
 		}
 		if errors.Is(err, sql.ErrNoRows) {
 			id = uuid.NewString()
-			if _, err := tx.Exec(`INSERT INTO mock_folders(id,parent_id,name,created_at,updated_at) VALUES(?,?,?,?,?)`, id, parentID, name, now, now); err != nil {
+			if _, err := tx.Exec(`INSERT INTO mock_folders(project_id,id,parent_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?)`, s.projectID, id, parentID, name, now, now); err != nil {
 				return "", err
 			}
 		} else if err != nil {
@@ -1053,7 +1072,7 @@ func ensureFolderPath(tx *sql.Tx, names []string, now string) (string, error) {
 }
 
 func (s *Store) FindMatch(request MatchRequest) (*MatchResult, error) {
-	rows, err := s.db.Query(`SELECT id,name,description,enabled,method,path,created_at,updated_at FROM mock_endpoints WHERE enabled=1 AND method IN (?, 'ANY') ORDER BY rowid ASC`, strings.ToUpper(request.Method))
+	rows, err := s.db.Query(`SELECT id,name,description,enabled,method,path,created_at,updated_at FROM mock_endpoints WHERE project_id=? AND enabled=1 AND method IN (?, 'ANY') ORDER BY rowid ASC`, s.projectID, strings.ToUpper(request.Method))
 	if err != nil {
 		return nil, err
 	}
@@ -1091,16 +1110,16 @@ func (s *Store) FindMatch(request MatchRequest) (*MatchResult, error) {
 }
 
 func (s *Store) AddRequestLog(log RequestLog) error {
-	_, err := s.db.Exec(`INSERT INTO request_logs(id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at) VALUES(?,?,?,?,?,?,?,?)`, uuid.NewString(), log.Method, log.Path, log.Status, log.MatchedRuleID, log.MatchedRuleName, log.DurationMs, nowString())
+	_, err := s.db.Exec(`INSERT INTO request_logs(project_id,id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, s.projectID, uuid.NewString(), log.Method, log.Path, log.Status, log.MatchedRuleID, log.MatchedRuleName, log.DurationMs, nowString())
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`DELETE FROM request_logs WHERE id IN (SELECT id FROM request_logs ORDER BY created_at DESC LIMIT -1 OFFSET 5000)`)
+	_, err = s.db.Exec(`DELETE FROM request_logs WHERE project_id=?1 AND id IN (SELECT id FROM request_logs WHERE project_id=?1 ORDER BY created_at DESC LIMIT -1 OFFSET 5000)`, s.projectID)
 	return err
 }
 
 func (s *Store) ListRequestLogs(search, method, status string, page, limit int) (map[string]any, error) {
-	where, args := []string{}, []any{}
+	where, args := []string{"project_id=?"}, []any{s.projectID}
 	if search != "" {
 		q := "%" + strings.ReplaceAll(search[:min(len(search), 200)], "%", "\\%") + "%"
 		where = append(where, `(path LIKE ? ESCAPE '\' OR matched_rule_name LIKE ? ESCAPE '\')`)
@@ -1157,28 +1176,28 @@ func (s *Store) ListRequestLogs(search, method, status string, page, limit int) 
 }
 
 func (s *Store) ClearRequestLogs() error {
-	_, err := s.db.Exec(`DELETE FROM request_logs`)
+	_, err := s.db.Exec(`DELETE FROM request_logs WHERE project_id=?`, s.projectID)
 	return err
 }
 
 func (s *Store) Dashboard() (Dashboard, error) {
 	var result Dashboard
-	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(enabled),0) FROM mock_endpoints`).Scan(&result.Endpoints, &result.EnabledEndpoints); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(enabled),0) FROM mock_endpoints WHERE project_id=?`, s.projectID).Scan(&result.Endpoints, &result.EnabledEndpoints); err != nil {
 		return result, err
 	}
-	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(enabled),0) FROM mock_variants`).Scan(&result.Variants, &result.EnabledVariants); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(enabled),0) FROM mock_variants WHERE project_id=?`, s.projectID).Scan(&result.Variants, &result.EnabledVariants); err != nil {
 		return result, err
 	}
-	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END),0) FROM request_logs`).Scan(&result.Requests, &result.Errors); err != nil {
+	if err := s.db.QueryRow(`SELECT COUNT(*),COALESCE(SUM(CASE WHEN status>=400 THEN 1 ELSE 0 END),0) FROM request_logs WHERE project_id=?`, s.projectID).Scan(&result.Requests, &result.Errors); err != nil {
 		return result, err
 	}
-	data, err := s.requestLogRows(`SELECT id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at FROM request_logs ORDER BY created_at DESC LIMIT 8`)
+	data, err := s.requestLogRows(`SELECT id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at FROM request_logs WHERE project_id=? ORDER BY created_at DESC LIMIT 8`)
 	result.Recent = data
 	return result, err
 }
 
 func (s *Store) requestLogRows(query string) ([]RequestLog, error) {
-	rows, err := s.db.Query(query)
+	rows, err := s.db.Query(query, s.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -1204,7 +1223,7 @@ func (s *Store) requestLogRows(query string) ([]RequestLog, error) {
 }
 
 func (s *Store) listVariants(endpointID string) ([]Variant, error) {
-	rows, err := s.db.Query(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id FROM mock_variants WHERE endpoint_id=? ORDER BY position ASC,rowid ASC`, endpointID)
+	rows, err := s.db.Query(`SELECT id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id FROM mock_variants WHERE project_id=? AND endpoint_id=? ORDER BY position ASC,rowid ASC`, s.projectID, endpointID)
 	if err != nil {
 		return nil, err
 	}
@@ -1236,12 +1255,12 @@ type execer interface {
 	Exec(string, ...any) (sql.Result, error)
 }
 
-func insertVariant(ex execer, endpointID string, input VariantInput, position int, now, id string) error {
+func (s *Store) insertVariant(ex execer, endpointID string, input VariantInput, position int, now, id string) error {
 	data, err := encodeVariantData(input)
 	if err != nil {
 		return err
 	}
-	_, err = ex.Exec(`INSERT INTO mock_variants(id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id) VALUES(?,?,?,?,?,?,?,?,?)`, id, endpointID, input.Name, input.Enabled, position, data, now, now, nullableID(input.FolderID))
+	_, err = ex.Exec(`INSERT INTO mock_variants(project_id,id,endpoint_id,name,enabled,position,data,created_at,updated_at,folder_id) VALUES(?,?,?,?,?,?,?,?,?,?)`, s.projectID, id, endpointID, input.Name, input.Enabled, position, data, now, now, nullableID(input.FolderID))
 	return err
 }
 

@@ -1,4 +1,5 @@
-import { FileButton, Code } from "@mantine/core";
+import { ProjectId } from "./project-id";
+import { Alert, Center, Code, FileButton, Loader } from "@mantine/core";
 import { Branch, BranchList } from "./branch";
 import {
   Button,
@@ -23,12 +24,16 @@ import {
 import { toast } from "@/components/toast";
 import {
   useEffect,
+  useCallback,
   useMemo,
   useRef,
   useState,
+  createContext,
+  useContext,
   type ComponentProps,
   type CSSProperties,
   type PointerEvent,
+  type ReactNode,
 } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -818,70 +823,92 @@ function arrayBufferToBase64(buffer: ArrayBuffer) {
     binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   return btoa(binary);
 }
-function localData<T>(key: string, fallback: T): T {
-  try {
-    const value = localStorage.getItem(`http-request:${key}`);
-    if (value == null) return fallback;
+type ProjectData = {
+  read: <T,>(key: string, fallback: T) => T;
+  write: (key: string, value: unknown) => void;
+};
+
+const ProjectDataContext = createContext<ProjectData | null>(null);
+
+function useProjectData() {
+  const data = useContext(ProjectDataContext);
+  if (!data) throw new Error("No active HTTP project data");
+  return data;
+}
+
+function ProjectDataProvider({ projectId, children }: { projectId: string; children: ReactNode }) {
+  const [values, setValues] = useState<Record<string, string> | null>(null);
+  const [error, setError] = useState("");
+  const pendingWrites = useRef(new Map<string, string>());
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const writeQueues = useRef(new Map<string, Promise<void>>());
+
+  const send = useCallback((key: string, value: string, keepalive = false) => {
+    const previous = writeQueues.current.get(key) ?? Promise.resolve();
+    const next = previous
+      .catch((reason) => console.error("Previous HTTP project data write failed", reason))
+      .then(() => api(`/api/projects/${encodeURIComponent(projectId)}/http-data/${encodeURIComponent(key)}`, {
+        method: "PUT",
+        body: JSON.stringify({ value }),
+        keepalive,
+      }))
+      .then(() => undefined);
+    writeQueues.current.set(key, next);
+    void next.catch((reason) => console.error("Could not save HTTP project data", reason));
+  }, [projectId]);
+
+  const flush = useCallback((key: string, keepalive = false) => {
+    const timer = timers.current.get(key);
+    if (timer) clearTimeout(timer);
+    timers.current.delete(key);
+    const value = pendingWrites.current.get(key);
+    if (value === undefined) return;
+    pendingWrites.current.delete(key);
+    send(key, value, keepalive);
+  }, [send]);
+
+  useEffect(() => {
+    let active = true;
+    setValues(null);
+    setError("");
+    api<{ data: Record<string, string> }>(`/api/projects/${encodeURIComponent(projectId)}/http-data`)
+      .then(({ data }) => {
+        if (active) setValues(data);
+      })
+      .catch((reason) => {
+        if (active) setError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => {
+      active = false;
+      for (const key of pendingWrites.current.keys()) flush(key, true);
+    };
+  }, [projectId, flush]);
+
+  const read = useCallback(<T,>(key: string, fallback: T): T => {
+    const value = values?.[key];
+    if (value === undefined) return fallback;
     try {
       return JSON.parse(value) as T;
     } catch {
-      return value as T;
+      return fallback;
     }
-  } catch {
-    return fallback;
-  }
-}
-function saveLocal(key: string, value: unknown) {
-  try {
-    localStorage.setItem(`http-request:${key}`, typeof value === "string" ? value : JSON.stringify(value));
-  } catch {
-    /* Keep this workspace usable if storage is unavailable. */
-  }
-}
-function projectLocalKey(projectId: string, key: string) {
-  return `project:${projectId}:${key}`;
-}
-function loadProjects(): Project[] {
-  const saved = localData<Project[]>("projects", []);
-  if (saved.length) return saved;
-  const project = { id: makeId(), name: "Default project" };
-  try {
-    for (const key of [
-      "collections",
-      "history",
-      "tabs",
-      "active-tab",
-      "environments",
-      "active-environment",
-      "variables",
-    ]) {
-      const oldValue = localStorage.getItem(`http-request:${key}`);
-      if (oldValue !== null) localStorage.setItem(`http-request:${projectLocalKey(project.id, key)}`, oldValue);
-    }
-  } catch {
-    /* Browser storage may be unavailable. */
-  }
-  saveLocal("projects", [project]);
-  saveLocal("active-project", project.id);
-  return [project];
-}
-function loadEnvironments(projectId = ""): Environment[] {
-  const key = (name: string) => (projectId ? projectLocalKey(projectId, name) : name);
-  const saved = localData<Environment[]>(key("environments"), []);
-  if (saved.length) return saved;
-  const legacy = localData<string>(key("variables"), "");
-  const variables = legacy
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line && !line.startsWith("#") && line.includes("="))
-    .map((line) => {
-      const index = line.indexOf("=");
-      return { ...emptyPair(), key: line.slice(0, index).trim(), value: line.slice(index + 1).trim() };
-    });
-  const environment = { id: makeId(), name: "Development", variables };
-  saveLocal(key("environments"), [environment]);
-  saveLocal(key("active-environment"), environment.id);
-  return [environment];
+  }, [values]);
+
+  const write = useCallback((key: string, value: unknown) => {
+    const encoded = JSON.stringify(value);
+    if (encoded === undefined) return;
+    setValues((current) => ({ ...(current ?? {}), [key]: encoded }));
+    pendingWrites.current.set(key, encoded);
+    const timer = timers.current.get(key);
+    if (timer) clearTimeout(timer);
+    timers.current.set(key, setTimeout(() => flush(key), 250));
+  }, [flush]);
+
+  const contextValue = useMemo(() => ({ read, write }), [read, write]);
+
+  if (error) return <Alert color="red">{error}</Alert>;
+  if (!values) return <Center flex={1}><Loader /></Center>;
+  return <ProjectDataContext.Provider value={contextValue}>{children}</ProjectDataContext.Provider>;
 }
 function interpolate(value: string, variables: Record<string, string>) {
   return value.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match, key: string) => variables[key] ?? match);
@@ -1156,9 +1183,13 @@ function formatBytes(size: number) {
 }
 
 function ProjectLayout({ children }: { children: (projectId: string) => React.ReactNode }) {
-  const { locale } = usePreferences();
-  const [projects, setProjects] = useState<Project[]>(loadProjects);
-  const [activeId, setActiveId] = useState(() => localData<string>("active-project", ""));
+  const { locale, settings, saveSetting } = usePreferences();
+  const settingKey = "http-active-project";
+  const selectedProjectId = settings[settingKey] ?? "";
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [activeId, setActiveId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [projectPrompt, setProjectPrompt] = useState<{
     mode: "create" | "rename";
     projectId?: string;
@@ -1171,32 +1202,45 @@ function ProjectLayout({ children }: { children: (projectId: string) => React.Re
     locale === "zh-CN" ? "重命名项目" : locale === "zh-TW" ? "重新命名專案" : "Rename project";
 
   useEffect(() => {
-    if (activeProject && activeId !== activeProject.id) {
-      setActiveId(activeProject.id);
-      saveLocal("active-project", activeProject.id);
-    }
-  }, [activeProject, activeId]);
+    let active = true;
+    api<{ data: Project[] }>("/api/projects")
+      .then(({ data }) => {
+        if (!active) return;
+        setProjects(data);
+        setActiveId(data.find((project) => project.id === selectedProjectId)?.id ?? data[0]?.id ?? "");
+      })
+      .catch((reason) => {
+        if (active) setLoadError(reason instanceof Error ? reason.message : String(reason));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedProjectId]);
 
-  function saveProjectName(name: string) {
+  async function saveProjectName(name: string) {
     if (!projectPrompt || !name.trim()) return;
-    if (projectPrompt.mode === "create") {
-      const project = { id: makeId(), name: name.trim() };
-      const next = [...projects, project];
-      setProjects(next);
-      saveLocal("projects", next);
-      setActiveId(project.id);
-      saveLocal("active-project", project.id);
-    } else {
-      const next = projects.map((project) =>
-        project.id === projectPrompt.projectId ? { ...project, name: name.trim() } : project,
+    const create = projectPrompt.mode === "create";
+    try {
+      const { data } = await api<{ data: Project }>(
+        create ? "/api/projects" : `/api/projects/${encodeURIComponent(projectPrompt.projectId ?? "")}`,
+        { method: create ? "POST" : "PUT", body: JSON.stringify({ name: name.trim() }) },
       );
-      setProjects(next);
-      saveLocal("projects", next);
+      setProjects((current) => create ? [...current, data] : current.map((project) => project.id === data.id ? data : project));
+      if (create) {
+        setActiveId(data.id);
+        saveSetting(settingKey, data.id);
+      }
+      setProjectPrompt(null);
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : "Could not save project");
     }
-    setProjectPrompt(null);
   }
 
-  if (!activeProject) return null;
+  if (loadError) return <Alert color="red">{loadError}</Alert>;
+  if (loading || !activeProject) return <Center flex={1}><Loader /></Center>;
   return (
     <Stack flex={1} miw={0} p="sm" gap="sm">
       <Group gap="xs">
@@ -1209,7 +1253,7 @@ function ProjectLayout({ children }: { children: (projectId: string) => React.Re
           onChange={(value) => {
             if (!value) return;
             setActiveId(value);
-            saveLocal("active-project", value);
+            saveSetting(settingKey, value);
           }}
         />
         <ActionIcon
@@ -1230,9 +1274,12 @@ function ProjectLayout({ children }: { children: (projectId: string) => React.Re
         >
           <Pencil size={16} />
         </ActionIcon>
+        <ProjectId key={activeProject.id} id={activeProject.id} />
       </Group>
       <Box display="flex" flex={1} mih={0}>
-        {children(activeProject.id)}
+        <ProjectDataProvider key={activeProject.id} projectId={activeProject.id}>
+          {children(activeProject.id)}
+        </ProjectDataProvider>
       </Box>
       <PromptDialog
         open={Boolean(projectPrompt)}
@@ -1251,15 +1298,15 @@ function ProjectLayout({ children }: { children: (projectId: string) => React.Re
 export function HttpRequestPage() {
   return (
     <ProjectLayout>
-      {(projectId) => <ProjectRequestWorkspace key={projectId} projectId={projectId} />}
+      {(projectId) => <ProjectRequestWorkspace key={projectId} />}
     </ProjectLayout>
   );
 }
 
-function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
+function ProjectRequestWorkspace() {
   const { locale } = usePreferences();
   const navigate = useNavigate();
-  const scopedKey = (key: string) => projectLocalKey(projectId, key);
+  const projectData = useProjectData();
   const text: Labels = labels[locale];
   const environmentLabel = locale === "zh-CN" ? "环境" : locale === "zh-TW" ? "環境" : "Environment";
   const requestNameLabel = locale === "zh-CN" ? "请求名称" : locale === "zh-TW" ? "請求名稱" : "Request name";
@@ -1281,29 +1328,31 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
         ? "確定要刪除此已儲存的請求嗎？"
         : "Delete this saved request?";
   const [collections, setCollections] = useState<Collection[]>(() =>
-    normalizeCollections(localData<Collection[]>(scopedKey("collections"), [])),
+    normalizeCollections(projectData.read<Collection[]>("collections", [])),
   );
   const [openCollectionItems, setOpenCollectionItems] = useState<Set<string>>(
     () =>
       new Set(
-        localData<Collection[]>(scopedKey("collections"), []).map((collection) => `collection:${collection.id}`),
+        projectData.read<Collection[]>("collections", []).map((collection) => `collection:${collection.id}`),
       ),
   );
-  const [environments] = useState<Environment[]>(() => loadEnvironments(projectId));
+  const [environments, setEnvironments] = useState<Environment[]>(() =>
+    projectData.read<Environment[]>("environments", []),
+  );
   const [activeEnvironmentId, setActiveEnvironmentId] = useState(() =>
-    localData(scopedKey("active-environment"), ""),
+    projectData.read("active-environment", ""),
   );
   const [history, setHistory] = useState<HistoryEntry[]>(() =>
-    localData<HistoryEntry[]>(scopedKey("history"), []),
+    projectData.read<HistoryEntry[]>("history", []),
   );
   const [tabs, setTabs] = useState<RequestTab[]>(() => {
-    const saved = uniqueRequestTabs(localData<RequestTab[]>(scopedKey("tabs"), []));
+    const saved = uniqueRequestTabs(projectData.read<RequestTab[]>("tabs", []));
     return saved.length ? saved : [{ id: makeId(), request: newDraft(text.newRequest), response: null }];
   });
   const [binaryFiles, setBinaryFiles] = useState<Record<string, File>>({});
   const [formFiles, setFormFiles] = useState<Record<string, File[]>>({});
   const requestControllerRef = useRef<AbortController | null>(null);
-  const [activeTabId, setActiveTabId] = useState(() => localData(scopedKey("active-tab"), ""));
+  const [activeTabId, setActiveTabId] = useState(() => projectData.read("active-tab", ""));
   const [section, setSection] = useState<"params" | "headers" | "auth" | "body">("params");
   const [responseSection, setResponseSection] = useState<"body" | "headers">("body");
   const [responseMode, setResponseMode] = useState<"pretty" | "raw">("pretty");
@@ -1353,6 +1402,20 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   const response = activeTab?.response ?? null;
   const activeEnvironment =
     environments.find((environment) => environment.id === activeEnvironmentId) ?? environments[0];
+  useEffect(() => {
+    if (!environments.length) {
+      const environment: Environment = { id: makeId(), name: "Development", variables: [], sendLocation: "server" };
+      setEnvironments([environment]);
+      setActiveEnvironmentId(environment.id);
+      projectData.write("environments", [environment]);
+      projectData.write("active-environment", environment.id);
+      return;
+    }
+    if (!environments.some((environment) => environment.id === activeEnvironmentId)) {
+      setActiveEnvironmentId(environments[0].id);
+      projectData.write("active-environment", environments[0].id);
+    }
+  }, [environments, activeEnvironmentId, projectData.write]);
   const variables = useMemo(
     () =>
       Object.fromEntries(
@@ -1364,17 +1427,17 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   );
 
   useEffect(() => {
-    saveLocal(scopedKey("tabs"), tabs);
-    saveLocal(scopedKey("active-tab"), activeTabId);
-  }, [tabs, activeTabId, projectId]);
+    projectData.write("tabs", tabs);
+    projectData.write("active-tab", activeTabId);
+  }, [tabs, activeTabId, projectData.write]);
 
   function persistCollections(next: Collection[]) {
     setCollections(next);
-    saveLocal(scopedKey("collections"), next);
+    projectData.write("collections", next);
   }
   function persistHistory(next: HistoryEntry[]) {
     setHistory(next);
-    saveLocal(scopedKey("history"), next);
+    projectData.write("history", next);
   }
   function updateDraft(update: Partial<Draft>) {
     if (!activeTab) return;
@@ -1927,8 +1990,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     const next = collections.some((item) => item.id === collection.id)
       ? collections.map((item) => (item.id === collection.id ? collection : item))
       : [...collections, collection];
-    localStorage.setItem(`http-request:${scopedKey("collections")}`, JSON.stringify(next));
     setCollections(next);
+    projectData.write("collections", next);
     const saved = new Map(collection.requests.map((item) => [item.id, item]));
     const removed = new Set(result.removedIds);
     const imported = new Set(result.requests.map((item) => item.id));
@@ -2575,7 +2638,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               onChange={(optionValue) => {
                 if (optionValue) {
                   setActiveEnvironmentId(optionValue);
-                  saveLocal(scopedKey("active-environment"), optionValue);
+                  projectData.write("active-environment", optionValue);
                 }
               }}
               data={environments.map((environment) => ({ value: environment.id, label: environment.name }))}
@@ -3435,14 +3498,14 @@ function OpenApiImportDialog({
 export function EnvironmentSettingsPage() {
   return (
     <ProjectLayout>
-      {(projectId) => <EnvironmentSettingsWorkspace key={projectId} projectId={projectId} />}
+      {(projectId) => <EnvironmentSettingsWorkspace key={projectId} />}
     </ProjectLayout>
   );
 }
 
-function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
+function EnvironmentSettingsWorkspace() {
   const { locale } = usePreferences();
-  const scopedKey = (key: string) => projectLocalKey(projectId, key);
+  const projectData = useProjectData();
   const title = locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings";
   const variablesLabel =
     locale === "zh-CN" ? "环境变量" : locale === "zh-TW" ? "環境變數" : "Environment variables";
@@ -3454,15 +3517,32 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
     locale === "zh-CN" ? "请求发送位置" : locale === "zh-TW" ? "請求傳送位置" : "Send requests from";
   const browserLabel = locale === "zh-CN" ? "浏览器" : locale === "zh-TW" ? "瀏覽器" : "Browser";
   const serverLabel = locale === "zh-CN" ? "服务端" : locale === "zh-TW" ? "伺服器" : "Server";
-  const [environments, setEnvironments] = useState<Environment[]>(() => loadEnvironments(projectId));
-  const [activeId, setActiveId] = useState(() => localData<string>(scopedKey("active-environment"), ""));
+  const [environments, setEnvironments] = useState<Environment[]>(() =>
+    projectData.read<Environment[]>("environments", []),
+  );
+  const [activeId, setActiveId] = useState(() => projectData.read("active-environment", ""));
   const [namePromptOpen, setNamePromptOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Environment | null>(null);
   const active = environments.find((environment) => environment.id === activeId) ?? environments[0];
 
+  useEffect(() => {
+    if (!environments.length) {
+      const environment: Environment = { id: makeId(), name: "Development", variables: [], sendLocation: "server" };
+      setEnvironments([environment]);
+      setActiveId(environment.id);
+      projectData.write("environments", [environment]);
+      projectData.write("active-environment", environment.id);
+      return;
+    }
+    if (!environments.some((environment) => environment.id === activeId)) {
+      setActiveId(environments[0].id);
+      projectData.write("active-environment", environments[0].id);
+    }
+  }, [environments, activeId, projectData.write]);
+
   function persist(next: Environment[]) {
     setEnvironments(next);
-    saveLocal(scopedKey("environments"), next);
+    projectData.write("environments", next);
   }
   function updateActive(update: Partial<Environment>) {
     if (!active) return;
@@ -3477,7 +3557,7 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
     const environment: Environment = { id: makeId(), name: name.trim(), variables: [], sendLocation: "server" };
     persist([...environments, environment]);
     setActiveId(environment.id);
-    saveLocal(scopedKey("active-environment"), environment.id);
+    projectData.write("active-environment", environment.id);
     setNamePromptOpen(false);
   }
   function confirmDelete() {
@@ -3487,7 +3567,7 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
     persist(next);
     if (active?.id === deleteTarget.id) {
       setActiveId(next[0].id);
-      saveLocal(scopedKey("active-environment"), next[0].id);
+      projectData.write("active-environment", next[0].id);
     }
     setDeleteTarget(null);
   }
@@ -3539,7 +3619,7 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
         const next = [...environments, environment];
         persist(next);
         setActiveId(environment.id);
-        saveLocal(scopedKey("active-environment"), environment.id);
+        projectData.write("active-environment", environment.id);
       })
       .catch(() =>
         toast.error(
@@ -3575,7 +3655,7 @@ function EnvironmentSettingsWorkspace({ projectId }: { projectId: string }) {
                 className="min-w-0 flex-1"
                 onClick={() => {
                   setActiveId(environment.id);
-                  saveLocal(scopedKey("active-environment"), environment.id);
+                  projectData.write("active-environment", environment.id);
                 }}
               >
                 {environment.name}

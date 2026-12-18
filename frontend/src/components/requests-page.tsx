@@ -3,7 +3,7 @@ import { toast } from "@/components/toast";
 
 import { useEffect, useState } from "react";
 import { Copy, RefreshCw, Search, Trash2 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { useMockProject } from "@/components/mock-project";
 import type { RequestLog } from "@/lib/mock-types";
 import { PageHeading } from "@/components/page-heading";
 import { MethodBadge } from "@/components/method-badge";
@@ -14,6 +14,7 @@ type Result = { logs: RequestLog[]; total: number; page: number; limit: number }
 
 export function RequestsPage() {
   const { t, dateLocale } = usePreferences();
+  const { api } = useMockProject();
   const [result, setResult] = useState<Result>({ logs: [], total: 0, page: 1, limit: 25 });
   const [search, setSearch] = useState("");
   const [method, setMethod] = useState("all");
@@ -27,7 +28,7 @@ export function RequestsPage() {
     if (method !== "all") params.set("method", method);
     if (status !== "all") params.set("status", status);
     try {
-      setResult(await api<Result>(`/api/requests?${params}`));
+      setResult(await api<Result>(`/requests?${params}`));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("requests.failedLoad"));
     } finally {
@@ -40,7 +41,7 @@ export function RequestsPage() {
     if (search) params.set("search", search);
     if (method !== "all") params.set("method", method);
     if (status !== "all") params.set("status", status);
-    api<Result>(`/api/requests?${params}`)
+    api<Result>(`/requests?${params}`)
       .then((data) => {
         if (active) setResult(data);
       })
@@ -59,7 +60,7 @@ export function RequestsPage() {
   async function clear() {
     setConfirming(false);
     try {
-      await api("/api/requests", { method: "DELETE" });
+      await api("/requests", { method: "DELETE" });
       toast.success(t("requests.requestLogs"));
       setPage(1);
       await reload();

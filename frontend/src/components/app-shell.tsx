@@ -18,7 +18,7 @@ import {
   Box,
 } from "@mantine/core";
 
-export function AppShell({ children, endpoint }: { children: React.ReactNode; endpoint: string }) {
+export function AppShell({ children, endpoint, controls }: { children: React.ReactNode; endpoint?: string; controls?: React.ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { locale, setLocale, theme, setTheme, t } = usePreferences();
@@ -134,6 +134,7 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
       </Shell.Header>
       {!httpWorkspace && (
         <Shell.Navbar p="sm">
+          {controls}
           <Shell.Section grow>
             {navItems.map(({ href, label, icon: Icon }) => (
               <NavLink
@@ -153,7 +154,7 @@ export function AppShell({ children, endpoint }: { children: React.ReactNode; en
             <Text size="xs" c="dimmed">
               {t("common.mockService")}
             </Text>
-            <Code block>{endpoint}</Code>
+            <Code block className="break-all">{endpoint}</Code>
           </Stack>
         </Shell.Navbar>
       )}

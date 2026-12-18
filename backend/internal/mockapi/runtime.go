@@ -28,8 +28,7 @@ func (s *Server) runtime(c *gin.Context) {
 		c.Header(key, value)
 	}
 	method := strings.ToUpper(c.Request.Method)
-	requestPath := strings.TrimPrefix(c.Request.URL.Path, s.config.BasePath)
-	mockPath := strings.TrimPrefix(requestPath, s.config.MockPrefix)
+	mockPath := c.Param("path")
 	if mockPath == "" {
 		mockPath = "/"
 	}

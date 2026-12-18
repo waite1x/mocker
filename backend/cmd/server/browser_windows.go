@@ -16,3 +16,5 @@ func openBrowser(target string) error {
 	go func() { _ = command.Wait() }()
 	return nil
 }
+
+func desktopBrowserAvailable() bool { return true }

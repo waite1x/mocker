@@ -1,7 +1,8 @@
 @baseUrl = http://localhost:3000
+@projectId = replace-with-mock-project-id
 
 ### Create a disposable endpoint and its XML matching variants (run once)
-POST {{baseUrl}}/api/endpoints/import
+POST {{baseUrl}}/api/projects/{{projectId}}/endpoints/import
 Content-Type: application/json
 
 {
@@ -61,7 +62,7 @@ Content-Type: application/json
 }
 
 ### Strict match: expects 201 and X-Matched-Variant: strict-xml
-POST {{baseUrl}}/mock/__http-test__/xml-orders?case=strict&region=cn
+POST {{baseUrl}}/mock/{{projectId}}/__http-test__/xml-orders?case=strict&region=cn
 Content-Type: application/xml
 X-XML-Test: yes
 
@@ -72,7 +73,7 @@ X-XML-Test: yes
   </items>
 </order>
 ### Fallback match: expects 200 and X-Matched-Variant: xml-fallback
-POST {{baseUrl}}/mock/__http-test__/xml-orders?case=fallback
+POST {{baseUrl}}/mock/{{projectId}}/__http-test__/xml-orders?case=fallback
 Content-Type: application/xml
 
 <order id="A-1001">
@@ -82,7 +83,7 @@ Content-Type: application/xml
 </order>
 
 ### Body mismatch: expects 404 because the strict XML conditions do not match
-POST {{baseUrl}}/mock/__http-test__/xml-orders?case=strict&region=cn
+POST {{baseUrl}}/mock/{{projectId}}/__http-test__/xml-orders?case=strict&region=cn
 Content-Type: application/xml
 X-XML-Test: yes
 
@@ -93,7 +94,7 @@ X-XML-Test: yes
 </order>
 
 ### Invalid XML: expects 404 because invalid XML cannot satisfy body conditions
-POST {{baseUrl}}/mock/__http-test__/xml-orders?case=strict&region=cn
+POST {{baseUrl}}/mock/{{projectId}}/__http-test__/xml-orders?case=strict&region=cn
 Content-Type: application/xml
 X-XML-Test: yes
 

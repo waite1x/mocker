@@ -40,9 +40,9 @@ func main() {
 		serverErrors <- server.Serve(listener)
 	}()
 
-	if runtime.GOOS == "windows" {
+	if shouldOpenBrowser() {
 		if err := openBrowser(managementURL(config)); err != nil {
-			log.Printf("open browser: %v", err)
+			log.Printf("continuing without opening a browser: %v", err)
 		}
 	}
 

@@ -4,7 +4,7 @@ import { toast } from "@/components/toast";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Save, Trash2 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { useMockProject } from "@/components/mock-project";
 import {
   EMPTY_ENDPOINT,
   type HttpMethod,
@@ -38,6 +38,7 @@ export function EndpointEditor({
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const { t } = usePreferences();
+  const { api } = useMockProject();
   const [form, setForm] = useState({
     ...EMPTY_ENDPOINT,
     folderId: folderId ?? searchParams.get("folderId") ?? "root",
@@ -57,7 +58,7 @@ export function EndpointEditor({
   async function reload() {
     if (!id) return;
     try {
-      const { data } = await api<{ data: MockEndpointDetail }>(`/api/endpoints/${id}`);
+      const { data } = await api<{ data: MockEndpointDetail }>(`/endpoints/${id}`);
       setDetail(data);
       setForm({
         name: data.name,
@@ -73,7 +74,7 @@ export function EndpointEditor({
   }
   useEffect(() => {
     let active = true;
-    api<{ data: MockFolder[] }>("/api/folders")
+    api<{ data: MockFolder[] }>("/folders")
       .then(({ data }) => {
         if (active) setFolders(data.filter((folder) => !folder.responseEndpointId));
       })
@@ -85,7 +86,7 @@ export function EndpointEditor({
   useEffect(() => {
     if (!id) return;
     let active = true;
-    api<{ data: MockEndpointDetail }>(`/api/endpoints/${id}`)
+    api<{ data: MockEndpointDetail }>(`/endpoints/${id}`)
       .then(({ data }) => {
         if (active) {
           setDetail(data);
@@ -114,7 +115,7 @@ export function EndpointEditor({
     event.preventDefault();
     setSaving(true);
     try {
-      const response = await api<{ data: { id: string } }>(id ? `/api/endpoints/${id}` : "/api/endpoints", {
+      const response = await api<{ data: { id: string } }>(id ? `/endpoints/${id}` : "/endpoints", {
         method: id ? "PUT" : "POST",
         body: JSON.stringify(form),
       });
@@ -139,7 +140,7 @@ export function EndpointEditor({
       return;
     }
     try {
-      await api(`/api/endpoints/${id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled }) });
+      await api(`/endpoints/${id}/toggle`, { method: "PATCH", body: JSON.stringify({ enabled }) });
       setForm((current) => ({ ...current, enabled }));
       if (detail) setDetail({ ...detail, enabled });
       onSaved?.(id);
@@ -152,7 +153,7 @@ export function EndpointEditor({
   async function performDeleteEndpoint() {
     if (!id) return;
     try {
-      await api(`/api/endpoints/${id}`, { method: "DELETE" });
+      await api(`/endpoints/${id}`, { method: "DELETE" });
       toast.success(t("endpoint.endpointDeleted"));
       if (onDeleted) onDeleted();
       else navigate(`/mocks${returnQuery}`);
@@ -170,7 +171,7 @@ export function EndpointEditor({
 
   async function toggleVariant(variant: MockVariantSummary, enabled: boolean) {
     try {
-      await api(`/api/endpoints/${id}/variants/${variant.id}/toggle`, {
+      await api(`/endpoints/${id}/variants/${variant.id}/toggle`, {
         method: "PATCH",
         body: JSON.stringify({ enabled }),
       });
@@ -182,7 +183,7 @@ export function EndpointEditor({
 
   async function performRemoveVariant(variant: MockVariantSummary) {
     try {
-      await api(`/api/endpoints/${id}/variants/${variant.id}`, { method: "DELETE" });
+      await api(`/endpoints/${id}/variants/${variant.id}`, { method: "DELETE" });
       toast.success(t("endpoint.responseVariant"));
       await reload();
     } catch (error) {
@@ -204,7 +205,7 @@ export function EndpointEditor({
     if (target < 0 || target >= variants.length) return;
     [variants[index], variants[target]] = [variants[target], variants[index]];
     try {
-      await api(`/api/endpoints/${id}/variants/reorder`, {
+      await api(`/endpoints/${id}/variants/reorder`, {
         method: "POST",
         body: JSON.stringify({ ids: variants.map((variant) => variant.id) }),
       });

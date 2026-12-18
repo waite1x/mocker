@@ -18,13 +18,6 @@ function isLocale(value: string): value is Locale {
 }
 
 function getInitialLocale(): Locale {
-  try {
-    const saved = window.localStorage.getItem("mock-api-locale");
-    if (saved && isLocale(saved)) return saved;
-  } catch {
-    // Continue with the browser's language when storage is unavailable.
-  }
-
   const browserLanguage = window.navigator.language.toLowerCase();
   if (browserLanguage.startsWith("zh-tw") || browserLanguage.startsWith("zh-hk") || browserLanguage.startsWith("zh-mo") || browserLanguage.startsWith("zh-hant")) {
     return "zh-TW";
@@ -55,11 +48,6 @@ export const i18nReady = i18n.init({
 i18n.on("languageChanged", (language) => {
   const locale = isLocale(language) ? language : "zh-CN";
   document.documentElement.lang = locale;
-  try {
-    window.localStorage.setItem("mock-api-locale", locale);
-  } catch {
-    // The active locale remains available for this session without storage.
-  }
 });
 
 export default i18n;

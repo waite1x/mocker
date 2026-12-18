@@ -8,8 +8,7 @@ import {
   CircleAlert,
   Plus,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
-import { appBasePath, mockPrefix } from "@/lib/utils";
+import { useMockProject } from "@/components/mock-project";
 import type { RequestLog } from "@/lib/mock-types";
 import { PageHeading } from "@/components/page-heading";
 import { MethodBadge } from "@/components/method-badge";
@@ -27,9 +26,10 @@ type Dashboard = {
 
 export default function Home() {
   const { t, dateLocale, locale } = usePreferences();
+  const { api, endpoint: baseUrl } = useMockProject();
   const [stats, setStats] = useState<Dashboard | null>(null);
   useEffect(() => {
-    void api<Dashboard>("/api/dashboard")
+    void api<Dashboard>("/dashboard")
       .then(setStats)
       .catch(() =>
         setStats({
@@ -44,7 +44,6 @@ export default function Home() {
       );
   }, []);
   if (!stats) return <div className="py-12 text-center text-sm ">{t("dashboard.loadingOverview")}</div>;
-  const baseUrl = `${appBasePath()}${mockPrefix()}`;
   return (
     <>
       <PageHeading

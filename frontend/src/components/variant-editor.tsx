@@ -5,7 +5,7 @@ import { toast } from "@/components/toast";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Plus, Save, Trash2, Upload } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { useMockProject } from "@/components/mock-project";
 import {
   CONTENT_TYPES,
   EMPTY_VARIANT,
@@ -39,6 +39,7 @@ export function VariantEditor({
   const [searchParams] = useSearchParams();
   const returnQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const { t } = usePreferences();
+  const { api } = useMockProject();
   const [endpoint, setEndpoint] = useState<MockEndpointDetail | null>(null);
   const [form, setForm] = useState<VariantForm>({ ...EMPTY_VARIANT, folderId: folderId ?? null });
   const [responseFolders, setResponseFolders] = useState<Array<{ id: string; name: string }>>([]);
@@ -51,14 +52,14 @@ export function VariantEditor({
     let active = true;
     const load = async () => {
       try {
-        const parent = await api<{ data: MockEndpointDetail }>(`/api/endpoints/${endpointId}`);
+        const parent = await api<{ data: MockEndpointDetail }>(`/endpoints/${endpointId}`);
         if (active) setEndpoint(parent.data);
         const folders = await api<{
           data: Array<{ id: string; name: string; responseEndpointId: string | null }>;
-        }>("/api/folders");
+        }>("/folders");
         if (active) setResponseFolders(folders.data.filter((folder) => folder.responseEndpointId === endpointId));
         if (variantId) {
-          const result = await api<{ data: MockVariant }>(`/api/endpoints/${endpointId}/variants/${variantId}`);
+          const result = await api<{ data: MockVariant }>(`/endpoints/${endpointId}/variants/${variantId}`);
           if (active) {
             setForm(result.data);
             setHeaderRows(Object.entries(result.data.responseHeaders ?? {}));
@@ -98,7 +99,7 @@ export function VariantEditor({
         ),
       };
       const result = await api<{ data: MockVariant }>(
-        variantId ? `/api/endpoints/${endpointId}/variants/${variantId}` : `/api/endpoints/${endpointId}/variants`,
+        variantId ? `/endpoints/${endpointId}/variants/${variantId}` : `/endpoints/${endpointId}/variants`,
         { method: variantId ? "PUT" : "POST", body: JSON.stringify(payload) },
       );
       toast.success(variantId ? t("variant.updated") : t("variant.responseVariant"));

@@ -26,12 +26,11 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
-import { api } from "@/lib/client-api";
+import { useMockProject } from "@/components/mock-project";
 import type { MockFolder, MockManagementTree, MockTreeEndpoint } from "@/lib/mock-types";
 import { EndpointEditor } from "@/components/endpoint-editor";
 import { VariantEditor } from "@/components/variant-editor";
 
-import { appUrl } from "@/lib/utils";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
 
@@ -59,6 +58,7 @@ const TreeDragContext = createContext<{
 
 export function MocksList() {
   const { t } = usePreferences();
+  const { api, exportUrl } = useMockProject();
   const [tree, setTree] = useState<MockManagementTree>({ folders: [], endpoints: [] });
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
   const [treeWidth, setTreeWidth] = useState(320);
@@ -85,7 +85,7 @@ export function MocksList() {
 
   async function reloadTree() {
     try {
-      const result = await api<{ data: MockManagementTree }>("/api/tree");
+      const result = await api<{ data: MockManagementTree }>("/tree");
       setTree(result.data);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.failedLoad"));
@@ -124,7 +124,7 @@ export function MocksList() {
     if (action.mode === "rename" && name.trim() === action.folder?.name) return;
     try {
       if (action.mode === "create") {
-        const result = await api<{ data: MockFolder }>("/api/folders", {
+        const result = await api<{ data: MockFolder }>("/folders", {
           method: "POST",
           body: JSON.stringify({
             name,
@@ -136,7 +136,7 @@ export function MocksList() {
         setSelection({ type: "folder", id: result.data.id });
         toast.success(t("folders.created"));
       } else if (action.folder) {
-        await api(`/api/folders/${action.folder.id}`, { method: "PUT", body: JSON.stringify({ name }) });
+        await api(`/folders/${action.folder.id}`, { method: "PUT", body: JSON.stringify({ name }) });
         await reloadTree();
         toast.success(t("folders.renamed"));
       }
@@ -157,7 +157,7 @@ export function MocksList() {
 
   async function performDeleteFolder(folder: MockFolder) {
     try {
-      await api(`/api/folders/${folder.id}`, { method: "DELETE" });
+      await api(`/folders/${folder.id}`, { method: "DELETE" });
       await reloadTree();
       if (selection.type === "folder" && selection.id === folder.id) {
         setSelection(
@@ -183,7 +183,7 @@ export function MocksList() {
 
   async function toggleEndpoint(endpoint: MockTreeEndpoint) {
     try {
-      await api(`/api/endpoints/${endpoint.id}/toggle`, {
+      await api(`/endpoints/${endpoint.id}/toggle`, {
         method: "PATCH",
         body: JSON.stringify({ enabled: !endpoint.enabled }),
       });
@@ -195,7 +195,7 @@ export function MocksList() {
 
   async function toggleVariant(endpointId: string, variant: MockTreeEndpoint["variants"][number]) {
     try {
-      await api(`/api/endpoints/${endpointId}/variants/${variant.id}/toggle`, {
+      await api(`/endpoints/${endpointId}/variants/${variant.id}/toggle`, {
         method: "PATCH",
         body: JSON.stringify({ enabled: !variant.enabled }),
       });
@@ -207,7 +207,7 @@ export function MocksList() {
 
   async function performRemoveVariant(endpointId: string, variant: MockTreeEndpoint["variants"][number]) {
     try {
-      await api(`/api/endpoints/${endpointId}/variants/${variant.id}`, { method: "DELETE" });
+      await api(`/endpoints/${endpointId}/variants/${variant.id}`, { method: "DELETE" });
       if (selection.type === "variant" && selection.id === variant.id)
         setSelection({ type: "endpoint", id: endpointId });
       await reloadTree();
@@ -231,7 +231,7 @@ export function MocksList() {
     if (index < 0 || target < 0 || target >= variants.length) return;
     [variants[index], variants[target]] = [variants[target], variants[index]];
     try {
-      await api(`/api/endpoints/${endpoint.id}/variants/reorder`, {
+      await api(`/endpoints/${endpoint.id}/variants/reorder`, {
         method: "POST",
         body: JSON.stringify({ ids: variants.map((item) => item.id) }),
       });
@@ -243,7 +243,7 @@ export function MocksList() {
 
   async function moveTreeNode(source: TreeDragNode, target: TreeDropTarget) {
     try {
-      await api("/api/tree/move", {
+      await api("/tree/move", {
         method: "POST",
         body: JSON.stringify({
           type: source.type,
@@ -268,7 +268,7 @@ export function MocksList() {
     const folderId = selection.type === "folder" ? selection.id : selection.type === "root" ? ROOT : "";
     try {
       const result = await api<{ imported: number }>(
-        `/api/endpoints/import?folderId=${encodeURIComponent(folderId)}`,
+        `/endpoints/import?folderId=${encodeURIComponent(folderId)}`,
         { method: "POST", body: await file.text() },
       );
       toast.success(t("mocks.importedCount", { count: result.imported }));
@@ -369,7 +369,7 @@ export function MocksList() {
                     </Menu.Target>
                     <Menu.Dropdown>
                       <Menu.Item
-                        onClick={() => window.location.assign(appUrl("/api/endpoints/export"))}
+                        onClick={() => window.location.assign(exportUrl)}
                         leftSection={<Download size={16} />}
                       >
                         {t("mocks.export")}

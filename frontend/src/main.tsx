@@ -22,7 +22,8 @@ import "@mantine/core/styles.layer.css";
 import "@mantine/notifications/styles.css";
 import Home from "@/app/page";
 import SettingsPage from "@/app/settings/page";
-import { appBasePath, mockPrefix } from "@/lib/utils";
+import { MockWorkspace } from "@/components/mock-project";
+import { appBasePath } from "@/lib/utils";
 import i18n, { i18nReady } from "@/i18n";
 import { PreferencesProvider, usePreferences } from "@/lib/preferences";
 
@@ -77,10 +78,15 @@ function AppLayout() {
         ? t("app.editMock")
         : t("app.name"));
   document.title = `${title} · ${t("app.name")}`;
+  if (location.pathname.startsWith("/http")) return <AppShell><Outlet /></AppShell>;
   return (
-    <AppShell endpoint={`${appBasePath()}${mockPrefix()}`}>
-      <Outlet />
-    </AppShell>
+    <MockWorkspace>
+      {(controls, endpoint) => (
+        <AppShell controls={controls} endpoint={endpoint}>
+          <Outlet />
+        </AppShell>
+      )}
+    </MockWorkspace>
   );
 }
 
