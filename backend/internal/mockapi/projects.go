@@ -2,6 +2,7 @@ package mockapi
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -79,6 +80,22 @@ func (s *Store) initHttpData() error {
 	_, err := s.db.Exec("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL)")
 	return err
 }
+func (s *Store) ReadWorkspace(key string, destination any) error {
+	value, found, err := s.getHttpData(s.projectID, key)
+	if err != nil || !found {
+		return err
+	}
+	return json.Unmarshal([]byte(value), destination)
+}
+
+func (s *Store) WriteWorkspace(key string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return s.putHttpData(s.projectID, key, string(raw))
+}
+
 func (s *Store) getHttpData(projectID, key string) (string, bool, error) {
 	var v string
 	err := s.db.QueryRow("SELECT value FROM http_project_data WHERE project_id=? AND key=?", projectID, key).Scan(&v)
@@ -160,7 +177,7 @@ func (s *Server) putAppSetting(c *gin.Context) {
 }
 
 func (s *Server) getProjectHttpData(c *gin.Context) {
-	if _, err := s.store.projectStore(c.Param("projectId")); err != nil {
+	if _, err := s.store.ProjectStore(c.Param("projectId")); err != nil {
 		projectError(c, err)
 		return
 	}
@@ -172,7 +189,7 @@ func (s *Server) getProjectHttpData(c *gin.Context) {
 	c.JSON(200, gin.H{"data": data})
 }
 func (s *Server) putProjectHttpData(c *gin.Context) {
-	if _, err := s.store.projectStore(c.Param("projectId")); err != nil {
+	if _, err := s.store.ProjectStore(c.Param("projectId")); err != nil {
 		projectError(c, err)
 		return
 	}
@@ -194,7 +211,7 @@ func (s *Server) putProjectHttpData(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"success": true})
 }
-func (s *Store) projectStore(id string) (*Store, error) {
+func (s *Store) ProjectStore(id string) (*Store, error) {
 	var found string
 	if err := s.db.QueryRow("SELECT id FROM mock_projects WHERE id=?", id).Scan(&found); err != nil {
 		return nil, err
@@ -212,7 +229,7 @@ func projectError(c *gin.Context, err error) {
 
 func (s *Server) inProject(handler func(*Server, *gin.Context)) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		store, err := s.store.projectStore(c.Param("projectId"))
+		store, err := s.store.ProjectStore(c.Param("projectId"))
 		if err != nil {
 			projectError(c, err)
 			return
@@ -221,23 +238,26 @@ func (s *Server) inProject(handler func(*Server, *gin.Context)) gin.HandlerFunc 
 	}
 }
 
-func (s *Server) listProjects(c *gin.Context) {
-	rows, err := s.store.db.Query("SELECT id,name FROM mock_projects ORDER BY rowid")
+func (s *Store) ListProjects() ([]Project, error) {
+	rows, err := s.db.Query("SELECT id,name FROM mock_projects ORDER BY rowid")
 	if err != nil {
-		projectError(c, err)
-		return
+		return nil, err
 	}
 	defer rows.Close()
 	projects := []Project{}
 	for rows.Next() {
-		var p Project
-		if err := rows.Scan(&p.ID, &p.Name); err != nil {
-			projectError(c, err)
-			return
+		var project Project
+		if err := rows.Scan(&project.ID, &project.Name); err != nil {
+			return nil, err
 		}
-		projects = append(projects, p)
+		projects = append(projects, project)
 	}
-	if err := rows.Err(); err != nil {
+	return projects, rows.Err()
+}
+
+func (s *Server) listProjects(c *gin.Context) {
+	projects, err := s.store.ListProjects()
+	if err != nil {
 		projectError(c, err)
 		return
 	}
@@ -253,44 +273,43 @@ func (s *Server) getProject(c *gin.Context) {
 	c.JSON(200, gin.H{"data": p, "mockPrefix": s.config.MockPrefix})
 }
 
-func projectName(c *gin.Context) string {
+func (s *Store) SaveProject(id, name string) (Project, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || utf8.RuneCountInString(name) > 100 {
+		return Project{}, failure{422, "Project name must contain 1 to 100 characters", nil}
+	}
+	project := Project{ID: id, Name: name}
+	if id == "" {
+		project.ID = uuid.NewString()
+		_, err := s.db.Exec("INSERT INTO mock_projects(id,name) VALUES(?,?)", project.ID, name)
+		return project, err
+	}
+	err := s.db.QueryRow("UPDATE mock_projects SET name=? WHERE id=? RETURNING id", name, id).Scan(&project.ID)
+	return project, err
+}
+
+func (s *Server) saveProject(c *gin.Context) {
 	var input struct {
 		Name string `json:"name"`
 	}
 	if err := decodeBody(c, 1<<20, &input); err != nil {
 		writeFailure(c, err)
-		return ""
-	}
-	name := strings.TrimSpace(input.Name)
-	if name == "" || utf8.RuneCountInString(name) > 100 {
-		c.JSON(422, gin.H{"error": "Project name must contain 1 to 100 characters"})
-		return ""
-	}
-	return name
-}
-
-func (s *Server) createProject(c *gin.Context) {
-	name := projectName(c)
-	if name == "" {
 		return
 	}
-	p := Project{ID: uuid.NewString(), Name: name}
-	if _, err := s.store.db.Exec("INSERT INTO mock_projects(id,name) VALUES(?,?)", p.ID, name); err != nil {
-		projectError(c, err)
+	id := c.Param("projectId")
+	project, err := s.store.SaveProject(id, input.Name)
+	if err != nil {
+		var invalid failure
+		if errors.As(err, &invalid) {
+			writeFailure(c, invalid)
+		} else {
+			projectError(c, err)
+		}
 		return
 	}
-	c.JSON(201, gin.H{"data": p})
-}
-
-func (s *Server) renameProject(c *gin.Context) {
-	name := projectName(c)
-	if name == "" {
-		return
+	status := 200
+	if id == "" {
+		status = 201
 	}
-	p := Project{ID: c.Param("projectId"), Name: name}
-	if err := s.store.db.QueryRow("UPDATE mock_projects SET name=? WHERE id=? RETURNING id", name, p.ID).Scan(&p.ID); err != nil {
-		projectError(c, err)
-		return
-	}
-	c.JSON(200, gin.H{"data": p})
+	c.JSON(status, gin.H{"data": project})
 }

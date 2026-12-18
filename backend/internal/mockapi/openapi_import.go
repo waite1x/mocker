@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type importFolder struct {
+type OpenAPIFolder struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	ParentID string `json:"parentId,omitempty"`
@@ -16,19 +16,19 @@ type importFolder struct {
 	Linked   bool   `json:"linked,omitempty"`
 }
 
-type importInput struct {
-	Document  apiObject      `json:"document"`
-	SourceURL string         `json:"sourceUrl"`
-	FolderID  string         `json:"folderId"`
-	Folders   []importFolder `json:"folders"`
-	Requests  []apiObject    `json:"requests"`
-	Managed   []string       `json:"managedFolderIds"`
-	Preview   bool           `json:"preview"`
+type OpenAPIInput struct {
+	Document  apiObject       `json:"document"`
+	SourceURL string          `json:"sourceUrl"`
+	FolderID  string          `json:"folderId"`
+	Folders   []OpenAPIFolder `json:"folders"`
+	Requests  []apiObject     `json:"requests"`
+	Managed   []string        `json:"managedFolderIds"`
+	Preview   bool            `json:"preview"`
 }
 
-type importResult struct {
+type OpenAPIResult struct {
 	Requests       []apiObject         `json:"requests"`
-	Folders        []importFolder      `json:"folders"`
+	Folders        []OpenAPIFolder     `json:"folders"`
 	RemovedFolders []string            `json:"removedFolderIds"`
 	Managed        []string            `json:"managedFolderIds"`
 	RemovedIDs     []string            `json:"removedIds"`
@@ -40,12 +40,12 @@ type importResult struct {
 }
 
 func (s *Server) importOpenAPI(c *gin.Context) {
-	var input importInput
+	var input OpenAPIInput
 	if err := decodeBody(c, 64<<20, &input); err != nil {
 		writeFailure(c, err)
 		return
 	}
-	result, err := syncOpenAPI(input)
+	result, err := SyncOpenAPI(input)
 	if err != nil {
 		c.JSON(400, gin.H{"error": err.Error()})
 		return
@@ -58,13 +58,13 @@ func (s *Server) importOpenAPI(c *gin.Context) {
 	c.JSON(200, result)
 }
 
-func syncOpenAPI(input importInput) (*importResult, error) {
+func SyncOpenAPI(input OpenAPIInput) (*OpenAPIResult, error) {
 	doc := input.Document
 	if err := validateDocument(doc); err != nil {
 		return nil, err
 	}
-	result := &importResult{Requests: []apiObject{}, Folders: []importFolder{}, Managed: []string{}, RemovedFolders: []string{}, RemovedIDs: []string{}, Changes: map[string][]string{"added": {}, "updated": {}, "removed": {}}}
-	children := map[string][]importFolder{}
+	result := &OpenAPIResult{Requests: []apiObject{}, Folders: []OpenAPIFolder{}, Managed: []string{}, RemovedFolders: []string{}, RemovedIDs: []string{}, Changes: map[string][]string{"added": {}, "updated": {}, "removed": {}}}
+	children := map[string][]OpenAPIFolder{}
 	known := map[string]bool{"": true}
 	for _, folder := range input.Folders {
 		if known[folder.ID] {
@@ -109,7 +109,7 @@ func syncOpenAPI(input importInput) (*importResult, error) {
 			id := byName[key]
 			if id == "" {
 				id = uuid.NewString()
-				folder := importFolder{ID: id, ParentID: parent, Name: name, Order: len(children[parent])}
+				folder := OpenAPIFolder{ID: id, ParentID: parent, Name: name, Order: len(children[parent])}
 				result.Folders = append(result.Folders, folder)
 				children[parent] = append(children[parent], folder)
 				byName[key] = id

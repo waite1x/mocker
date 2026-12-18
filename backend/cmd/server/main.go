@@ -1,54 +1,42 @@
 package main
 
 import (
-	"errors"
+	"io/fs"
 	"log"
 	"net"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 
-	"github.com/joho/godotenv"
+	"github.com/waite1x/mocker/internal/application"
 	"github.com/waite1x/mocker/internal/mockapi"
+	"github.com/waite1x/mocker/web"
 )
 
 func main() {
-	_ = godotenv.Load("../.env.local", "../.env", ".env.local", ".env")
 	if logFile := configureBackgroundLogging(); logFile != nil {
 		defer logFile.Close()
 	}
-	config := mockapi.LoadConfig()
-	store, err := mockapi.OpenStore(config.DatabasePath)
+	frontend, err := fs.Sub(web.Files, "dist")
 	if err != nil {
-		log.Fatalf("open database: %v", err)
+		log.Fatal(err)
 	}
-	defer store.Close()
-
-	address := net.JoinHostPort(config.Hostname, config.Port)
-	log.Printf("Mock API Studio listening on %s (mock prefix %s, database %s)", address, config.MockPrefix, config.DatabasePath)
-	listener, err := net.Listen("tcp", address)
+	app, err := application.Start(frontend)
 	if err != nil {
-		log.Fatalf("listen on %s: %v", address, err)
+		log.Fatal(err)
 	}
-
-	server := &http.Server{Handler: mockapi.NewRouter(config, store)}
-	serverErrors := make(chan error, 1)
-	go func() {
-		serverErrors <- server.Serve(listener)
-	}()
+	defer app.Close()
 
 	if shouldOpenBrowser() {
-		if err := openBrowser(managementURL(config)); err != nil {
+		if err := openBrowser(managementURL(app.Config)); err != nil {
 			log.Printf("continuing without opening a browser: %v", err)
 		}
 	}
 
-	if err := <-serverErrors; err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := <-app.Done; err != nil {
 		log.Printf("server stopped: %v", err)
-		os.Exit(1)
 	}
 }
 

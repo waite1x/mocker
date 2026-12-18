@@ -1,0 +1,92 @@
+package desktop
+
+import (
+	"path/filepath"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/waite1x/mocker/internal/application"
+	"github.com/waite1x/mocker/internal/mockapi"
+)
+
+func TestNativeWorkspace(t *testing.T) {
+	store, err := mockapi.OpenStore(filepath.Join(t.TempDir(), "native.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	app := &application.Application{Store: store, Config: mockapi.Config{Port: "3000", MockPrefix: "/mock"}}
+	window := ui.NewTester(func() { View(app) }, 1220, 820)
+	click := func(label string) {
+		t.Helper()
+		if err := window.Click(label); err != nil {
+			t.Fatalf("%v %q", err, window.Texts())
+		}
+	}
+	click("项目名称")
+	window.Type("Desktop")
+	click("新建")
+	projects, err := store.ListProjects()
+	if err != nil || len(projects) != 2 || projects[1].Name != "Desktop" {
+		t.Fatalf("projects %v: %v", projects, err)
+	}
+	click("复制 ID")
+	if window.Clipboard() != projects[1].ID {
+		t.Fatal("wrong project id")
+	}
+	click("复制 Mock 地址")
+	if window.Clipboard() != "http://127.0.0.1:3000/mock/"+projects[1].ID {
+		t.Fatal("wrong project URL")
+	}
+	click("Mock 接口")
+	click("接口名称")
+	window.Type("Orders")
+	click("保存接口")
+	project, err := store.ProjectStore(projects[1].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := project.ListEndpoints("", "", "")
+	if err != nil || len(items) != 1 || items[0].Name != "Orders" {
+		t.Fatalf("endpoints %v %v %q", items, err, window.Texts())
+	}
+	click("新增响应")
+	click("响应名称")
+	window.Type("Paid")
+	click("添加查询条件")
+	click("查询条件字段")
+	window.Type("status")
+	click("查询条件值")
+	window.Type("paid")
+	window.Resize(1220, 1200)
+	click("保存响应")
+	match, err := project.FindMatch(mockapi.MatchRequest{Method: "GET", Path: "/", Query: map[string][]string{"status": {"paid"}}})
+	if err != nil || match == nil || match.Variant.Name != "Paid" {
+		t.Fatalf("match %v %v", match, err)
+	}
+	window.Resize(1220, 820)
+	click("请求日志")
+	click("HTTP 请求")
+	click("新请求")
+	click("https://…")
+	window.Type("https://example.org/orders")
+	click("复制 cURL")
+	if window.Clipboard() != "curl --request 'GET' --url 'https://example.org/orders'" {
+		t.Fatal(window.Clipboard())
+	}
+	click("请求体")
+	click("集合")
+	click("集合或目录名称")
+	window.Type("Orders")
+	click("新建集合")
+	click("保存当前请求")
+	var groups []collection
+	if err := project.ReadWorkspace("collections", &groups); err != nil || len(groups) != 1 || len(groups[0].Requests) != 1 {
+		t.Fatalf("collections %v %v", groups, err)
+	}
+	click("环境")
+	click("新增环境")
+	click("添加字段")
+	click("保存")
+	click("概览")
+}

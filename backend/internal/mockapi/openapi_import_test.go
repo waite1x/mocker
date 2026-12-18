@@ -6,7 +6,7 @@ import (
 )
 
 func TestImportFolderSync(t *testing.T) {
-	var input importInput
+	var input OpenAPIInput
 	err := json.Unmarshal([]byte(`{
  "document":{"openapi":"3.0.3","servers":[{"url":"https://new.test"}],"paths":{
  "/users":{"post":{"summary":"Save user","parameters":[
@@ -30,7 +30,7 @@ func TestImportFolderSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := syncOpenAPI(input)
+	result, err := SyncOpenAPI(input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,30 +62,30 @@ func TestImportFolderSync(t *testing.T) {
 	if err = json.Unmarshal(raw, &input); err != nil {
 		t.Fatal(err)
 	}
-	repeat, err := syncOpenAPI(input)
+	repeat, err := SyncOpenAPI(input)
 	if err != nil || repeat.Updated+repeat.Added+repeat.Removed != 0 {
 		t.Fatalf("not idempotent: %+v %v", repeat, err)
 	}
 }
 
 func TestImportRejectsInvalidTargetsAndDocuments(t *testing.T) {
-	input := importInput{Document: apiObject{"openapi": "3.0.0", "paths": apiObject{}}, FolderID: "gone"}
-	if _, err := syncOpenAPI(input); err == nil {
+	input := OpenAPIInput{Document: apiObject{"openapi": "3.0.0", "paths": apiObject{}}, FolderID: "gone"}
+	if _, err := SyncOpenAPI(input); err == nil {
 		t.Fatal("missing folder accepted")
 	}
 	input.FolderID = ""
 	input.Document = apiObject{"openapi": "3.0.0", "paths": []any{}}
-	if _, err := syncOpenAPI(input); err == nil {
+	if _, err := SyncOpenAPI(input); err == nil {
 		t.Fatal("invalid paths accepted")
 	}
 }
 
 func TestImportSwaggerManualAndDefaults(t *testing.T) {
-	var input importInput
+	var input OpenAPIInput
 	if err := json.Unmarshal([]byte(`{"document":{"swagger":"2.0","host":"example.org","basePath":"/v1","paths":{"/users":{"get":{"parameters":[{"in":"query","name":"page","type":"integer","default":5}]}}}},"requests":[{"id":"existing","method":"GET","url":"https://example.org/v1/users","params":[{"key":"page","value":"2"}],"openApiBaseline":{"params":[{"key":"page","value":"2"}]}}]}`), &input); err != nil {
 		t.Fatal(err)
 	}
-	result, err := syncOpenAPI(input)
+	result, err := SyncOpenAPI(input)
 	if err != nil {
 		t.Fatal(err)
 	}

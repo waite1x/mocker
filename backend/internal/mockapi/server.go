@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"net/http"
 	"net/textproto"
@@ -20,6 +21,7 @@ import (
 )
 
 type Config struct {
+	Frontend     fs.FS
 	Port         string
 	Hostname     string
 	MockPrefix   string
@@ -58,10 +60,10 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.POST("/http/execute", s.executeHttpRequest)
 	api.POST("/http/openapi/import", s.importOpenAPI)
 	api.GET("/projects", s.listProjects)
-	api.POST("/projects", s.createProject)
+	api.POST("/projects", s.saveProject)
 	project := api.Group("/projects/:projectId")
 	project.GET("", s.getProject)
-	project.PUT("", s.renameProject)
+	project.PUT("", s.saveProject)
 	project.GET("/http-data", s.getProjectHttpData)
 	project.PUT("/http-data/:key", s.putProjectHttpData)
 	project.GET("/dashboard", s.inProject((*Server).dashboard))
@@ -93,7 +95,11 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	router.Any(mockPath, s.inProject((*Server).runtime))
 	router.Any(mockPath+"/*path", s.inProject((*Server).runtime))
 
-	staticFS := staticFiles()
+	if config.Frontend == nil {
+		router.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "Not found"}) })
+		return router
+	}
+	staticFS := http.FS(config.Frontend)
 	staticPrefix := config.BasePath + "/assets"
 	router.GET(staticPrefix+"/*filepath", func(c *gin.Context) {
 		serveEmbedded(c, staticFS, strings.TrimPrefix(c.Request.URL.Path, config.BasePath))
@@ -554,37 +560,9 @@ func (s *Server) importEndpoints(c *gin.Context) {
 		writeFailure(c, err)
 		return
 	}
-	if len(input.Endpoints) == 0 || len(input.Endpoints) > 500 {
-		writeFailure(c, failure{422, "Import must contain 1 to 500 endpoints", nil})
+	if err := ValidateImport(input.Endpoints); err != nil {
+		writeFailure(c, err)
 		return
-	}
-	for i := range input.Endpoints {
-		if err := validateEndpoint(&input.Endpoints[i].EndpointInput); err != nil {
-			writeFailure(c, withPrefix(err, fmt.Sprintf("endpoints[%d]", i)))
-			return
-		}
-		if len(input.Endpoints[i].FolderPath) > 20 {
-			writeFailure(c, failure{422, "Folder paths may contain at most 20 levels", nil})
-			return
-		}
-		for j, name := range input.Endpoints[i].FolderPath {
-			name = strings.TrimSpace(name)
-			if name == "" || utf8.RuneCountInString(name) > 100 {
-				writeFailure(c, failure{422, fmt.Sprintf("endpoints[%d].folderPath[%d] must contain 1 to 100 characters", i, j), nil})
-				return
-			}
-			input.Endpoints[i].FolderPath[j] = name
-		}
-		if len(input.Endpoints[i].Variants) > 500 {
-			writeFailure(c, failure{422, "Too many response variants", nil})
-			return
-		}
-		for j := range input.Endpoints[i].Variants {
-			if err := validateVariant(&input.Endpoints[i].Variants[j]); err != nil {
-				writeFailure(c, withPrefix(err, fmt.Sprintf("endpoints[%d].variants[%d]", i, j)))
-				return
-			}
-		}
 	}
 	var folderID *string
 	if c.Request.URL.Query().Has("folderId") {
@@ -607,6 +585,36 @@ func (s *Server) importEndpoints(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"imported": len(input.Endpoints)})
+}
+
+func ValidateImport(endpoints []EndpointBundle) error {
+	if len(endpoints) == 0 || len(endpoints) > 500 {
+		return failure{422, "Import must contain 1 to 500 endpoints", nil}
+	}
+	for i := range endpoints {
+		if err := validateEndpoint(&endpoints[i].EndpointInput); err != nil {
+			return withPrefix(err, fmt.Sprintf("endpoints[%d]", i))
+		}
+		if len(endpoints[i].FolderPath) > 20 {
+			return failure{422, "Folder paths may contain at most 20 levels", nil}
+		}
+		for j, name := range endpoints[i].FolderPath {
+			name = strings.TrimSpace(name)
+			if name == "" || utf8.RuneCountInString(name) > 100 {
+				return failure{422, fmt.Sprintf("endpoints[%d].folderPath[%d] must contain 1 to 100 characters", i, j), nil}
+			}
+			endpoints[i].FolderPath[j] = name
+		}
+		if len(endpoints[i].Variants) > 500 {
+			return failure{422, "Too many response variants", nil}
+		}
+		for j := range endpoints[i].Variants {
+			if err := validateVariant(&endpoints[i].Variants[j]); err != nil {
+				return withPrefix(err, fmt.Sprintf("endpoints[%d].variants[%d]", i, j))
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Server) listRequests(c *gin.Context) {
@@ -645,7 +653,9 @@ func decodeBody(c *gin.Context, limit int64, destination any) error {
 	return nil
 }
 
-func validateEndpoint(input *EndpointInput) error {
+func validateEndpoint(input *EndpointInput) error { return input.Validate() }
+
+func (input *EndpointInput) Validate() error {
 	input.Name = strings.TrimSpace(input.Name)
 	input.Path = strings.TrimSpace(input.Path)
 	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 {
@@ -666,7 +676,9 @@ func validateEndpoint(input *EndpointInput) error {
 	return nil
 }
 
-func validateVariant(input *VariantInput) error {
+func validateVariant(input *VariantInput) error { return input.Validate() }
+
+func (input *VariantInput) Validate() error {
 	input.Name = strings.TrimSpace(input.Name)
 	if input.Query == nil {
 		input.Query = []MatchCondition{}

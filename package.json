@@ -8,6 +8,8 @@
     "build:web": "pnpm --dir frontend build",
     "build": "node scripts/build.mjs",
     "start": "go -C backend run ./cmd/server",
+    "start:desktop": "go -C backend run ./cmd/desktop",
+    "build:desktop": "node scripts/build.mjs --desktop",
     "start:backend": "go -C backend run ./cmd/server",
     "lint": "pnpm --dir frontend lint",
     "typecheck": "pnpm --dir frontend typecheck",

@@ -2,6 +2,7 @@ package mockapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"io"
 	"mime"
@@ -21,7 +22,7 @@ const maxHttpRequestBody = 10 << 20
 const maxHttpRequestJSONBody = maxHttpRequestBody*4/3 + 1<<20
 const maxHttpResponseBody = 20 << 20
 
-type executeHttpRequestInput struct {
+type HTTPRequest struct {
 	Method          string            `json:"method"`
 	URL             string            `json:"url"`
 	Headers         map[string]string `json:"headers"`
@@ -29,10 +30,10 @@ type executeHttpRequestInput struct {
 	BodyMode        string            `json:"bodyMode"`
 	BodyBase64      string            `json:"bodyBase64"`
 	BodyContentType string            `json:"bodyContentType"`
-	FormData        []httpFormField   `json:"formData"`
+	FormData        []FormField       `json:"formData"`
 }
 
-type httpFormField struct {
+type FormField struct {
 	Key             string `json:"key"`
 	Value           string `json:"value"`
 	IsFile          bool   `json:"isFile"`
@@ -41,7 +42,7 @@ type httpFormField struct {
 	FileBase64      string `json:"fileBase64"`
 }
 
-type executeHttpRequestResult struct {
+type HTTPResponse struct {
 	Status     int               `json:"status"`
 	StatusText string            `json:"statusText"`
 	Headers    map[string]string `json:"headers"`
@@ -66,36 +67,40 @@ func (s *Server) executeHttpRequest(c *gin.Context) {
 			return
 		}
 	}
-	var input executeHttpRequestInput
+	var input HTTPRequest
 	if err := decodeBody(c, maxHttpRequestJSONBody, &input); err != nil {
 		writeFailure(c, err)
 		return
 	}
-	if len(input.Body) > maxHttpRequestBody {
-		writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
+	result, err := ExecuteHTTP(c.Request.Context(), input)
+	if err != nil {
+		writeFailure(c, err)
 		return
+	}
+	c.JSON(http.StatusOK, result)
+}
+
+func ExecuteHTTP(ctx context.Context, input HTTPRequest) (HTTPResponse, error) {
+	if len(input.Body) > maxHttpRequestBody {
+		return HTTPResponse{}, failure{413, "Request body is larger than 10 MB", nil}
 	}
 	method := strings.ToUpper(strings.TrimSpace(input.Method))
 	if method == "" || !validHttpMethod(method) {
-		writeFailure(c, failure{422, "Enter a valid HTTP method", nil})
-		return
+		return HTTPResponse{}, failure{422, "Enter a valid HTTP method", nil}
 	}
 	parsedURL, err := url.ParseRequestURI(strings.TrimSpace(input.URL))
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" || parsedURL.User != nil {
-		writeFailure(c, failure{422, "Enter a valid HTTP or HTTPS URL", nil})
-		return
+		return HTTPResponse{}, failure{422, "Enter a valid HTTP or HTTPS URL", nil}
 	}
 
 	requestBody := []byte(input.Body)
 	if input.BodyMode == "binary" {
 		if len(input.BodyBase64) > base64.StdEncoding.EncodedLen(maxHttpRequestBody) {
-			writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
-			return
+			return HTTPResponse{}, failure{413, "Request body is larger than 10 MB", nil}
 		}
 		requestBody, err = base64.StdEncoding.DecodeString(input.BodyBase64)
 		if err != nil {
-			writeFailure(c, failure{422, "Invalid base64 request body", nil})
-			return
+			return HTTPResponse{}, failure{422, "Invalid base64 request body", nil}
 		}
 	}
 	formDataContentType := ""
@@ -108,69 +113,57 @@ func (s *Server) executeHttpRequest(c *gin.Context) {
 			}
 			if field.IsFile {
 				if len(field.FileBase64) > base64.StdEncoding.EncodedLen(maxHttpRequestBody) {
-					writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
-					return
+					return HTTPResponse{}, failure{413, "Request body is larger than 10 MB", nil}
 				}
 				fileBytes, decodeErr := base64.StdEncoding.DecodeString(field.FileBase64)
 				if decodeErr != nil {
-					writeFailure(c, failure{422, "Invalid base64 multipart file data", nil})
-					return
+					return HTTPResponse{}, failure{422, "Invalid base64 multipart file data", nil}
 				}
 				if buffer.Len()+len(fileBytes) > maxHttpRequestBody {
-					writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
-					return
+					return HTTPResponse{}, failure{413, "Request body is larger than 10 MB", nil}
 				}
 				contentType := strings.TrimSpace(field.FileContentType)
 				if contentType == "" {
 					contentType = "application/octet-stream"
 				}
 				if strings.ContainsAny(field.FileName+contentType, "\r\n") {
-					writeFailure(c, failure{422, "Request contains invalid multipart file metadata", nil})
-					return
+					return HTTPResponse{}, failure{422, "Request contains invalid multipart file metadata", nil}
 				}
 				partHeader := make(textproto.MIMEHeader)
 				disposition := mime.FormatMediaType("form-data", map[string]string{"name": field.Key, "filename": field.FileName})
 				if disposition == "" {
-					writeFailure(c, failure{422, "Request contains an invalid multipart field name", nil})
-					return
+					return HTTPResponse{}, failure{422, "Request contains an invalid multipart field name", nil}
 				}
 				partHeader.Set("Content-Disposition", disposition)
 				partHeader.Set("Content-Type", contentType)
 				part, createErr := writer.CreatePart(partHeader)
 				if createErr != nil {
-					writeFailure(c, failure{422, "Could not encode form data", nil})
-					return
+					return HTTPResponse{}, failure{422, "Could not encode form data", nil}
 				}
 				if _, writeErr := part.Write(fileBytes); writeErr != nil {
-					writeFailure(c, failure{422, "Could not encode form data", nil})
-					return
+					return HTTPResponse{}, failure{422, "Could not encode form data", nil}
 				}
 			} else if err := writer.WriteField(field.Key, field.Value); err != nil {
-				writeFailure(c, failure{422, "Could not encode form data", nil})
-				return
+				return HTTPResponse{}, failure{422, "Could not encode form data", nil}
 			}
 		}
 		if err := writer.Close(); err != nil {
-			writeFailure(c, failure{422, "Could not encode form data", nil})
-			return
+			return HTTPResponse{}, failure{422, "Could not encode form data", nil}
 		}
 		requestBody = buffer.Bytes()
 		formDataContentType = writer.FormDataContentType()
 	}
 	if len(requestBody) > maxHttpRequestBody {
-		writeFailure(c, failure{413, "Request body is larger than 10 MB", nil})
-		return
+		return HTTPResponse{}, failure{413, "Request body is larger than 10 MB", nil}
 	}
-	request, err := http.NewRequestWithContext(c.Request.Context(), method, parsedURL.String(), bytes.NewReader(requestBody))
+	request, err := http.NewRequestWithContext(ctx, method, parsedURL.String(), bytes.NewReader(requestBody))
 	if err != nil {
-		writeFailure(c, failure{422, "Could not create HTTP request", nil})
-		return
+		return HTTPResponse{}, failure{422, "Could not create HTTP request", nil}
 	}
 	for name, value := range input.Headers {
 		name = strings.TrimSpace(name)
 		if name == "" || !validHeaderName(name) || strings.ContainsAny(value, "\r\n") || !utf8.ValidString(value) {
-			writeFailure(c, failure{422, "Request contains an invalid header", nil})
-			return
+			return HTTPResponse{}, failure{422, "Request contains an invalid header", nil}
 		}
 		if strings.EqualFold(name, "host") {
 			request.Host = value
@@ -185,8 +178,7 @@ func (s *Server) executeHttpRequest(c *gin.Context) {
 		request.Header.Set("Content-Type", formDataContentType)
 	} else if input.BodyMode == "binary" && request.Header.Get("Content-Type") == "" && input.BodyContentType != "" {
 		if strings.ContainsAny(input.BodyContentType, "\r\n") {
-			writeFailure(c, failure{422, "Request contains an invalid content type", nil})
-			return
+			return HTTPResponse{}, failure{422, "Request contains an invalid content type", nil}
 		}
 		request.Header.Set("Content-Type", input.BodyContentType)
 	}
@@ -195,14 +187,12 @@ func (s *Server) executeHttpRequest(c *gin.Context) {
 	response, err := (&http.Client{Timeout: 45 * time.Second}).Do(request)
 	duration := time.Since(started).Milliseconds()
 	if err != nil {
-		writeFailure(c, failure{502, "HTTP request failed: " + err.Error(), nil})
-		return
+		return HTTPResponse{}, failure{502, "HTTP request failed: " + err.Error(), nil}
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxHttpResponseBody+1))
 	if err != nil {
-		writeFailure(c, failure{502, "Could not read HTTP response", nil})
-		return
+		return HTTPResponse{}, failure{502, "Could not read HTTP response", nil}
 	}
 	truncated := len(body) > maxHttpResponseBody
 	if truncated {
@@ -212,11 +202,11 @@ func (s *Server) executeHttpRequest(c *gin.Context) {
 	for name, values := range response.Header {
 		headers[name] = strings.Join(values, ", ")
 	}
-	c.JSON(http.StatusOK, executeHttpRequestResult{
+	return HTTPResponse{
 		Status: response.StatusCode, StatusText: http.StatusText(response.StatusCode),
 		Headers: headers, DurationMs: duration, Size: int64(len(body)),
 		Body: string(body), Truncated: truncated, FinalURL: response.Request.URL.String(),
-	})
+	}, nil
 }
 
 func validHttpMethod(method string) bool {

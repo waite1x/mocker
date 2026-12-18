@@ -1,12 +1,28 @@
 # Mock API Studio
 
-Self-hosted API mock service with an independent React 19 + Vite frontend and Go + Gin backend. The frontend is embedded into the Go executable, which serves both the management UI and the mock API. SQLite stores configuration and request history.
+Mock API Studio runs a Gin management API and mock server with either an embedded React frontend or a native MyGo v1.0.0-beta.14 desktop window.
 
-The project layout is split into `frontend/` for the React application and `backend/` for the Go module. The root `package.json` provides commands that coordinate both projects.
+| Mode | Development | Build | Executable |
+| --- | --- | --- | --- |
+| Server + Web | `pnpm start:backend` and `pnpm dev` | `pnpm build` | `mock-api` |
+| Server + desktop | `pnpm start:desktop` | `pnpm build:desktop` | `mock-desktop` |
+
+Windows executables have the `.exe` suffix. The desktop app also runs with Go alone via `go -C backend run ./cmd/desktop`. It starts the API and mock listener in the window process and shuts them down on exit. Use Refresh to see edits from external API clients. Save environment edits before refreshing. Outbound requests run directly on the desktop computer. The environment's browser/server option applies to Web clients.
+
+Both modes use the same database schema. Run one mode at a time on a given port. Set an absolute `DATABASE_PATH` to share data when switching between development commands (working directory `backend/`) and binaries started elsewhere.
+
+## Code layout
+
+- `backend/cmd/server` supplies the embedded Vite build from `backend/web` to the shared server. The React source is in `frontend/`.
+- `backend/cmd/desktop` starts the native views in `backend/internal/desktop`. This build needs no web bundle.
+- `backend/internal/application` owns configuration, the listener, the SQLite store and shutdown.
+- `backend/internal/mockapi` contains project-scoped storage, validation, matching, outgoing HTTP execution, OpenAPI merging and Gin handlers. Native views call Go methods directly. Both clients use the same workspace JSON format.
+
+Run `go -C backend test ./...` for the Go suite, including MyGo interaction tests and API integration checks.
 
 ## Run locally
 
-Requirements: Node.js 20.19+ or 22.13+, pnpm, and Go 1.27+.
+Use Go 1.27.4 or later. The Web build also requires Node.js 22.13+ and pnpm.
 
 ```sh
 pnpm --dir frontend install --frozen-lockfile

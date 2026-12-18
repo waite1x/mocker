@@ -17,15 +17,19 @@ function run(command, args, cwd = root) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-run("pnpm", ["--dir", "frontend", "build"]);
+const desktop = process.argv.includes("--desktop");
+if (!desktop) {
+  run("pnpm", ["--dir", "frontend", "build"]);
 
-mkdirSync(embeddedDist, { recursive: true });
-for (const name of readdirSync(embeddedDist)) {
-  if (name !== "placeholder.txt") {
-    rmSync(resolve(embeddedDist, name), { recursive: true, force: true });
+  mkdirSync(embeddedDist, { recursive: true });
+  for (const name of readdirSync(embeddedDist)) {
+    if (name !== "placeholder.txt") {
+      rmSync(resolve(embeddedDist, name), { recursive: true, force: true });
+    }
   }
+  cpSync(frontendDist, embeddedDist, { recursive: true });
 }
-cpSync(frontendDist, embeddedDist, { recursive: true });
+const output = desktop ? "mock-desktop" : "mock-api";
 
 run(
   "go",
@@ -34,8 +38,8 @@ run(
     "-trimpath",
     ...windowsGuiFlags,
     "-o",
-    resolve(root, process.platform === "win32" ? "mock-api.exe" : "mock-api"),
-    "./cmd/server",
+    resolve(root, process.platform === "win32" ? output + ".exe" : output),
+    desktop ? "./cmd/desktop" : "./cmd/server",
   ],
   resolve(root, "backend"),
 );

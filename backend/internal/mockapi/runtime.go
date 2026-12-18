@@ -4,7 +4,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"io/fs"
 	"mime"
 	"net/http"
 	"path"
@@ -12,7 +11,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/waite1x/mocker/web"
 )
 
 var runtimeCORS = map[string]string{
@@ -143,14 +141,6 @@ func queryString(c *gin.Context) string {
 		return ""
 	}
 	return "?" + query
-}
-
-func staticFiles() http.FileSystem {
-	root, err := fs.Sub(web.Files, "dist")
-	if err != nil {
-		panic(err)
-	}
-	return http.FS(root)
 }
 
 func serveEmbedded(c *gin.Context, files http.FileSystem, requestPath string) {
