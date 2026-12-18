@@ -78,6 +78,53 @@ type historyEntry struct {
 	CreatedAt string               `json:"createdAt"`
 }
 
+func splitQuery(address string, existing []pair) (string, []pair, error) {
+	before, fragment, hasFragment := strings.Cut(address, "#")
+	base, raw, found := strings.Cut(before, "?")
+	if !found {
+		return address, existing, nil
+	}
+	if hasFragment {
+		base += "#" + fragment
+	}
+	type parameter struct{ key, value string }
+	matches := map[parameter][]pair{}
+	for _, p := range existing {
+		k := parameter{p.Key, p.Value}
+		matches[k] = append(matches[k], p)
+	}
+	var result []pair
+	seen := map[parameter]bool{}
+	for field := range strings.SplitSeq(raw, "&") {
+		if field == "" {
+			continue
+		}
+		name, value, _ := strings.Cut(field, "=")
+		key, err := url.QueryUnescape(name)
+		if err != nil {
+			return address, existing, err
+		}
+		decoded, err := url.QueryUnescape(value)
+		if err != nil {
+			return address, existing, err
+		}
+		k := parameter{key, decoded}
+		seen[k] = true
+		if items := matches[k]; len(items) > 0 {
+			result = append(result, items[0])
+			matches[k] = items[1:]
+		} else {
+			result = append(result, pair{ID: uuid.NewString(), Enabled: true, Key: key, Value: decoded})
+		}
+	}
+	for _, p := range existing {
+		if !seen[parameter{p.Key, p.Value}] {
+			result = append(result, p)
+		}
+	}
+	return base, result, nil
+}
+
 func record(store *mockapi.Store, request draft, response mockapi.HTTPResponse) error {
 	var entries []json.RawMessage
 	if err := store.ReadWorkspace("history", &entries); err != nil {
@@ -156,10 +203,13 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 	if err != nil {
 		return input, err
 	}
-	query := url.Values{}
+	var query []string
+	addQuery := func(key, value string) {
+		query = append(query, url.QueryEscape(expand(key))+"="+url.QueryEscape(expand(value)))
+	}
 	for _, param := range data.Params {
 		if param.Enabled && param.Key != "" {
-			query.Add(expand(param.Key), expand(param.Value))
+			addQuery(param.Key, param.Value)
 		}
 	}
 	headers := http.Header{}
@@ -175,7 +225,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 		headers.Set("Authorization", "Bearer "+expand(data.AuthValue))
 	case "api-key":
 		if data.APIKeyLocation == "query" {
-			query.Add(expand(data.APIKeyName), expand(data.APIKeyValue))
+			addQuery(data.APIKeyName, data.APIKeyValue)
 		} else {
 			headers.Set(expand(data.APIKeyName), expand(data.APIKeyValue))
 		}
@@ -184,7 +234,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 		if target.RawQuery != "" {
 			target.RawQuery += "&"
 		}
-		target.RawQuery += query.Encode()
+		target.RawQuery += strings.Join(query, "&")
 	}
 	input.URL = target.String()
 	remaining := int64(10 << 20)

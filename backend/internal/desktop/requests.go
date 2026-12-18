@@ -130,6 +130,7 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 	}
 	ui.Watch(func() string { raw, _ := json.Marshal(snapshot()); return string(raw) }, func(value, previous string) { tab.Request = snapshot(); save() })
 	response := ui.NewSignal(tab.Response)
+	historyVersion := ui.NewSignal(0)
 	busy := ui.NewSignal(false)
 	var cancel context.CancelFunc
 	alive := true
@@ -176,6 +177,8 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 				save()
 				if err := record(store, request, result); err != nil {
 					message.Set(err.Error())
+				} else {
+					historyVersion.Update(func(n int) int { return n + 1 })
 				}
 			})
 		}()
@@ -206,7 +209,18 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 		ui.DynamicOn(section.Get, func(index int) {
 			switch index {
 			case 0:
-				pairs(params, nil, message)
+				version := ui.NewSignal(0)
+				ui.Button(tr("提取 URL 参数")).OnClick(func() {
+					base, fields, err := splitQuery(address.Peek(), params.Peek())
+					if err != nil {
+						message.Set(err.Error())
+						return
+					}
+					address.Set(base)
+					params.Set(fields)
+					version.Update(func(n int) int { return n + 1 })
+				})
+				ui.DynamicOn(version.Get, func(int) { pairs(params, nil, message) })
 			case 1:
 				pairs(headers, nil, message)
 			case 2:
@@ -244,21 +258,23 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 			case 5:
 				collections(store, tab, save, openSaved, message)
 			case 4:
-				var entries []historyEntry
-				if err := store.ReadWorkspace("history", &entries); err != nil {
-					ui.Text(err.Error())
-					return
-				}
-				confirm(tr("清空历史"), func() {
-					if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
-						message.Set(err.Error())
+				ui.DynamicOn(historyVersion.Get, func(int) {
+					var entries []historyEntry
+					if err := store.ReadWorkspace("history", &entries); err != nil {
+						ui.Text(err.Error())
 						return
 					}
-					section.Set(0)
+					confirm(tr("清空历史"), func() {
+						if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
+							message.Set(err.Error())
+							return
+						}
+						section.Set(0)
+					})
+					for _, entry := range entries {
+						ui.Button(fmt.Sprintf("%s  %d  %s  %s", entry.CreatedAt, entry.Response.Status, entry.Request.Method, entry.Request.URL)).OnClick(func() { restore(entry) })
+					}
 				})
-				for _, entry := range entries {
-					ui.Button(fmt.Sprintf("%s  %d  %s  %s", entry.CreatedAt, entry.Response.Status, entry.Request.Method, entry.Request.URL)).OnClick(func() { restore(entry) })
-				}
 			}
 		})
 	})

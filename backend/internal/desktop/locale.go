@@ -22,6 +22,7 @@ func tr(key string) string {
 }
 
 var translations = map[string]struct{ english, traditional string }{
+	"提取 URL 参数":       {"Extract URL parameters", "擷取 URL 參數"},
 	"语言":              {"Language", "語言"},
 	"添加字段":            {"Add field", "新增欄位"},
 	"添加文件":            {"Add file", "新增檔案"},
