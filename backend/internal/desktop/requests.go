@@ -266,9 +266,9 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 						})
 						ui.Text(filename)
 					case "form-data":
-						pairs(form, files, message)
+						pairEditor(form, files, message, true)
 					case "form-urlencoded":
-						pairs(form, nil, message)
+						pairEditor(form, nil, message, true)
 					case "json", "xml", "text":
 						ui.TextArea(body).Style(layout.Height(180), layout.Width(layout.Fill))
 					}

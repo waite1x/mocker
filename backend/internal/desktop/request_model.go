@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -183,6 +184,26 @@ func (data draft) curl(env environment, files map[string][]string) (string, erro
 	return strings.Join(args, " "), nil
 }
 
+var integerPattern = regexp.MustCompile(`^[+-]?[0-9]+$`)
+var numberPattern = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
+
+func (p pair) validValue(expanded string) bool {
+	if p.FieldType == "file" || (!p.Required && p.Value == "") {
+		return true
+	}
+	value := strings.TrimSpace(expanded)
+	switch p.ValueType {
+	case "boolean":
+		return value == "true" || value == "false"
+	case "integer":
+		return integerPattern.MatchString(value)
+	case "number":
+		_, err := strconv.ParseFloat(value, 64)
+		return err == nil && numberPattern.MatchString(value)
+	}
+	return true
+}
+
 func (data draft) prepare(env environment, files map[string][]string) (mockapi.HTTPRequest, error) {
 	vars := map[string]string{}
 	for _, item := range env.Variables {
@@ -269,10 +290,13 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 	case "form-urlencoded", "form-data":
 		form := url.Values{}
 		for _, field := range data.FormParams {
-			if !field.Enabled || field.Key == "" {
+			if !field.Enabled || field.Key == "" || (data.BodyMode == "form-urlencoded" && field.FieldType == "file") {
 				continue
 			}
 			key, value := expand(field.Key), expand(field.Value)
+			if !field.validValue(value) {
+				return input, fmt.Errorf(tr("字段 %s 的值不符合类型 %s"), key, field.ValueType)
+			}
 			if data.BodyMode == "form-urlencoded" {
 				form.Add(key, value)
 				continue
@@ -282,6 +306,9 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 				continue
 			}
 			if len(files[field.ID]) == 0 {
+				if !field.Required {
+					continue
+				}
 				return input, fmt.Errorf(tr("请为 %s 选择文件"), key)
 			}
 			for _, path := range files[field.ID] {

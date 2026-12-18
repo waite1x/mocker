@@ -88,3 +88,40 @@ func TestSplitQuery(t *testing.T) {
 		t.Fatalf("split %q %+v %v", base, fields, err)
 	}
 }
+
+func TestTypedFormValues(t *testing.T) {
+	for _, tc := range []struct {
+		kind, value string
+		valid       bool
+	}{
+		{"integer", "+32", true}, {"integer", "1.5", false},
+		{"number", "-.4e+3", true}, {"number", "1e9999", false},
+		{"number", "NaN", false}, {"number", "0x1p5", false},
+		{"boolean", "false", true}, {"boolean", "TRUE", false},
+		{"integer", "", false},
+	} {
+		field := pair{Enabled: true, Key: "test", ValueType: tc.kind, Value: "{{input}}", Required: true}
+		env := environment{Variables: []pair{{Enabled: true, Key: "input", Value: tc.value}}}
+		for _, mode := range []string{"form-data", "form-urlencoded"} {
+			d := draft{BodyMode: mode, FormParams: []pair{field}}
+			if _, err := d.prepare(env, nil); (err == nil) != tc.valid {
+				t.Errorf("%s %s %q: %v", mode, tc.kind, tc.value, err)
+			}
+		}
+	}
+}
+
+func TestOptionalFormFile(t *testing.T) {
+	d := draft{BodyMode: "form-data", FormParams: []pair{{Enabled: true, Key: "upload", FieldType: "file"}}}
+	if input, err := d.prepare(environment{}, nil); err != nil || len(input.FormData) != 0 {
+		t.Fatalf("optional upload: %+v %v", input, err)
+	}
+	d.FormParams[0].Required = true
+	if _, err := d.prepare(environment{}, nil); err == nil {
+		t.Fatal("missing required file accepted")
+	}
+	d.BodyMode = "form-urlencoded"
+	if input, err := d.prepare(environment{}, nil); err != nil || input.Body != "" {
+		t.Fatalf("unexpected upload field: %+v %v", input, err)
+	}
+}

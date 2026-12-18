@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -51,8 +52,12 @@ func pickFiles(multiple bool, message *ui.Signal[string], apply func([]string)) 
 }
 
 func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Signal[string]) {
+	pairEditor(values, files, message, false)
+}
+
+func pairEditor(values *ui.Signal[[]pair], files map[string][]string, message *ui.Signal[string], typed bool) {
 	add := func(kind string) {
-		values.Set(append(values.Peek(), pair{ID: uuid.NewString(), Enabled: true, FieldType: kind}))
+		values.Set(append(values.Peek(), pair{ID: uuid.NewString(), Enabled: true, FieldType: kind, Required: kind == "file", Multiple: kind == "file"}))
 	}
 	row(func() {
 		ui.Button(tr("添加字段")).OnClick(func() { add("text") })
@@ -60,8 +65,12 @@ func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Sig
 			ui.Button(tr("添加文件")).OnClick(func() { add("file") })
 		}
 	})
-	ui.DynamicOn(func() int { return len(values.Get()) }, func(int) {
+	typesChanged := ui.NewSignal(0)
+	ui.DynamicOn(func() [2]int { return [2]int{len(values.Get()), typesChanged.Get()} }, func([2]int) {
 		for index, item := range values.Peek() {
+			if typed && files == nil && item.FieldType == "file" {
+				continue
+			}
 			row(func() {
 				enabled, key, value, description := ui.NewSignal(item.Enabled), ui.NewSignal(item.Key), ui.NewSignal(item.Value), ui.NewSignal(item.Description)
 				update := func() {
@@ -74,10 +83,39 @@ func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Sig
 				}
 				ui.Checkbox(enabled, "").OnChange(update)
 				ui.TextInput(key).Placeholder(tr("名称")).Style(layout.Width(130)).OnChange(update)
+				if typed {
+					kind := item.ValueType
+					if item.FieldType == "file" {
+						kind = "file"
+					} else if kind == "" {
+						kind = "string"
+					}
+					selected := ui.NewSignal(kind)
+					options := []string{"string", "integer", "number", "boolean"}
+					if files != nil {
+						options = append(options, "file")
+					}
+					ui.Select(selected, options).OnChange(func() {
+						next := append([]pair{}, values.Peek()...)
+						p := &next[index]
+						p.FieldType, p.ValueType = "text", selected.Peek()
+						if kind == "file" || selected.Peek() == "file" {
+							delete(files, item.ID)
+							p.FileName, p.FileContentType, p.Value = "", "", ""
+							p.Multiple, p.Required = false, false
+						}
+						if selected.Peek() == "file" {
+							p.FieldType, p.ValueType = "file", "string"
+							p.Multiple, p.Required = true, true
+						}
+						values.Set(next)
+						typesChanged.Update(func(n int) int { return n + 1 })
+					})
+				}
 				if files != nil && item.FieldType == "file" {
 					label := ui.NewSignal(item.FileName)
 					ui.Button(tr("选择文件")).OnClick(func() {
-						pickFiles(true, message, func(paths []string) {
+						pickFiles(item.Multiple, message, func(paths []string) {
 							files[item.ID] = paths
 							var names []string
 							for _, path := range paths {
@@ -91,10 +129,22 @@ func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Sig
 					})
 					ui.Text(label)
 				} else {
-					ui.TextInput(value).Placeholder(tr("值")).Style(layout.Width(180)).OnChange(update)
+					var choices []string
+					for _, option := range item.Enum {
+						choices = append(choices, fmt.Sprint(option))
+					}
+					if typed && item.ValueType == "boolean" && len(choices) == 0 {
+						choices = []string{"true", "false"}
+					}
+					if len(choices) > 0 {
+						ui.Autocomplete(value, choices).Placeholder(tr("值")).Style(layout.Width(180)).OnChange(update)
+					} else {
+						ui.TextInput(value).Placeholder(tr("值")).Style(layout.Width(180)).OnChange(update)
+					}
 				}
 				ui.TextInput(description).Placeholder(tr("说明")).Style(layout.Width(100)).OnChange(update)
 				ui.Button(tr("移除")).OnClick(func() {
+					delete(files, item.ID)
 					current := values.Peek()
 					values.Set(append(append([]pair{}, current[:index]...), current[index+1:]...))
 				})
