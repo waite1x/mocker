@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -100,5 +101,21 @@ func TestNativeWorkspace(t *testing.T) {
 	click("新增环境")
 	click("添加字段")
 	click("保存")
+	click("帮助")
+	for _, step := range [][2]string{{"简体中文", "繁體中文"}, {"繁體中文", "English"}} {
+		click(step[0])
+		click(step[1])
+	}
+	for _, label := range []string{"Mock API Help", "JSON paths", "$.items[*].sku", "XML paths", "order.item[*].sku", "Requests and responses"} {
+		if !slices.Contains(window.Texts(), label) {
+			t.Fatalf("missing %q in help", label)
+		}
+	}
 	click("概览")
+}
+
+func TestGuidePreservesWildcards(t *testing.T) {
+	if guideText("**path** `/**`") != "path /**" {
+		t.Fatal("lost path wildcard")
+	}
 }

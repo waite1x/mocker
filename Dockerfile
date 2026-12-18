@@ -5,6 +5,7 @@ RUN corepack enable
 COPY frontend/package.json frontend/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
+COPY backend/help/ /src/backend/help/
 
 ARG MOCK_API_PREFIX=/mock
 ARG NEXT_PUBLIC_BASE_PATH=

@@ -130,7 +130,7 @@ func View(app *application.Application, applyTheme func(string)) {
 						ui.Button("复制 Mock 地址").OnClick(func() { copyText(message, address) })
 					})
 					ui.Text(address)
-					ui.Tabs(page, "概览", "Mock 接口", "请求日志", "HTTP 请求", "环境")
+					ui.Tabs(page, "概览", "Mock 接口", "请求日志", "HTTP 请求", "环境", "帮助")
 					ui.DynamicOn(page.Get, func(index int) {
 						switch index {
 						case 0:
@@ -143,6 +143,8 @@ func View(app *application.Application, applyTheme func(string)) {
 							requests(store, message)
 						case 4:
 							environments(store, message)
+						case 5:
+							showHelp(settings["locale"])
 						}
 					})
 				})

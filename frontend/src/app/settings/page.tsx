@@ -3,9 +3,9 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { PageHeading } from "@/components/page-heading";
 import { usePreferences } from "@/lib/preferences";
-import enHelp from "@/content/help.en.md?raw";
-import zhCNHelp from "@/content/help.zh-CN.md?raw";
-import zhTWHelp from "@/content/help.zh-TW.md?raw";
+import enHelp from "../../../../backend/help/help.en.md?raw";
+import zhCNHelp from "../../../../backend/help/help.zh-CN.md?raw";
+import zhTWHelp from "../../../../backend/help/help.zh-TW.md?raw";
 
 const helpByLocale = { en: enHelp, "zh-CN": zhCNHelp, "zh-TW": zhTWHelp };
 

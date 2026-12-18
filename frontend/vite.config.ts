@@ -24,6 +24,7 @@ export default defineConfig(({ mode }) => {
     envDir,
     build: { outDir: "dist", emptyOutDir: true },
     server: {
+      fs: { allow: [fileURLToPath(new URL(".", import.meta.url)), fileURLToPath(new URL("../backend/help", import.meta.url))] },
       host: "0.0.0.0",
       port: 5173,
       proxy: {

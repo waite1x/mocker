@@ -1,5 +1,7 @@
 # Mock API Help
 
+On desktop, click Copy ID to copy the project ID. The desktop app sends HTTP requests through its built-in Go client. Browser transport is available in the web app.
+
 Use the Mock Server sidebar to create, switch or rename a project. Click **ID** to copy its ID. Each project has independent routes, responses and logs. For a route `/users/42`, call `/mock/{projectId}/users/42` with the configured prefix. HTTP Request and Mock Server share database-backed projects. Collections, environments, request history, and tabs are stored in the same SQLite database; requests can still be sent from the browser or server.
 
 ## Creating a Mock API
