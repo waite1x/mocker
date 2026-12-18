@@ -178,7 +178,7 @@ func importPostman(filename string, raw []byte) (collection, error) {
 		return collection{}, err
 	}
 	if doc.Items == nil {
-		return collection{}, errors.New("集合缺少 item 列表")
+		return collection{}, errors.New(tr("集合缺少 item 列表"))
 	}
 	group := collection{ID: uuid.NewString(), Name: doc.Info.Name, Requests: []savedRequest{}}
 	if group.Name == "" {
@@ -253,7 +253,7 @@ func (group collection) exportPostman() (postmanCollection, error) {
 	folders := map[string]*[]postmanNode{}
 	for _, folder := range group.Folders {
 		if folder.ID == "" || folders[folder.ID] != nil {
-			return doc, errors.New("目录 ID 为空或重复")
+			return doc, errors.New(tr("目录 ID 为空或重复"))
 		}
 		items := []postmanNode{}
 		folders[folder.ID] = &items
@@ -283,7 +283,7 @@ func (group collection) exportPostman() (postmanCollection, error) {
 		}
 	}
 	if count != len(group.Folders)+len(group.Requests) {
-		return doc, errors.New("存在无效的目录引用")
+		return doc, errors.New(tr("存在无效的目录引用"))
 	}
 	return doc, nil
 }

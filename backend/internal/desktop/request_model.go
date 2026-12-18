@@ -68,7 +68,7 @@ type requestTab struct {
 }
 
 func newTab() requestTab {
-	return requestTab{ID: uuid.NewString(), Request: draft{Name: "新请求", Method: "GET", Auth: "none", APIKeyLocation: "header", BodyMode: "none", Params: []pair{}, Headers: []pair{}, FormParams: []pair{}}}
+	return requestTab{ID: uuid.NewString(), Request: draft{Name: tr("新请求"), Method: "GET", Auth: "none", APIKeyLocation: "header", BodyMode: "none", Params: []pair{}, Headers: []pair{}, FormParams: []pair{}}}
 }
 
 type historyEntry struct {
@@ -119,7 +119,7 @@ func (data draft) curl(env environment, files map[string][]string) (string, erro
 		for _, field := range input.FormData {
 			if field.IsFile {
 				if strings.ContainsAny(field.Key, "=\r\n") {
-					return "", fmt.Errorf("无效文件字段名称")
+					return "", fmt.Errorf("%s", tr("无效文件字段名称"))
 				}
 				path := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(paths[0])
 				paths = paths[1:]
@@ -194,7 +194,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 			return "", "", err
 		}
 		if !info.Mode().IsRegular() || info.Size() > remaining {
-			return "", "", fmt.Errorf("请选择总大小不超过 10 MB 的普通文件")
+			return "", "", fmt.Errorf("%s", tr("请选择总大小不超过 10 MB 的普通文件"))
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -210,7 +210,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 	switch data.BodyMode {
 	case "binary":
 		if len(files[""]) == 0 {
-			return input, fmt.Errorf("请选择文件")
+			return input, fmt.Errorf("%s", tr("请选择文件"))
 		}
 		input.BodyBase64, input.BodyContentType, err = load(files[""][0])
 		if err != nil {
@@ -232,7 +232,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 				continue
 			}
 			if len(files[field.ID]) == 0 {
-				return input, fmt.Errorf("请为 %s 选择文件", key)
+				return input, fmt.Errorf(tr("请为 %s 选择文件"), key)
 			}
 			for _, path := range files[field.ID] {
 				encoded, kind, err := load(path)

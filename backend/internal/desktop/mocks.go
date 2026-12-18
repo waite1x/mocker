@@ -28,10 +28,10 @@ func (ed *editor) done(ok bool, err error) bool {
 		return false
 	}
 	if !ok {
-		ed.message.Set("记录不存在或操作无效，请刷新")
+		ed.message.Set(tr("记录不存在或操作无效，请刷新"))
 		return false
 	}
-	ed.message.Set("已更新")
+	ed.message.Set(tr("已更新"))
 	ed.reload()
 	return true
 }
@@ -42,18 +42,18 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 	search := ui.NewSignal("")
 	method, state := ui.NewSignal(""), ui.NewSignal("")
 	row(func() {
-		ui.TextInput(search).Placeholder("搜索接口").Style(layout.Width(150))
+		ui.TextInput(search).Placeholder(tr("搜索接口")).Style(layout.Width(150))
 		ui.SelectNamed(method, append([]string{""}, methods...), func(value string) string {
 			if value == "" {
-				return "全部方法"
+				return tr("全部方法")
 			}
 			return value
 		})
 		ui.SelectNamed(state, []string{"", "true", "false"}, func(value string) string {
-			return map[string]string{"": "全部", "true": "启用", "false": "停用"}[value]
+			return map[string]string{"": tr("全部"), "true": tr("启用"), "false": tr("停用")}[value]
 		})
-		ui.Button("新增接口").OnClick(func() { selected.Set(selection{kind: "endpoint"}) })
-		ui.Button("新建目录").OnClick(func() { selected.Set(selection{kind: "folder"}) })
+		ui.Button(tr("新增接口")).OnClick(func() { selected.Set(selection{kind: "endpoint"}) })
+		ui.Button(tr("新建目录")).OnClick(func() { selected.Set(selection{kind: "folder"}) })
 	})
 	ui.DynamicOn(revision.Get, func(int) {
 		tree, err := store.ManagementTree()
@@ -65,8 +65,8 @@ func mocks(store *mockapi.Store, message *ui.Signal[string]) {
 		ui.Row().Style(layout.Width(layout.Fill), layout.Grow(1), layout.Gap(16)).Children(func() {
 			ui.ScrollView().Style(layout.Width(245), layout.Height(layout.Fill), layout.Gap(6)).Children(func() {
 				row(func() {
-					ui.Button("导入接口").OnClick(func() { ed.importMocks(nil) })
-					ui.Button("导出全部").OnClick(ed.exportMocks)
+					ui.Button(tr("导入接口")).OnClick(func() { ed.importMocks(nil) })
+					ui.Button(tr("导出全部")).OnClick(ed.exportMocks)
 				})
 				ui.Dynamic(func() {
 					list, err := store.ListEndpoints(search.Get(), method.Get(), state.Get())
@@ -113,7 +113,7 @@ func enabledLabel(enabled bool) string {
 	if enabled {
 		return ""
 	}
-	return "停用 · "
+	return tr("停用 · ")
 }
 
 func (ed *editor) branch(parent, owner string, visible map[string]bool, depth int) {
@@ -146,7 +146,7 @@ func (ed *editor) branch(parent, owner string, visible map[string]bool, depth in
 
 func (ed *editor) destination(owner, current, exclude string) *ui.Signal[string] {
 	ids := []string{""}
-	names := map[string]string{"": "根目录"}
+	names := map[string]string{"": tr("根目录")}
 	for _, folder := range ed.tree.Folders {
 		if folder.ID != exclude && valueOf(folder.ResponseEndpointID) == owner {
 			ids = append(ids, folder.ID)
@@ -167,15 +167,15 @@ func (ed *editor) folder(item selection) {
 		}
 	}
 	input := ui.NewSignal(name)
-	ui.TextInput(input).Placeholder("目录名称")
+	ui.TextInput(input).Placeholder(tr("目录名称"))
 	target := ed.destination(item.endpoint, parent, item.id)
 	if item.id != "" && item.endpoint == "" {
-		ui.Button("导入到此目录").OnClick(func() { ed.importMocks(&item.id) })
+		ui.Button(tr("导入到此目录")).OnClick(func() { ed.importMocks(&item.id) })
 	}
-	ui.PrimaryButton("保存目录").OnClick(func() {
+	ui.PrimaryButton(tr("保存目录")).OnClick(func() {
 		title := strings.TrimSpace(input.Get())
 		if title == "" || len([]rune(title)) > 100 {
-			ed.message.Set("目录名须为 1 到 100 个字符")
+			ed.message.Set(tr("目录名须为 1 到 100 个字符"))
 			return
 		}
 		dest := target.Get()
@@ -208,7 +208,7 @@ func (ed *editor) folder(item selection) {
 		ed.done(ed.store.RenameFolder(item.id, title))
 	})
 	if item.id != "" {
-		confirm("删除目录", func() {
+		confirm(tr("删除目录"), func() {
 			if ed.done(ed.store.DeleteFolder(item.id)) {
 				ed.selectItem(selection{kind: "endpoint"})
 			}
@@ -221,22 +221,22 @@ func (ed *editor) endpoint(id string) {
 	if id != "" {
 		existing, ok, err := ed.store.GetEndpoint(id)
 		if err != nil || !ok {
-			ui.Text("无法读取接口")
+			ui.Text(tr("无法读取接口"))
 			return
 		}
 		data = existing
 	}
 	name, method, path, description := ui.NewSignal(data.Name), ui.NewSignal(data.Method), ui.NewSignal(data.Path), ui.NewSignal(data.Description)
 	enabled := ui.NewSignal(data.Enabled)
-	ui.TextInput(name).Placeholder("接口名称")
+	ui.TextInput(name).Placeholder(tr("接口名称"))
 	row(func() {
 		ui.Select(method, methods)
 		ui.TextInput(path).Placeholder("/users/:id").Style(layout.Width(230))
 	})
-	ui.TextInput(description).Placeholder("描述")
+	ui.TextInput(description).Placeholder(tr("描述"))
 	folder := ed.destination("", valueOf(data.FolderID), "")
-	ui.Checkbox(enabled, "启用")
-	ui.PrimaryButton("保存接口").OnClick(func() {
+	ui.Checkbox(enabled, tr("启用"))
+	ui.PrimaryButton(tr("保存接口")).OnClick(func() {
 		input := mockapi.EndpointInput{Name: name.Get(), Description: description.Get(), Method: method.Get(), Path: path.Get(), Enabled: enabled.Get(), FolderID: optional(folder.Get())}
 		if err := input.Validate(); err != nil {
 			ed.message.Set(err.Error())
@@ -260,9 +260,9 @@ func (ed *editor) endpoint(id string) {
 		return
 	}
 	row(func() {
-		ui.Button("新增响应").OnClick(func() { ed.selectItem(selection{"variant", "", id}) })
-		ui.Button("响应目录").OnClick(func() { ed.selectItem(selection{"folder", "", id}) })
-		confirm("删除接口", func() {
+		ui.Button(tr("新增响应")).OnClick(func() { ed.selectItem(selection{"variant", "", id}) })
+		ui.Button(tr("响应目录")).OnClick(func() { ed.selectItem(selection{"folder", "", id}) })
+		confirm(tr("删除接口"), func() {
 			if ed.done(ed.store.DeleteEndpoint(id)) {
 				ed.selectItem(selection{kind: "endpoint"})
 			}
@@ -296,19 +296,19 @@ func conditionFields(label string, initial []mockapi.MatchCondition, match bool)
 		appendRow(item)
 	}
 	count := ui.NewSignal(len(rows))
-	ui.Button("添加" + label).OnClick(func() {
+	ui.Button(tr("添加") + label).OnClick(func() {
 		appendRow(mockapi.MatchCondition{Operator: "equals"})
 		count.Set(len(rows))
 	})
 	ui.DynamicOn(count.Get, func(int) {
 		for index, item := range rows {
 			row(func() {
-				ui.TextInput(item.key).Placeholder(label + "字段").Style(layout.Width(125))
+				ui.TextInput(item.key).Placeholder(label + tr("字段")).Style(layout.Width(125))
 				if match {
 					ui.Select(item.operator, []string{"equals", "contains", "regex", "exists"}).Style(layout.Width(105))
 				}
-				ui.TextInput(item.value).Placeholder(label + "值").Style(layout.Width(125)).Disabled(func() bool { return item.operator.Get() == "exists" })
-				ui.Button("移除").OnClick(func() {
+				ui.TextInput(item.value).Placeholder(label + tr("值")).Style(layout.Width(125)).Disabled(func() bool { return item.operator.Get() == "exists" })
+				ui.Button(tr("移除")).OnClick(func() {
 					rows = slices.Delete(rows, index, index+1)
 					count.Set(len(rows))
 				})
@@ -333,7 +333,7 @@ func (ed *editor) variant(item selection) {
 	if item.id != "" {
 		found, ok, err := ed.store.GetVariant(item.endpoint, item.id)
 		if err != nil || !ok {
-			ui.Text("无法读取响应")
+			ui.Text(tr("无法读取响应"))
 			return
 		}
 		data = found.VariantInput
@@ -341,10 +341,10 @@ func (ed *editor) variant(item selection) {
 	name, enabled := ui.NewSignal(data.Name), ui.NewSignal(data.Enabled)
 	status, kind, format := ui.NewSignal(strconv.Itoa(data.Status)), ui.NewSignal(data.ResponseType), ui.NewSignal(data.BodyFormat)
 	body := ui.NewSignal(data.ResponseBody)
-	ui.TextInput(name).Placeholder("响应名称")
+	ui.TextInput(name).Placeholder(tr("响应名称"))
 	folder := ed.destination(item.endpoint, valueOf(data.FolderID), "")
 	row(func() {
-		ui.Checkbox(enabled, "启用")
+		ui.Checkbox(enabled, tr("启用"))
 		ui.TextInput(status).Style(layout.Width(70))
 		ui.Select(kind, []string{"json", "xml", "text", "empty", "file"})
 	})
@@ -352,21 +352,21 @@ func (ed *editor) variant(item selection) {
 	for _, key := range slices.Sorted(maps.Keys(data.ResponseHeaders)) {
 		headerRows = append(headerRows, mockapi.MatchCondition{Key: key, Value: data.ResponseHeaders[key]})
 	}
-	headers := conditionFields("响应头", headerRows, false)
-	query := conditionFields("查询条件", data.Query, true)
-	requestHeaders := conditionFields("请求头条件", data.Headers, true)
-	row(func() { ui.Text("请求体格式"); ui.Select(format, []string{"json", "xml"}) })
-	conditions := conditionFields("请求体条件", data.Body, true)
+	headers := conditionFields(tr("响应头"), headerRows, false)
+	query := conditionFields(tr("查询条件"), data.Query, true)
+	requestHeaders := conditionFields(tr("请求头条件"), data.Headers, true)
+	row(func() { ui.Text(tr("请求体格式")); ui.Select(format, []string{"json", "xml"}) })
+	conditions := conditionFields(tr("请求体条件"), data.Body, true)
 	row(func() {
-		ui.Text("响应内容")
-		ui.Button("选择响应文件").OnClick(func() { responseFile(ed.message, body, kind) })
+		ui.Text(tr("响应内容"))
+		ui.Button(tr("选择响应文件")).OnClick(func() { responseFile(ed.message, body, kind) })
 	})
 	ui.DynamicOn(kind.Get, func(value string) {
 		if value == "file" {
 			ui.Text(func() string {
 				var file struct{ Name string }
 				if json.Unmarshal([]byte(body.Get()), &file) != nil || file.Name == "" {
-					return "请选择文件"
+					return tr("请选择文件")
 				}
 				return file.Name
 			})
@@ -374,7 +374,7 @@ func (ed *editor) variant(item selection) {
 			ui.TextArea(body).Style(layout.Width(layout.Fill), layout.Height(150))
 		}
 	})
-	ui.PrimaryButton("保存响应").OnClick(func() {
+	ui.PrimaryButton(tr("保存响应")).OnClick(func() {
 		input := mockapi.VariantInput{Name: name.Get(), Enabled: enabled.Get(), FolderID: optional(folder.Get()), BodyFormat: format.Get(), ResponseType: kind.Get(), ResponseBody: body.Get()}
 		number, err := strconv.Atoi(status.Get())
 		input.Status = number
@@ -382,7 +382,7 @@ func (ed *editor) variant(item selection) {
 		input.ResponseHeaders = map[string]string{}
 		for _, header := range headers() {
 			if _, exists := input.ResponseHeaders[header.Key]; exists || header.Key == "" {
-				ed.message.Set("响应头名称不能为空或重复")
+				ed.message.Set(tr("响应头名称不能为空或重复"))
 				return
 			}
 			input.ResponseHeaders[header.Key] = header.Value
@@ -412,7 +412,7 @@ func (ed *editor) variant(item selection) {
 		}
 	})
 	if item.id != "" {
-		confirm("删除响应", func() {
+		confirm(tr("删除响应"), func() {
 			if ed.done(ed.store.DeleteVariant(item.endpoint, item.id)) {
 				ed.selectItem(selection{"endpoint", item.endpoint, ""})
 			}

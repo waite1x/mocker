@@ -43,11 +43,11 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 		defer root.Close()
 		base = &url.URL{Scheme: "file", Path: "/" + filepath.Base(local)}
 	} else if (base.Scheme != "https" && base.Scheme != "http") || base.Host == "" || base.User != nil {
-		return nil, errors.New("请输入 HTTP 或 HTTPS 地址")
+		return nil, errors.New(tr("请输入 HTTP 或 HTTPS 地址"))
 	}
 	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 10 {
-			return errors.New("重定向过多")
+			return errors.New(tr("重定向过多"))
 		}
 		if req.URL.Host != base.Host || req.URL.Scheme != base.Scheme {
 			req.Header.Del("Authorization")
@@ -61,7 +61,7 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 			return doc, nil
 		}
 		if len(cache) >= 64 {
-			return nil, errors.New("引用文件过多")
+			return nil, errors.New(tr("引用文件过多"))
 		}
 		var stream io.ReadCloser
 		if root != nil && target.Scheme == "file" && target.Host == "" {
@@ -88,7 +88,7 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 			}
 			stream = response.Body
 		} else {
-			return nil, errors.New("引用地址与文档来源不匹配")
+			return nil, errors.New(tr("引用地址与文档来源不匹配"))
 		}
 		defer stream.Close()
 		raw, err := io.ReadAll(io.LimitReader(stream, min(20<<20, remaining)+1))
@@ -97,7 +97,7 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 		}
 		remaining -= int64(len(raw))
 		if len(raw) > 20<<20 || remaining < 0 {
-			return nil, errors.New("文档超过大小限制")
+			return nil, errors.New(tr("文档超过大小限制"))
 		}
 		var doc map[string]any
 		if !json.Valid(raw) {
@@ -123,7 +123,7 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 	resolve = func(value any, owner *url.URL, depth int) (any, error) {
 		budget--
 		if depth > 100 || budget < 0 {
-			return nil, errors.New("文档引用过于复杂")
+			return nil, errors.New(tr("文档引用过于复杂"))
 		}
 		switch node := value.(type) {
 		case []any:
@@ -158,7 +158,7 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 				var pointed any = external
 				if fragment != "" {
 					if !strings.HasPrefix(fragment, "/") {
-						return nil, fmt.Errorf("不支持的引用 %s", ref)
+						return nil, fmt.Errorf(tr("不支持的引用 %s"), ref)
 					}
 					for _, part := range strings.Split(fragment[1:], "/") {
 						field := strings.NewReplacer("~1", "/", "~0", "~").Replace(part)
@@ -168,11 +168,11 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 						case []any:
 							index, err := strconv.Atoi(field)
 							if err != nil || index < 0 || index >= len(current) {
-								return nil, fmt.Errorf("无效引用 %s", ref)
+								return nil, fmt.Errorf(tr("无效引用 %s"), ref)
 							}
 							pointed = current[index]
 						default:
-							return nil, fmt.Errorf("找不到引用 %s", ref)
+							return nil, fmt.Errorf(tr("找不到引用 %s"), ref)
 						}
 					}
 				}
@@ -182,7 +182,7 @@ func loadSpec(ctx context.Context, source specSource, local string) (map[string]
 				}
 				result, ok = inherited.(map[string]any)
 				if !ok {
-					return nil, fmt.Errorf("无效引用 %s", ref)
+					return nil, fmt.Errorf(tr("无效引用 %s"), ref)
 				}
 			}
 			for field, item := range node {

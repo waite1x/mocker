@@ -28,7 +28,7 @@ func openFile(message *ui.Signal[string], limit int64, apply func(string, []byte
 		defer file.Close()
 		raw, err := io.ReadAll(io.LimitReader(file, limit+1))
 		if err == nil && int64(len(raw)) > limit {
-			err = fmt.Errorf("文件超过 %d MB", limit>>20)
+			err = fmt.Errorf(tr("文件超过 %d MB"), limit>>20)
 		}
 		if err == nil {
 			err = apply(filepath.Base(path), raw)
@@ -56,7 +56,7 @@ func saveJSON(message *ui.Signal[string], filename string, value any) {
 		message.Set(err.Error())
 		return
 	}
-	message.Set("已导出 " + filepath.Base(path))
+	message.Set(tr("已导出 ") + filepath.Base(path))
 }
 
 func (ed *editor) importMocks(folder *string) {
@@ -73,7 +73,7 @@ func (ed *editor) importMocks(folder *string) {
 		if err := ed.store.ImportEndpointsInFolder(bundle.Endpoints, folder); err != nil {
 			return err
 		}
-		ed.message.Set(fmt.Sprintf("已导入 %d 个接口", len(bundle.Endpoints)))
+		ed.message.Set(fmt.Sprintf(tr("已导入 %d 个接口"), len(bundle.Endpoints)))
 		ed.reload()
 		return nil
 	})
@@ -115,7 +115,7 @@ func importEnvironment(message *ui.Signal[string], apply func(environment)) {
 			return err
 		}
 		if doc.Values == nil {
-			return fmt.Errorf("文件缺少环境变量列表")
+			return fmt.Errorf("%s", tr("文件缺少环境变量列表"))
 		}
 		if doc.Name == "" {
 			doc.Name = filename

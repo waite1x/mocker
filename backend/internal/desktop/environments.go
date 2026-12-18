@@ -55,9 +55,9 @@ func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Sig
 		values.Set(append(values.Peek(), pair{ID: uuid.NewString(), Enabled: true, FieldType: kind}))
 	}
 	row(func() {
-		ui.Button("添加字段").OnClick(func() { add("text") })
+		ui.Button(tr("添加字段")).OnClick(func() { add("text") })
 		if files != nil {
-			ui.Button("添加文件").OnClick(func() { add("file") })
+			ui.Button(tr("添加文件")).OnClick(func() { add("file") })
 		}
 	})
 	ui.DynamicOn(func() int { return len(values.Get()) }, func(int) {
@@ -73,10 +73,10 @@ func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Sig
 					values.Set(next)
 				}
 				ui.Checkbox(enabled, "").OnChange(update)
-				ui.TextInput(key).Placeholder("名称").Style(layout.Width(130)).OnChange(update)
+				ui.TextInput(key).Placeholder(tr("名称")).Style(layout.Width(130)).OnChange(update)
 				if files != nil && item.FieldType == "file" {
 					label := ui.NewSignal(item.FileName)
-					ui.Button("选择文件").OnClick(func() {
+					ui.Button(tr("选择文件")).OnClick(func() {
 						pickFiles(true, message, func(paths []string) {
 							files[item.ID] = paths
 							var names []string
@@ -91,10 +91,10 @@ func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Sig
 					})
 					ui.Text(label)
 				} else {
-					ui.TextInput(value).Placeholder("值").Style(layout.Width(180)).OnChange(update)
+					ui.TextInput(value).Placeholder(tr("值")).Style(layout.Width(180)).OnChange(update)
 				}
-				ui.TextInput(description).Placeholder("说明").Style(layout.Width(100)).OnChange(update)
-				ui.Button("移除").OnClick(func() {
+				ui.TextInput(description).Placeholder(tr("说明")).Style(layout.Width(100)).OnChange(update)
+				ui.Button(tr("移除")).OnClick(func() {
 					current := values.Peek()
 					values.Set(append(append([]pair{}, current[:index]...), current[index+1:]...))
 				})
@@ -121,7 +121,7 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 			message.Set(err.Error())
 			return
 		}
-		message.Set("环境已保存")
+		message.Set(tr("环境已保存"))
 		revision.Update(func(value int) int { return value + 1 })
 	}
 	ui.DynamicOn(revision.Get, func(int) {
@@ -139,11 +139,11 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 					message.Set(err.Error())
 				}
 			})
-			ui.Button("新增环境").OnClick(func() {
-				item := environment{uuid.NewString(), "新环境", []pair{}, "server"}
+			ui.Button(tr("新增环境")).OnClick(func() {
+				item := environment{uuid.NewString(), tr("新环境"), []pair{}, "server"}
 				persist(append(list, item), item.ID)
 			})
-			ui.Button("导入环境").OnClick(func() {
+			ui.Button(tr("导入环境")).OnClick(func() {
 				importEnvironment(message, func(item environment) { persist(append(list, item), item.ID) })
 			})
 		})
@@ -156,16 +156,16 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 				if item.SendLocation == "" {
 					location.Set("server")
 				}
-				ui.Button("导出 Postman 环境").OnClick(func() {
+				ui.Button(tr("导出 Postman 环境")).OnClick(func() {
 					saveJSON(message, "environment.postman_environment.json", map[string]any{"name": name.Get(), "sendLocation": location.Get(), "values": variables.Get(), "_postman_variable_scope": "environment"})
 				})
 				row(func() {
-					ui.TextInput(name).Placeholder("环境名称")
-					ui.Text("Web 发送位置")
+					ui.TextInput(name).Placeholder(tr("环境名称"))
+					ui.Text(tr("Web 发送位置"))
 					ui.Select(location, []string{"server", "browser"})
-					ui.PrimaryButton("保存").OnClick(func() {
+					ui.PrimaryButton(tr("保存")).OnClick(func() {
 						if strings.TrimSpace(name.Get()) == "" {
-							message.Set("请输入环境名称")
+							message.Set(tr("请输入环境名称"))
 							return
 						}
 						next := append([]environment{}, list...)
@@ -173,7 +173,7 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 						persist(next, id)
 					})
 					if len(list) > 1 {
-						confirm("删除环境", func() {
+						confirm(tr("删除环境"), func() {
 							next := append(append([]environment{}, list[:index]...), list[index+1:]...)
 							persist(next, next[0].ID)
 						})

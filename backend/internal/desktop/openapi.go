@@ -88,7 +88,7 @@ func previewSpec(group collection, folderID string, source specSource, doc map[s
 
 func openAPIControls(group collection, folderID string, message *ui.Signal[string], apply func(collection)) {
 	expanded := ui.NewSignal(false)
-	ui.Checkbox(expanded, "OpenAPI 导入与同步 · "+group.paths()[folderID])
+	ui.Checkbox(expanded, tr("OpenAPI 导入与同步 · ")+group.paths()[folderID])
 	ui.Show(expanded, func() {
 		link := group.Source
 		if folderID != "" {
@@ -129,7 +129,7 @@ func openAPIControls(group collection, folderID string, message *ui.Signal[strin
 			}
 			preview.Set(nil)
 			busy.Set(true)
-			message.Set("正在读取文档…")
+			message.Set(tr("正在读取文档…"))
 			go func() {
 				doc, err := loadSpec(ctx, source, local)
 				var plan *specPreview
@@ -156,28 +156,28 @@ func openAPIControls(group collection, folderID string, message *ui.Signal[strin
 		reset := func() { preview.Set(nil) }
 		ui.TextInput(address).Placeholder("OpenAPI URL").Disabled(busy).OnChange(reset)
 		row(func() {
-			ui.TextInput(username).Placeholder("Basic 用户名").Disabled(busy).OnChange(reset)
-			ui.TextInput(password).Password(true).Placeholder("密码").Disabled(busy).OnChange(reset)
+			ui.TextInput(username).Placeholder(tr("Basic 用户名")).Disabled(busy).OnChange(reset)
+			ui.TextInput(password).Password(true).Placeholder(tr("密码")).Disabled(busy).OnChange(reset)
 		})
 		row(func() {
-			ui.Button("预览 URL").Disabled(busy).OnClick(func() { start("") })
-			ui.Button("选择 JSON 或 YAML").Disabled(busy).OnClick(func() { pickFiles(false, message, func(files []string) { start(files[0]) }) })
+			ui.Button(tr("预览 URL")).Disabled(busy).OnClick(func() { start("") })
+			ui.Button(tr("选择 JSON 或 YAML")).Disabled(busy).OnClick(func() { pickFiles(false, message, func(files []string) { start(files[0]) }) })
 		})
 		ui.DynamicOn(preview.Get, func(plan *specPreview) {
 			if plan == nil {
 				return
 			}
 			result := plan.result
-			ui.Text(fmt.Sprintf("共 %d 条 · 新增 %d · 更新 %d · 删除 %d", result.Total, result.Added, result.Updated, result.Removed))
+			ui.Text(fmt.Sprintf(tr("共 %d 条 · 新增 %d · 更新 %d · 删除 %d"), result.Total, result.Added, result.Updated, result.Removed))
 			for _, kind := range []string{"added", "updated", "removed"} {
 				if names := result.Changes[kind]; len(names) > 0 {
 					ui.Text(kind + " · " + strings.Join(names, "、"))
 				}
 			}
 			if result.Removed > 0 {
-				ui.Text("同步会删除所选范围内未列入文档的请求，包括手动添加的请求。")
+				ui.Text(tr("同步会删除所选范围内未列入文档的请求，包括手动添加的请求。"))
 			}
-			ui.PrimaryButton("应用同步").OnClick(func() { apply(plan.group) })
+			ui.PrimaryButton(tr("应用同步")).OnClick(func() { apply(plan.group) })
 		})
 	})
 }

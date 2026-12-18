@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -111,11 +112,28 @@ func TestNativeWorkspace(t *testing.T) {
 			t.Fatalf("missing %q in help", label)
 		}
 	}
+	click("Overview")
+	window = ui.NewTester(render, 1220, 820)
+	click("Mocks")
+	click("New endpoint")
+	click("English")
+	click("简体中文")
 	click("概览")
 }
 
 func TestGuidePreservesWildcards(t *testing.T) {
 	if guideText("**path** `/**`") != "path /**" {
 		t.Fatal("lost path wildcard")
+	}
+}
+
+func TestTranslationFormats(t *testing.T) {
+	format := regexp.MustCompile("%[ds]")
+	for key, entry := range translations {
+		for _, value := range []string{entry.english, entry.traditional} {
+			if value == "" || !slices.Equal(format.FindAllString(key, -1), format.FindAllString(value, -1)) {
+				t.Errorf("invalid translation of %q: %q", key, value)
+			}
+		}
 	}
 }

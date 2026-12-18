@@ -39,7 +39,7 @@ type collection struct {
 }
 
 func (group collection) paths() map[string]string {
-	paths := map[string]string{"": "根目录"}
+	paths := map[string]string{"": tr("根目录")}
 	parents := map[string]requestFolder{}
 	for _, folder := range group.Folders {
 		parents[folder.ID] = folder
@@ -103,10 +103,10 @@ func (group collection) validParents(id string) []string {
 
 func orderButtons(pos, count int, sibling func(int) bool, swap func(int)) {
 	if pos > 0 && sibling(pos-1) {
-		ui.Button("上移").OnClick(func() { swap(pos - 1) })
+		ui.Button(tr("上移")).OnClick(func() { swap(pos - 1) })
 	}
 	if pos+1 < count && sibling(pos+1) {
-		ui.Button("下移").OnClick(func() { swap(pos + 1) })
+		ui.Button(tr("下移")).OnClick(func() { swap(pos + 1) })
 	}
 }
 
@@ -137,24 +137,24 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 				refresh()
 				return false
 			}
-			message.Set("集合已保存")
+			message.Set(tr("集合已保存"))
 			refresh()
 			return true
 		}
 		title := ui.NewSignal("")
 		row(func() {
-			ui.TextInput(title).Placeholder("集合或目录名称").Style(layout.Width(175))
-			ui.Button("新建集合").OnClick(func() {
+			ui.TextInput(title).Placeholder(tr("集合或目录名称")).Style(layout.Width(175))
+			ui.Button(tr("新建集合")).OnClick(func() {
 				name := strings.TrimSpace(title.Get())
 				if name == "" {
-					message.Set("请输入集合名称")
+					message.Set(tr("请输入集合名称"))
 					return
 				}
 				selected = uuid.NewString()
 				destination = ""
 				persist(append(list, collection{ID: selected, Name: name, Requests: []savedRequest{}}))
 			})
-			ui.Button("导入 Postman").OnClick(func() {
+			ui.Button(tr("导入 Postman")).OnClick(func() {
 				openFile(message, 64<<20, func(filename string, raw []byte) error {
 					imported, err := importPostman(filename, raw)
 					if err != nil {
@@ -175,7 +175,7 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 		choice := ui.NewSignal(selected)
 		row(func() {
 			ui.SelectNamed(choice, ids, func(id string) string { return names[id] }).OnChange(func() { selected = choice.Peek(); destination = ""; refresh() })
-			ui.Button("导出 Postman").OnClick(func() {
+			ui.Button(tr("导出 Postman")).OnClick(func() {
 				doc, err := group.exportPostman()
 				if err != nil {
 					message.Set(err.Error())
@@ -183,16 +183,16 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 				}
 				saveJSON(message, "requests.postman_collection.json", doc)
 			})
-			ui.Button("重命名集合").OnClick(func() {
+			ui.Button(tr("重命名集合")).OnClick(func() {
 				name := strings.TrimSpace(title.Get())
 				if name == "" {
-					message.Set("请输入集合名称")
+					message.Set(tr("请输入集合名称"))
 					return
 				}
 				group.Name = name
 				persist(list)
 			})
-			confirm("删除集合", func() {
+			confirm(tr("删除集合"), func() {
 				if tab.SavedRef["collectionId"] == group.ID {
 					tab.SavedRef = nil
 					save()
@@ -213,10 +213,10 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 		folder := ui.NewSignal(destination)
 		row(func() {
 			ui.SelectNamed(folder, folders, func(id string) string { return paths[id] }).OnChange(func() { destination = folder.Peek(); refresh() })
-			ui.Button("新建子目录").OnClick(func() {
+			ui.Button(tr("新建子目录")).OnClick(func() {
 				name := strings.TrimSpace(title.Get())
 				if name == "" {
-					message.Set("请输入目录名称")
+					message.Set(tr("请输入目录名称"))
 					return
 				}
 				item := requestFolder{ID: uuid.NewString(), Name: name, ParentID: destination, Order: len(group.Folders)}
@@ -225,10 +225,10 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 				persist(list)
 			})
 			if destination != "" {
-				ui.Button("重命名目录").OnClick(func() {
+				ui.Button(tr("重命名目录")).OnClick(func() {
 					name := strings.TrimSpace(title.Get())
 					if name == "" {
-						message.Set("请输入目录名称")
+						message.Set(tr("请输入目录名称"))
 						return
 					}
 					for pos, item := range group.Folders {
@@ -252,7 +252,7 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 				})
 				parent := ui.NewSignal(f.ParentID)
 				ui.SelectNamed(parent, group.validParents(f.ID), func(id string) string { return paths[id] })
-				ui.Button("更改父目录").OnClick(func() {
+				ui.Button(tr("更改父目录")).OnClick(func() {
 					if parent.Peek() != f.ParentID {
 						fs[i].ParentID, fs[i].Order = parent.Peek(), len(fs)
 						persist(list)
@@ -266,7 +266,7 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 		})
 		storeRequest := func(copyRequest bool) {
 			if strings.TrimSpace(tab.Request.Name) == "" {
-				message.Set("请输入请求名称")
+				message.Set(tr("请输入请求名称"))
 				return
 			}
 			item := savedRequest{draft: tab.Request, ID: uuid.NewString(), FolderID: destination, Order: len(group.Requests), SavedAt: time.Now().UTC().Format(time.RFC3339Nano)}
@@ -296,9 +296,9 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 		}
 		filter := ui.NewSignal("")
 		row(func() {
-			ui.PrimaryButton("保存当前请求").OnClick(func() { storeRequest(false) })
-			ui.Button("另存到所选目录").OnClick(func() { storeRequest(true) })
-			ui.TextInput(filter).Placeholder("搜索名称或 URL").Style(layout.Width(180))
+			ui.PrimaryButton(tr("保存当前请求")).OnClick(func() { storeRequest(false) })
+			ui.Button(tr("另存到所选目录")).OnClick(func() { storeRequest(true) })
+			ui.TextInput(filter).Placeholder(tr("搜索名称或 URL")).Style(layout.Width(180))
 		})
 		ui.Dynamic(func() {
 			needle := strings.ToLower(filter.Get())
@@ -315,12 +315,12 @@ func collections(store *mockapi.Store, tab *requestTab, save func(), open func(s
 						persist(list)
 					})
 					if item.FolderID != destination {
-						ui.Button("移入所选目录").OnClick(func() {
+						ui.Button(tr("移入所选目录")).OnClick(func() {
 							rs[pos].FolderID, rs[pos].Order = destination, len(rs)
 							persist(list)
 						})
 					}
-					confirm("删除请求", func() {
+					confirm(tr("删除请求"), func() {
 						group.Requests = slices.Delete(group.Requests, pos, pos+1)
 						if tab.SavedRef["requestId"] == item.ID {
 							tab.SavedRef = nil
