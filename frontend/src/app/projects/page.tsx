@@ -29,8 +29,13 @@ export default function ProjectsPage() {
 
   async function save(name: string) {
     if (!prompt || saving || !name.trim()) return;
-    setSaving(true);
     const project = prompt.project;
+    const normalizedName = name.trim().toLowerCase();
+    if (projects.some((item) => item.id !== project?.id && item.name.trim().toLowerCase() === normalizedName)) {
+      toast.error(locale === "zh-CN" ? "项目名称已存在" : locale === "zh-TW" ? "專案名稱已存在" : "Project name already exists");
+      return;
+    }
+    setSaving(true);
     try {
       const { data } = await api<{ data: Project }>(project ? `/api/projects/${encodeURIComponent(project.id)}` : "/api/projects", {
         method: project ? "PUT" : "POST", body: JSON.stringify({ name: name.trim() }),

@@ -43,7 +43,7 @@ func Start(frontend fs.FS) (*Application, error) {
 		}
 		done <- err
 	}()
-	log.Printf("Mock API Studio listening on %s (mock prefix %s, database %s)", listener.Addr(), config.MockPrefix, config.DatabasePath)
+	log.Printf("ReqMocker listening on %s (mock prefix %s, database %s)", listener.Addr(), config.MockPrefix, config.DatabasePath)
 	return &Application{Config: config, Store: store, server: server, Done: done}, nil
 }
 

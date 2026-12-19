@@ -17,7 +17,7 @@ func main() {
 	defer app.Close()
 	mygo.App.WhenReady(func() {
 		mygo.NewWindow(mygo.WindowOptions{
-			Title: "Mock API Studio", Width: 1220, Height: 820, MinWidth: 900, MinHeight: 600,
+			Title: "ReqMocker", Width: 1220, Height: 820, MinWidth: 900, MinHeight: 600,
 			Content: ui.View(func() {
 				desktop.View(app, func(source string) { mygo.Theme.SetSource(mygo.ThemeSource(source)) })
 			}),

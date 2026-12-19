@@ -1,15 +1,18 @@
-# Mock API Studio
+# ReqMocker
 
-Mock API Studio runs a Gin management API and mock server with either an embedded React frontend or a native MyGo v1.0.0-beta.14 desktop window.
+ReqMocker runs a Gin management API and mock server. Use the embedded React frontend in a browser, start the optional system tray build, or use the native MyGo desktop window.
 
 | Mode | Development | Build | Executable |
 | --- | --- | --- | --- |
 | Server + Web | `pnpm start:backend` and `pnpm dev` | `pnpm build` | `mock-api` |
+| Web + system tray | `pnpm build` then `pnpm start:tray` | `pnpm build:tray` | `ReqMocker` |
 | Server + desktop | `pnpm start:desktop` | `pnpm build:desktop` | `mock-desktop` |
 
-Windows executables have the `.exe` suffix. The desktop app also runs with Go alone via `go -C backend run ./cmd/desktop`. It starts the API and mock listener in the window process and shuts them down on exit. Use Refresh to see edits from external API clients. Save environment edits before refreshing. Outbound requests run directly on the desktop computer. The environment's browser/server option applies to Web clients.
+Windows executables have the `.exe` suffix. The tray build opens the Web interface in the default browser and keeps the service in the system tray. Its menu opens the page again or shuts down ReqMocker cleanly. When no graphical desktop is available, it runs as an HTTP service without trying to create a tray icon or open a browser. Set `REQMOCKER_HEADLESS=1` to force this mode. Building the tray target requires CGO and a C compiler. The tray library uses the Linux StatusNotifierItem/D-Bus interface, which some desktop environments may hide unless a tray extension is installed.
 
-Both modes use the same database schema. Run one mode at a time on a given port. Set an absolute `DATABASE_PATH` to share data when switching between development commands (working directory `backend/`) and binaries started elsewhere.
+The native desktop app also runs with Go alone via `go -C backend run ./cmd/desktop`. It starts the API and mock listener in the window process and shuts them down on exit. Use Refresh to see edits from external API clients. Save environment edits before refreshing. Outbound requests run directly on the desktop computer. The environment's browser/server option applies to Web clients.
+
+All three modes use the same database schema. Run one mode at a time on a given port. Set an absolute `DATABASE_PATH` to share data when switching between development commands (working directory `backend/`) and binaries started elsewhere.
 
 ## Code layout
 
@@ -30,9 +33,9 @@ Copy-Item .env.example .env # PowerShell; use cp on macOS/Linux
 pnpm build
 ```
 
-Run `.\mock-api.exe` on Windows or `./mock-api` on macOS/Linux, then open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock/{projectId}`. Root `pnpm build` builds the frontend, copies its output into the Go embed directory, and creates one executable. For frontend development, start the Go API with `pnpm start:backend` and the Vite server with `pnpm dev`; Vite proxies API calls to Go.
+Run `.\mock-api.exe` on Windows or `./mock-api` on macOS/Linux, then open `http://localhost:3000`. The default mock endpoint is `http://localhost:3000/mock/{projectId}`. Root `pnpm build` builds the frontend, copies its output into the Go embed directory, and creates one server executable. Run `pnpm build:tray` to create the browser plus tray application. For frontend development, start the Go API with `pnpm start:backend` and the Vite server with `pnpm dev`; Vite proxies API calls to Go.
 
-On Windows, `pnpm build` creates a GUI-subsystem executable. Double-clicking `mock-api.exe` runs the server in the background without a console window and opens the management page in the default browser. Server logs are written to `%APPDATA%\MockAPIStudio\server.log`; stop the process from Task Manager.
+On Windows, `pnpm build` creates a GUI-subsystem server executable. Double-clicking `mock-api.exe` runs the server in the background without a console window and opens the management page in the default browser. Server logs are written to `%APPDATA%\ReqMocker\server.log`. The tray build displays the ReqMocker icon in the notification area and offers an explicit Exit command.
 
 ## Docker deployment
 
@@ -50,15 +53,15 @@ Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.gith
 
 | Platform | Architectures | Installers | Portable archive |
 | --- | --- | --- | --- |
-| macOS | `arm64`, `amd64` | `.dmg` | `mock-api-studio-<version>-macos-<arch>.zip` |
-| Windows | `amd64`, `arm64` | NSIS `mock-api-studio-setup-<version>-<arch>.exe` | `mock-api-studio-<version>-windows-<arch>.zip` |
-| Linux | `amd64`, `arm64` | `.deb`, `.rpm`, and MyGo `.tar.gz` | `mock-api-studio-<version>-linux-<arch>.zip` |
+| macOS | `arm64`, `amd64` | `.dmg` | `reqmocker-<version>-macos-<arch>.zip` |
+| Windows | `amd64`, `arm64` | NSIS `reqmocker-setup-<version>-<arch>.exe` | `reqmocker-<version>-windows-<arch>.zip` |
+| Linux | `amd64`, `arm64` | `.deb`, `.rpm`, and MyGo `.tar.gz` | `reqmocker-<version>-linux-<arch>.zip` |
 
 The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile` and pushes version, `major.minor`, and `latest` tags for stable releases, plus `sha-<short>` tags. Configure these repository settings before the first tag push:
 
 - Secret `DOCKERHUB_USERNAME`: Docker Hub account name.
 - Secret `DOCKERHUB_TOKEN`: Docker Hub access token with read and write permission.
-- Optional variable `DOCKERHUB_REPOSITORY`: image name without the registry, for example `waite1x/mock-api-studio`. It defaults to `<DOCKERHUB_USERNAME>/mock-api-studio`.
+- Optional variable `DOCKERHUB_REPOSITORY`: image name without the registry, for example `waite1x/reqmocker`. It defaults to `<DOCKERHUB_USERNAME>/reqmocker`.
 
 Desktop builds use MyGo's ad-hoc macOS signing and unsigned Windows defaults until code-signing settings and certificates are added.
 
@@ -68,6 +71,7 @@ Desktop builds use MyGo's ad-hoc macOS signing and unsigned Windows defaults unt
 | --- | --- | --- |
 | `PORT` | `3000` | Listening port used by the Go server. |
 | `HOSTNAME` | `0.0.0.0` | Listening address. |
+| `REQMOCKER_HOST` | empty | Listening address override. The tray build defaults to `127.0.0.1` for local access. |
 | `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. Set it before building the frontend bundle. |
 | `NEXT_PUBLIC_BASE_PATH` | empty | Optional application subpath, for example `/tools/mock`. Must be set before building. |
 | `DATABASE_PATH` | `data/mock-api.sqlite` | SQLite database file; relative paths are resolved from the working directory. Keep this file on persistent storage. |

@@ -9,7 +9,7 @@ export default interface Resources {
       "language": "Language",
       "light": "Light",
       "localDevelopment": "Local development tool",
-      "name": "Mock API Studio",
+      "name": "ReqMocker",
       "pageNot": "Page not found",
       "rulesMatched": "Rules are matched in list order",
       "simplified": "简体中文",

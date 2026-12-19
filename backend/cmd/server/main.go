@@ -16,6 +16,7 @@ import (
 )
 
 func main() {
+	configureTrayDefaults()
 	if logFile := configureBackgroundLogging(); logFile != nil {
 		defer logFile.Close()
 	}
@@ -28,6 +29,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer app.Close()
+
+	if runTray(app) {
+		return
+	}
 
 	if shouldOpenBrowser() {
 		if err := openBrowser(managementURL(app.Config)); err != nil {
@@ -64,7 +69,7 @@ func configureBackgroundLogging() *os.File {
 	if err != nil {
 		return nil
 	}
-	logDir := filepath.Join(configDir, "MockAPIStudio")
+	logDir := filepath.Join(configDir, "ReqMocker")
 	if err := os.MkdirAll(logDir, 0o755); err != nil {
 		return nil
 	}

@@ -9,7 +9,7 @@ fi
 goos="$1"
 goarch="$2"
 version="${3#v}"
-slug="${APP_SLUG:-mock-api-studio}"
+slug="${APP_SLUG:-reqmocker}"
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 build_dir="$root/backend/dist/$goos-$goarch"

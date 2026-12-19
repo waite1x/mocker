@@ -6,6 +6,9 @@ import (
 )
 
 func shouldOpenBrowser() bool {
+	if os.Getenv("REQMOCKER_HEADLESS") == "1" {
+		return false
+	}
 	if _, err := os.Stat("/.dockerenv"); err == nil {
 		return false
 	}

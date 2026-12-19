@@ -1,7 +1,8 @@
 {
-  "name": "Mock API Studio",
-  "slug": "mock-api-studio",
+  "name": "ReqMocker",
+  "slug": "reqmocker",
   "identifier": "com.waite1x.mocker",
+  "icon": "assets/reqmocker-icon.png",
   "version": "0.1.0",
   "copyright": "Copyright © 2026 waite1x",
   "publisher": "waite1x",
@@ -9,7 +10,7 @@
   "out": "dist",
   "linux": {
     "maintainer": "waite1x",
-    "comment": "Mock API Studio desktop application",
+    "comment": "ReqMocker desktop application",
     "categories": ["Development", "Utility"]
   }
 }

@@ -3624,6 +3624,13 @@ function EnvironmentSettingsWorkspace() {
   const [namePromptOpen, setNamePromptOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Environment | null>(null);
   const active = environments.find((environment) => environment.id === activeId) ?? environments[0];
+  const [activeName, setActiveName] = useState(active?.name ?? "");
+  const duplicateNameMessage =
+    locale === "zh-CN" ? "环境名称已存在" : locale === "zh-TW" ? "環境名稱已存在" : "Environment name already exists";
+
+  useEffect(() => {
+    setActiveName(active?.name ?? "");
+  }, [active?.id, active?.name]);
 
   useEffect(() => {
     if (!environments.length) {
@@ -3652,8 +3659,34 @@ function EnvironmentSettingsWorkspace() {
       ),
     );
   }
+  function hasEnvironmentName(name: string, exceptId?: string) {
+    const normalized = name.trim().toLowerCase();
+    return environments.some(
+      (environment) => environment.id !== exceptId && environment.name.trim().toLowerCase() === normalized,
+    );
+  }
+  function saveActiveName() {
+    if (!active) return;
+    const name = activeName.trim();
+    if (!name) {
+      toast.error(locale === "zh-CN" ? "请输入环境名称" : locale === "zh-TW" ? "請輸入環境名稱" : "Enter an environment name");
+      setActiveName(active.name);
+      return;
+    }
+    if (hasEnvironmentName(name, active.id)) {
+      toast.error(duplicateNameMessage);
+      setActiveName(active.name);
+      return;
+    }
+    setActiveName(name);
+    if (name !== active.name) updateActive({ name });
+  }
   function addEnvironment(name: string) {
     if (!name.trim()) return;
+    if (hasEnvironmentName(name)) {
+      toast.error(duplicateNameMessage);
+      return;
+    }
     const environment: Environment = { id: makeId(), name: name.trim(), variables: [], sendLocation: "server" };
     persist([...environments, environment]);
     setActiveId(environment.id);
@@ -3684,7 +3717,7 @@ function EnvironmentSettingsWorkspace() {
       })),
       _postman_variable_scope: "environment",
       _postman_exported_at: new Date().toISOString(),
-      _postman_exported_using: "Mock API Studio",
+      _postman_exported_using: "ReqMocker",
     };
     const href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
     const anchor = document.createElement("a");
@@ -3706,7 +3739,7 @@ function EnvironmentSettingsWorkspace() {
         if (!Array.isArray(data.values)) throw new Error("Invalid environment file");
         const environment: Environment = {
           id: makeId(),
-          name: data.name || file.name.replace(/\.json$/i, ""),
+          name: (data.name || file.name.replace(/\.json$/i, "")).trim(),
           sendLocation: data.sendLocation === "browser" ? "browser" : "server",
           variables: data.values.map((item) => ({
             ...emptyPair(),
@@ -3716,6 +3749,10 @@ function EnvironmentSettingsWorkspace() {
             enabled: item.enabled !== false,
           })),
         };
+        if (hasEnvironmentName(environment.name)) {
+          toast.error(duplicateNameMessage);
+          return;
+        }
         const next = [...environments, environment];
         persist(next);
         setActiveId(environment.id);
@@ -3802,8 +3839,12 @@ function EnvironmentSettingsWorkspace() {
                 <label className="min-w-60 flex-1 space-y-2 max-w-lg">
                   <span className="text-xs font-medium">{nameLabel}</span>
                   <TextInput
-                    value={active.name}
-                    onChange={(event) => updateActive({ name: event.target.value })}
+                    value={activeName}
+                    onChange={(event) => setActiveName(event.target.value)}
+                    onBlur={saveActiveName}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
                   />
                 </label>
                 <Group gap="xs">

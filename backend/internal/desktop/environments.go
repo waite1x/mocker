@@ -17,6 +17,21 @@ func pairSignal(items []pair) *ui.Signal[[]pair] {
 	return ui.NewSignalFunc(items, func(left, right []pair) bool { return reflect.DeepEqual(left, right) })
 }
 
+func hasDuplicateEnvironmentNames(list []environment) bool {
+	seen := make(map[string]struct{}, len(list))
+	for _, item := range list {
+		name := strings.ToLower(strings.TrimSpace(item.Name))
+		if name == "" {
+			continue
+		}
+		if _, exists := seen[name]; exists {
+			return true
+		}
+		seen[name] = struct{}{}
+	}
+	return false
+}
+
 func readEnvironments(store *mockapi.Store) ([]environment, string, error) {
 	var list []environment
 	var active string
@@ -161,6 +176,10 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 	}
 	revision := ui.NewSignal(0)
 	persist := func(next []environment, selected string) bool {
+		if hasDuplicateEnvironmentNames(next) {
+			message.Set(tr("\u73af\u5883\u540d\u79f0\u5df2\u5b58\u5728"))
+			return false
+		}
 		if err := store.WriteWorkspace("environments", next); err != nil {
 			message.Set(err.Error())
 			return false
@@ -226,6 +245,7 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 						current := func() environment { return environment{id, name.Get(), variables.Get(), location.Get()} }
 						save := func() bool {
 							nextItem := current()
+							nextItem.Name = strings.TrimSpace(nextItem.Name)
 							if reflect.DeepEqual(saved, nextItem) {
 								return true
 							}

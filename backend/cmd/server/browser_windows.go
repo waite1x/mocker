@@ -3,9 +3,15 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 )
+
+func desktopBrowserAvailable() bool {
+	return !strings.EqualFold(strings.TrimSpace(os.Getenv("SESSIONNAME")), "Services")
+}
 
 func openBrowser(target string) error {
 	command := exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target)
@@ -16,5 +22,3 @@ func openBrowser(target string) error {
 	go func() { _ = command.Wait() }()
 	return nil
 }
-
-func desktopBrowserAvailable() bool { return true }

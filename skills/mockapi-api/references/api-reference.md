@@ -1,4 +1,4 @@
-# Mock API Studio HTTP API reference
+# ReqMocker HTTP API reference
 
 仅在用户明确指定服务器和 Mock Server 项目 ID 后，按 SKILL.md 验证项目。{P} 代表该服务器部署路径下的 /api/projects/{projectId}。所有操作限于该项目。
 

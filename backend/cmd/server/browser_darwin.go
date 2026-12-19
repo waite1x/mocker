@@ -2,9 +2,14 @@
 
 package main
 
-import "os/exec"
+import (
+	"os"
+	"os/exec"
+)
 
-func desktopBrowserAvailable() bool { return true }
+func desktopBrowserAvailable() bool {
+	return os.Getenv("SSH_CONNECTION") == "" && os.Getenv("SSH_TTY") == "" && os.Getenv("CI") == ""
+}
 
 func openBrowser(target string) error {
 	command := exec.Command("open", target)

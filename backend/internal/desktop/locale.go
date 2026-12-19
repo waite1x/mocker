@@ -22,6 +22,7 @@ func tr(key string) string {
 }
 
 var translations = map[string]struct{ english, traditional string }{
+	"\u73af\u5883\u540d\u79f0\u5df2\u5b58\u5728": {"Environment name already exists", "\u74b0\u5883\u540d\u7a31\u5df2\u5b58\u5728"},
 	"未保存更改":    {"Unsaved changes", "尚未儲存變更"},
 	"已保存":      {"Saved", "已儲存"},
 	"无认证":      {"No authentication", "無驗證"},

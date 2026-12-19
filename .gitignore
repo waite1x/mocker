@@ -25,6 +25,7 @@
 /release
 /backend/dist/
 .mygo/
+*.exe
 
 # misc
 .DS_Store

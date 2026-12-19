@@ -18,6 +18,10 @@ function run(command, args, cwd = root) {
 }
 
 const desktop = process.argv.includes("--desktop");
+const tray = process.argv.includes("--tray");
+if (desktop && tray) {
+  throw new Error("Choose either --desktop or --tray");
+}
 if (!desktop) {
   run("pnpm", ["--dir", "frontend", "build"]);
 
@@ -29,13 +33,15 @@ if (!desktop) {
   }
   cpSync(frontendDist, embeddedDist, { recursive: true });
 }
-const output = desktop ? "mock-desktop" : "mock-api";
+const output = desktop ? "mock-desktop" : tray ? "ReqMocker" : "mock-api";
+const buildTags = tray ? ["-tags", "tray"] : [];
 
 run(
   "go",
   [
     "build",
     "-trimpath",
+    ...buildTags,
     ...windowsGuiFlags,
     "-o",
     resolve(root, process.platform === "win32" ? output + ".exe" : output),

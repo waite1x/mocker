@@ -129,6 +129,9 @@ func (s *Store) CommitWorkspace(edits ...WorkspaceEdit) error {
 		if err != nil {
 			return err
 		}
+		if err := validateWorkspaceValue(edit.Before.key, string(raw)); err != nil {
+			return err
+		}
 		values[i] = string(raw)
 	}
 	tx, err := s.db.Begin()
@@ -169,7 +172,34 @@ func (s *Store) WriteWorkspace(key string, value any) error {
 	if err != nil {
 		return err
 	}
+	if err := validateWorkspaceValue(key, string(raw)); err != nil {
+		return err
+	}
 	return s.putHttpData(s.projectID, key, string(raw))
+}
+
+func validateWorkspaceValue(key, raw string) error {
+	if key != "environments" {
+		return nil
+	}
+	var environments []struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(raw), &environments); err != nil {
+		return failure{422, "Invalid environment data", nil}
+	}
+	seen := make(map[string]struct{}, len(environments))
+	for _, environment := range environments {
+		name := strings.ToLower(strings.TrimSpace(environment.Name))
+		if name == "" {
+			continue
+		}
+		if _, exists := seen[name]; exists {
+			return failure{409, "An environment with this name already exists", nil}
+		}
+		seen[name] = struct{}{}
+	}
+	return nil
 }
 
 func (s *Store) getHttpData(projectID, key string) (string, bool, error) {
@@ -281,6 +311,10 @@ func (s *Server) putProjectHttpData(c *gin.Context) {
 		writeFailure(c, err)
 		return
 	}
+	if err := validateWorkspaceValue(key, body.Value); err != nil {
+		writeFailure(c, err)
+		return
+	}
 	if err := s.store.putHttpData(c.Param("projectId"), key, body.Value); err != nil {
 		projectError(c, err)
 		return
@@ -354,13 +388,33 @@ func (s *Store) SaveProject(id, name string) (Project, error) {
 	if name == "" || utf8.RuneCountInString(name) > 100 {
 		return Project{}, failure{422, "Project name must contain 1 to 100 characters", nil}
 	}
+	rows, err := s.db.Query("SELECT name FROM mock_projects WHERE id<>?", id)
+	if err != nil {
+		return Project{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return Project{}, err
+		}
+		if strings.EqualFold(strings.TrimSpace(existing), name) {
+			return Project{}, failure{409, "A project with this name already exists", nil}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return Project{}, err
+	}
+	if err := rows.Close(); err != nil {
+		return Project{}, err
+	}
 	project := Project{ID: id, Name: name}
 	if id == "" {
 		project.ID = newProjectID()
 		_, err := s.db.Exec("INSERT INTO mock_projects(id,name) VALUES(?,?)", project.ID, name)
 		return project, err
 	}
-	err := s.db.QueryRow("UPDATE mock_projects SET name=? WHERE id=? RETURNING id", name, id).Scan(&project.ID)
+	err = s.db.QueryRow("UPDATE mock_projects SET name=? WHERE id=? RETURNING id", name, id).Scan(&project.ID)
 	return project, err
 }
 

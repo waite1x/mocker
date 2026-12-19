@@ -94,7 +94,7 @@ func View(app *application.Application, applyTheme func(string)) {
 			ui.Split(width, func() {
 				ui.Column().Style(layout.Height(layout.Fill), layout.Width(layout.Fill), layout.Background(layout.Palette.Surface)).Children(func() {
 					ui.Column().Style(layout.Padding(14), layout.Gap(8)).Children(func() {
-						ui.Text("Mock API Studio").Style(layout.FontSize(18))
+						ui.Text("ReqMocker").Style(layout.FontSize(18))
 						project := ui.NewSignal(active.ID)
 						ui.SelectNamed(project, ids, func(id string) string { return names[id] }).OnChange(func() { message.Set(""); selectProject(project.Peek()) }).Style(layout.Width(layout.Fill))
 						projectActions(app, active, func(id string) { message.Set(""); selectProject(id); refresh() }, message)

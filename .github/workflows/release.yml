@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APP_SLUG: mocker
+  APP_SLUG: reqmocker
 
 jobs:
   prepare:
