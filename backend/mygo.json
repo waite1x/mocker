@@ -3,7 +3,7 @@
   "slug": "reqmocker",
   "identifier": "com.waite1x.mocker",
   "icon": "assets/reqmocker-icon.png",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "copyright": "Copyright © 2026 waite1x",
   "publisher": "waite1x",
   "main": "./cmd/desktop",
