@@ -84,42 +84,50 @@ func schemaExample(schema apiObject, depth int) any {
 }
 
 func serverBase(doc, path, operation apiObject, source string) string {
-	origin := "{{baseUrl}}"
-	parsed, err := url.Parse(source)
-	if err == nil && parsed.Host != "" {
-		origin = parsed.Scheme + "://" + parsed.Host
+	var sourceURL *url.URL
+	if parsed, err := url.Parse(source); err == nil && parsed.Host != "" {
+		sourceURL = parsed
+	}
+	sourceOrigin := ""
+	if sourceURL != nil {
+		sourceOrigin = sourceURL.Scheme + "://" + sourceURL.Host
+	}
+	resolveBase := func(base string) string {
+		if base == "" {
+			return strings.TrimRight(sourceOrigin, "/")
+		}
+		if sourceURL != nil {
+			if strings.HasPrefix(base, "/") {
+				return strings.TrimRight(sourceOrigin+base, "/")
+			}
+			if !strings.Contains(base, "{") {
+				if relative, err := url.Parse(base); err == nil && !relative.IsAbs() {
+					return strings.TrimRight(sourceURL.ResolveReference(relative).String(), "/")
+				}
+			}
+		}
+		return strings.TrimRight(base, "/")
 	}
 	if doc["swagger"] != nil {
+		basePath := str(doc["basePath"])
 		if host := str(doc["host"]); host != "" {
 			scheme := str(head(doc["schemes"]))
-			if scheme == "" && parsed != nil {
-				scheme = parsed.Scheme
+			if scheme == "" && sourceURL != nil {
+				scheme = sourceURL.Scheme
 			}
 			if scheme == "" {
 				scheme = "https"
 			}
-			origin = scheme + "://" + host
+			return strings.TrimRight(scheme+"://"+host+basePath, "/")
 		}
-		return strings.TrimRight(origin+str(doc["basePath"]), "/")
+		return resolveBase(basePath)
 	}
 	server := object(first(head(operation["servers"]), head(path["servers"]), head(doc["servers"])))
 	base := str(server["url"])
 	if base == "" {
-		return origin
+		return resolveBase("")
 	}
-	for name, variable := range object(server["variables"]) {
-		base = strings.ReplaceAll(base, "{"+name+"}", scalar(object(variable)["default"]))
-	}
-	if !strings.HasPrefix(base, "{{") {
-		if relative, err := url.Parse(base); err == nil && !relative.IsAbs() {
-			if parsed != nil && parsed.Host != "" {
-				base = parsed.ResolveReference(relative).String()
-			} else {
-				base = origin + "/" + strings.TrimLeft(base, "/")
-			}
-		}
-	}
-	return strings.TrimRight(base, "/")
+	return resolveBase(base)
 }
 
 func mediaType(content apiObject) string {
@@ -217,7 +225,7 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 	if name == "" {
 		name = identity
 	}
-	request := apiObject{"openApiIdentity": identity, "name": name, "method": method, "params": []any{}, "headers": []any{}, "formParams": []any{}, "body": "", "bodyFileName": "", "bodyMode": "none", "auth": "none", "authValue": "", "authPassword": "", "apiKeyName": "", "apiKeyValue": "", "apiKeyLocation": "header"}
+	request := apiObject{"openApiIdentity": identity, "name": name, "description": str(op["description"]), "method": method, "pathParams": []any{}, "params": []any{}, "headers": []any{}, "formParams": []any{}, "body": "", "bodyFileName": "", "bodyMode": "none", "auth": "none", "authValue": "", "authPassword": "", "apiKeyName": "", "apiKeyValue": "", "apiKeyLocation": "header"}
 	schemes := object(first(object(doc["components"])["securitySchemes"], doc["securityDefinitions"]))
 	for _, entry := range list(first(op["security"], doc["security"])) {
 		for _, key := range keys(object(entry)) {
@@ -247,7 +255,6 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 	content := object(object(op["requestBody"])["content"])
 	params := append(append([]any{}, list(path["parameters"])...), list(op["parameters"])...)
 	consumes := list(first(op["consumes"], doc["consumes"]))
-	examples := map[string]string{}
 	for _, raw := range params {
 		param := object(raw)
 		key := str(param["name"])
@@ -256,8 +263,20 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 		pair := apiPair(key, param, sample)
 		switch param["in"] {
 		case "path":
-			if sample != nil {
-				examples[key] = url.PathEscape(scalar(sample))
+			pair["required"] = true
+			rows := list(request["pathParams"])
+			found := false
+			for index, row := range rows {
+				if object(row)["key"] == key {
+					rows[index] = pair
+					found = true
+					break
+				}
+			}
+			if found {
+				request["pathParams"] = rows
+			} else {
+				request["pathParams"] = append(rows, pair)
 			}
 		case "body":
 			content = apiObject{}
@@ -297,24 +316,53 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 			}
 		}
 	}
-	route = bracketParameter.ReplaceAllStringFunc(route, func(token string) string {
-		if example, ok := examples[token[1:len(token)-1]]; ok {
-			return example
+	for _, token := range bracketParameter.FindAllString(route, -1) {
+		key := token[1 : len(token)-1]
+		found := false
+		for _, row := range list(request["pathParams"]) {
+			if object(row)["key"] == key {
+				found = true
+				break
+			}
 		}
-		return "{" + token + "}"
-	})
+		if !found {
+			pair := apiPair(key, apiObject{}, nil)
+			pair["required"] = true
+			request["pathParams"] = append(list(request["pathParams"]), pair)
+		}
+	}
 	request["url"] = serverBase(doc, path, op, source) + route
 	return request, requestBody(request, content)
 }
 
 func requestPath(address string) string {
-	if strings.HasPrefix(address, "{{") {
-		if _, path, ok := strings.Cut(address, "}}"); ok {
-			address = path
-		}
+	if end := strings.IndexAny(address, "?#"); end >= 0 {
+		address = address[:end]
 	}
-	if parsed, err := url.Parse(address); err == nil {
-		address = parsed.Path
+	if scheme := strings.Index(address, "://"); scheme >= 0 {
+		if path := strings.Index(address[scheme+3:], "/"); path >= 0 {
+			address = address[scheme+3+path:]
+		} else {
+			address = ""
+		}
+	} else if strings.HasPrefix(address, "//") {
+		if path := strings.Index(address[2:], "/"); path >= 0 {
+			address = address[2+path:]
+		} else {
+			address = ""
+		}
+	} else if strings.HasPrefix(address, "{{") {
+		offset := 0
+		for strings.HasPrefix(address[offset:], "{{") {
+			end := strings.Index(address[offset+2:], "}}")
+			if end < 0 {
+				break
+			}
+			offset += 2 + end + 2
+		}
+		if strings.HasPrefix(address[offset:], "/") {
+			address = address[offset:]
+		}
 	}
 	return strings.TrimRight(address, "/")
 }

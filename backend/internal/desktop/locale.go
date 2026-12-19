@@ -39,6 +39,8 @@ var translations = map[string]struct{ english, traditional string }{
 	"空响应":      {"Empty response", "空回應"},
 	"文件":       {"File", "檔案"},
 	"请求名称":     {"Request name", "請求名稱"},
+	"请求描述":     {"Request description", "請求描述"},
+	"说明此请求的用途": {"Describe what this request does", "說明此請求的用途"},
 	"环境变量":     {"Environment variables", "環境變數"},
 	"暂无匹配接口":   {"No matching endpoints", "沒有符合的介面"},
 	"接口配置":     {"Endpoint settings", "介面設定"},

@@ -91,6 +91,24 @@ func TestSplitQuery(t *testing.T) {
 	}
 }
 
+func TestPreparePathParameters(t *testing.T) {
+	d := draft{
+		URL: "https://example.com/users/{id}/posts/{postId}",
+		PathParams: []pair{
+			{Enabled: true, Key: "id", Value: "{{userId}}"},
+			{Enabled: true, Key: "postId", Value: "a/b"},
+		},
+	}
+	env := environment{Variables: []pair{{Enabled: true, Key: "userId", Value: "user 1"}}}
+	input, err := d.prepare(env, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if input.URL != "https://example.com/users/user%201/posts/a%2Fb" {
+		t.Fatalf("unexpected URL %q", input.URL)
+	}
+}
+
 func TestTypedFormValues(t *testing.T) {
 	for _, tc := range []struct {
 		kind, value string

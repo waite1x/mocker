@@ -210,7 +210,7 @@ func pairIndex(rows any, header bool) map[string]apiObject {
 func mergeRequest(request, existing, schema apiObject) {
 	previous := object(existing["openApiBaseline"])
 	baseline := apiObject{"body": request["body"], "bodyMode": request["bodyMode"]}
-	for _, group := range []string{"params", "headers", "formParams"} {
+	for _, group := range []string{"pathParams", "params", "headers", "formParams"} {
 		header := group == "headers"
 		saved := pairIndex(existing[group], header)
 		defaults := pairIndex(previous[group], header)
@@ -270,12 +270,12 @@ func mergeRequest(request, existing, schema apiObject) {
 }
 
 func requestChanged(request, existing apiObject) bool {
-	for _, field := range []string{"name", "method", "url", "folderId", "bodyMode", "body", "auth", "apiKeyName", "apiKeyLocation"} {
+	for _, field := range []string{"name", "description", "method", "url", "folderId", "bodyMode", "body", "auth", "apiKeyName", "apiKeyLocation"} {
 		if str(existing[field]) != str(request[field]) {
 			return true
 		}
 	}
-	for _, group := range []string{"params", "headers", "formParams"} {
+	for _, group := range []string{"pathParams", "params", "headers", "formParams"} {
 		old, next := list(existing[group]), list(request[group])
 		if len(old) != len(next) {
 			return true

@@ -301,13 +301,14 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func() environment, message *ui.Signal[string], openSaved func(string, savedRequest), syncTabs applySync, historyChanged func(), restore func(historyEntry)) {
 	data := tab.Request
 	name, method, address := ui.NewSignal(data.Name), ui.NewSignal(data.Method), ui.NewSignal(data.URL)
+	description, pathParams := ui.NewSignal(data.Description), pairSignal(data.PathParams)
 	params, headers, form := pairSignal(data.Params), pairSignal(data.Headers), pairSignal(data.FormParams)
 	mode, body, filename := ui.NewSignal(data.BodyMode), ui.NewSignal(data.Body), ui.NewSignal(data.BodyFileName)
 	auth, user, password := ui.NewSignal(data.Auth), ui.NewSignal(data.AuthValue), ui.NewSignal(data.AuthPassword)
 	location, key, secret := ui.NewSignal(data.APIKeyLocation), ui.NewSignal(data.APIKeyName), ui.NewSignal(data.APIKeyValue)
 	files := map[string][]string{}
 	snapshot := func() draft {
-		return draft{Name: name.Get(), Method: method.Get(), URL: address.Get(), Params: params.Get(), Headers: headers.Get(), Auth: auth.Get(), AuthValue: user.Get(), AuthPassword: password.Get(), APIKeyLocation: location.Get(), APIKeyName: key.Get(), APIKeyValue: secret.Get(), BodyMode: mode.Get(), Body: body.Get(), BodyFileName: filename.Get(), FormParams: form.Get()}
+		return draft{Name: name.Get(), Method: method.Get(), URL: address.Get(), Description: description.Get(), PathParams: pathParams.Get(), Params: params.Get(), Headers: headers.Get(), Auth: auth.Get(), AuthValue: user.Get(), AuthPassword: password.Get(), APIKeyLocation: location.Get(), APIKeyName: key.Get(), APIKeyValue: secret.Get(), BodyMode: mode.Get(), Body: body.Get(), BodyFileName: filename.Get(), FormParams: form.Get()}
 	}
 	ui.Watch(func() string { raw, _ := json.Marshal(snapshot()); return string(raw) }, func(value, previous string) { tab.Request = snapshot(); save() })
 	response := ui.NewSignal(tab.Response)
@@ -385,6 +386,10 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 	row(func() {
 		ui.Text(tr("请求名称")).Style(layout.TextColor(layout.Palette.TextMuted))
 		ui.TextInput(name).Placeholder(tr("名称")).Style(layout.Width(220))
+	})
+	row(func() {
+		ui.Text(tr("请求描述")).Style(layout.TextColor(layout.Palette.TextMuted))
+		ui.TextInput(description).Placeholder(tr("说明此请求的用途")).Style(layout.Width(360))
 	})
 	section := ui.NewSignal(0)
 	ui.SplitPercent(ui.NewSignal(float32(56)), func() {

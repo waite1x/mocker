@@ -75,6 +75,8 @@ For a subpath deployment, set both `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH`
 
 In HTTP Request, open Collection actions → Import OpenAPI. Select a collection and target folder, then preview the changes before applying them. The browser downloads JSON or YAML and external references directly, regardless of the request execution setting. Remote servers must allow browser access through CORS. Local files and folders are also supported.
 
+OpenAPI path and server variables keep their `{name}` syntax instead of environment-variable syntax. Path variables are listed under Params → Path parameters, where their values can be edited and are substituted into the URL when a request is sent.
+
 The browser sends the resolved JSON definition and the target request snapshot to `POST /api/http/openapi/import` for preview and application. The Go service returns the merge and change counts. Collections, environments, request history, and tabs are stored in the configured SQLite database. Request parameters, headers and bodies in the selected scope may contain sensitive values, so use a trusted backend.
 
 Applying a sync removes requests missing from the definition within the selected subtree, including manually created requests. Separately linked subfolders are excluded. Compatible saved values are retained. Unsaved edits stay in independent tabs.

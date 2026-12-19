@@ -2,6 +2,7 @@ package mockapi
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -91,5 +92,128 @@ func TestImportSwaggerManualAndDefaults(t *testing.T) {
 	}
 	if result.Added != 0 || result.Removed != 0 || result.Updated != 1 || pairIndex(result.Requests[0]["params"], false)["page"]["value"] != "5" {
 		t.Fatal(result)
+	}
+}
+
+func TestImportPreservesOpenApiVariablesAndPathParams(t *testing.T) {
+	var input OpenAPIInput
+	if err := json.Unmarshal([]byte(`{
+		"document": {
+			"openapi": "3.0.3",
+			"servers": [{
+				"url": "https://{region}.example.com/{version}",
+				"variables": {"region": {"default": "us"}, "version": {"default": "v1"}}
+			}],
+			"paths": {
+				"/users/{id}/orders/{orderId}": {
+					"get": {
+						"summary": "Get order",
+						"description": "Order details",
+						"parameters": [
+							{"in": "path", "name": "id", "required": true, "description": "User identifier", "schema": {"type": "integer", "default": 7}},
+							{"in": "path", "name": "orderId", "required": true, "description": "Order identifier", "schema": {"type": "string"}}
+						]
+					}
+				}
+			}
+		}
+	}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	result, err := SyncOpenAPI(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Requests) != 1 {
+		t.Fatalf("unexpected requests: %+v", result)
+	}
+	request := result.Requests[0]
+	address := str(request["url"])
+	if address != "https://{region}.example.com/{version}/users/{id}/orders/{orderId}" || strings.Contains(address, "{{") {
+		t.Fatalf("OpenAPI variables changed: %q", address)
+	}
+	if request["description"] != "Order details" {
+		t.Fatalf("description lost: %q", request["description"])
+	}
+	pathParams := pairIndex(request["pathParams"], false)
+	if len(pathParams) != 2 || pathParams["id"]["value"] != "7" || pathParams["id"]["description"] != "User identifier" ||
+		pathParams["id"]["required"] != true || pathParams["orderId"]["value"] != "" || pathParams["orderId"]["required"] != true {
+		t.Fatalf("path params missing: %+v", pathParams)
+	}
+	for _, row := range list(request["pathParams"]) {
+		if pair := object(row); pair["key"] == "id" {
+			pair["value"] = "99"
+		}
+	}
+	input.Requests = []apiObject{request}
+	repeat, err := SyncOpenAPI(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repeat.Updated != 0 || repeat.Added != 0 || repeat.Removed != 0 {
+		t.Fatalf("path parameter sync was not stable: %+v", repeat)
+	}
+	if pairIndex(repeat.Requests[0]["pathParams"], false)["id"]["value"] != "99" {
+		t.Fatalf("path parameter value was overwritten: %+v", repeat.Requests[0]["pathParams"])
+	}
+}
+
+func TestImportWithoutServerKeepsRelativeOpenApiPath(t *testing.T) {
+	var input OpenAPIInput
+	if err := json.Unmarshal([]byte(`{"document":{"openapi":"3.0.3","paths":{"/users/{id}":{"get":{"summary":"Get user"}}}}}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	result, err := SyncOpenAPI(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	address := str(result.Requests[0]["url"])
+	if address != "/users/{id}" || strings.Contains(address, "{{") {
+		t.Fatalf("unexpected fallback URL: %q", address)
+	}
+	params := pairIndex(result.Requests[0]["pathParams"], false)
+	if len(params) != 1 || params["id"]["required"] != true || params["id"]["value"] != "" {
+		t.Fatalf("route path parameter missing: %+v", params)
+	}
+}
+
+func TestImportSwaggerKeepsPathVariable(t *testing.T) {
+	var input OpenAPIInput
+	if err := json.Unmarshal([]byte(`{
+		"document": {
+			"swagger": "2.0",
+			"host": "api.example.org",
+			"basePath": "/v1",
+			"paths": {"/users/{id}": {"get": {"parameters": [
+				{"in": "path", "name": "id", "required": true, "type": "string", "default": "42"}
+			]}}}
+		}
+	}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	result, err := SyncOpenAPI(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := result.Requests[0]
+	if str(request["url"]) != "https://api.example.org/v1/users/{id}" {
+		t.Fatalf("unexpected Swagger URL: %q", request["url"])
+	}
+	params := pairIndex(request["pathParams"], false)
+	if len(params) != 1 || params["id"]["value"] != "42" {
+		t.Fatalf("Swagger path parameter missing: %+v", params)
+	}
+}
+
+func TestRequestPathWithTemplates(t *testing.T) {
+	for address, expected := range map[string]string{
+		"https://{region}.example.com/users/{id}?x=1": "/users/{id}",
+		"{{baseUrl}}/users/{id}#part":                 "/users/{id}",
+		"{{scheme}}://{{host}}/users/{id}":            "/users/{id}",
+		"/users/{id}/":                                "/users/{id}",
+	} {
+		if actual := requestPath(address); actual != expected {
+			t.Errorf("requestPath(%q) = %q, want %q", address, actual, expected)
+		}
 	}
 }

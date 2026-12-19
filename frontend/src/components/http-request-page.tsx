@@ -60,10 +60,11 @@ import {
   Trash2,
   Library,
   Folder,
-  FileText,
   X,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
+import { extractPathParameterNames, resolvePathParameters } from "@/lib/http-path-params";
+import { httpMethodBadge } from "@/lib/http-method-badge";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
 import { bundleOpenApi, type OpenApiImportSource } from "@/lib/openapi-import";
@@ -86,6 +87,8 @@ type Draft = {
   name: string;
   method: string;
   url: string;
+  description: string;
+  pathParams: Pair[];
   params: Pair[];
   headers: Pair[];
   auth: AuthType;
@@ -216,7 +219,7 @@ function applyImportResult(
   return {
     ...collection,
     folders: [...folders, ...result.folders],
-    requests: [...requests, ...incoming.values()],
+    requests: [...requests, ...incoming.values()].map((request) => normalizeDraft(request)),
     openApiSource: folderId ? collection.openApiSource : source,
   };
 }
@@ -244,6 +247,7 @@ type RequestTab = {
 type ImportedItem = {
   name?: string;
   request?: {
+    description?: string | { content?: string };
     method?: string;
     url?:
       | string
@@ -286,6 +290,33 @@ type ImportedItem = {
 type PostmanNode = { name: string; item?: PostmanNode[]; request?: unknown };
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"];
+function methodBadge(method: string) {
+  const badge = httpMethodBadge(method);
+  return (
+    <span
+      aria-label={badge.fullLabel}
+      title={badge.fullLabel}
+      style={{
+        width: 36,
+        height: 20,
+        flex: "0 0 36px",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        color: badge.color,
+        fontFamily: "inherit",
+        fontSize: "var(--mantine-font-size-xs)",
+        fontWeight: 700,
+        lineHeight: 1,
+        whiteSpace: "nowrap",
+        boxSizing: "border-box",
+      }}
+    >
+      {badge.label}
+    </span>
+  );
+}
 const commonHeaders = [
   "Accept",
   "Accept-CH",
@@ -454,6 +485,8 @@ const labels = {
     method: "Method",
     customMethod: "Custom method",
     url: "Enter request URL",
+    requestDescription: "Request description",
+    requestDescriptionPlaceholder: "Describe what this request does",
     send: "Send",
     sending: "Sending…",
     save: "Save",
@@ -534,6 +567,8 @@ const labels = {
     requestTab: "Request",
     cancel: "Cancel",
     remove: "Remove",
+    pathParams: "Path parameters",
+    noPathParams: "Add {name} placeholders to the URL path to configure them here.",
     query: "Query parameters",
     close: "Close tab",
     variableHint: "Variables like {{baseUrl}} are supported in URL and values.",
@@ -560,6 +595,8 @@ const labels = {
     method: "方法",
     customMethod: "自定义方法",
     url: "输入请求 URL",
+    requestDescription: "请求描述",
+    requestDescriptionPlaceholder: "说明此请求的用途",
     send: "发送",
     sending: "发送中…",
     save: "保存",
@@ -639,6 +676,8 @@ const labels = {
     requestTab: "请求",
     cancel: "取消",
     remove: "移除",
+    pathParams: "路径参数",
+    noPathParams: "在 URL 路径中添加 {name} 这样的变量后，会在这里自动列出。",
     query: "查询参数",
     close: "关闭标签",
     variableHint: "URL 和参数值支持 {{baseUrl}} 这样的变量。",
@@ -665,6 +704,8 @@ const labels = {
     method: "方法",
     customMethod: "自訂方法",
     url: "輸入請求 URL",
+    requestDescription: "請求描述",
+    requestDescriptionPlaceholder: "說明此請求的用途",
     send: "傳送",
     sending: "傳送中…",
     save: "儲存",
@@ -744,6 +785,8 @@ const labels = {
     requestTab: "請求",
     cancel: "取消",
     remove: "移除",
+    pathParams: "路徑參數",
+    noPathParams: "在 URL 路徑中加入 {name} 這樣的變數後，會在這裡自動列出。",
     query: "查詢參數",
     close: "關閉分頁",
     variableHint: "URL 和參數值支援 {{baseUrl}} 這類變數。",
@@ -793,6 +836,8 @@ function newDraft(name = "New Request"): Draft {
     name,
     method: "GET",
     url: "",
+    description: "",
+    pathParams: [],
     params: [],
     headers: [],
     auth: "none",
@@ -807,10 +852,47 @@ function newDraft(name = "New Request"): Draft {
     formParams: [],
   };
 }
+function syncPathParams(url: string, existing: Pair[] = []): Pair[] {
+  const used = new Set<string>();
+  return extractPathParameterNames(url).map((key) => {
+    const match = existing.find((row) => row.key.trim() === key && !used.has(row.id));
+    if (match) {
+      used.add(match.id);
+      return match;
+    }
+    return { ...emptyPair(), key };
+  });
+}
+function normalizeDraft<T extends Partial<Draft>>(request: T): T & Draft {
+  const normalized = {
+    ...newDraft(),
+    ...request,
+    name: request.name ?? "New Request",
+    method: request.method ?? "GET",
+    url: request.url ?? "",
+    description: request.description ?? "",
+    pathParams: request.pathParams ?? [],
+    params: request.params ?? [],
+    headers: request.headers ?? [],
+    auth: request.auth ?? "none",
+    authValue: request.authValue ?? "",
+    authPassword: request.authPassword ?? "",
+    apiKeyName: request.apiKeyName ?? "",
+    apiKeyValue: request.apiKeyValue ?? "",
+    apiKeyLocation: request.apiKeyLocation ?? "header",
+    bodyMode: request.bodyMode ?? "none",
+    body: request.body ?? "",
+    bodyFileName: request.bodyFileName ?? "",
+    formParams: request.formParams ?? [],
+  } as T & Draft;
+  normalized.pathParams = syncPathParams(normalized.url, request.pathParams ?? []);
+  return normalized;
+}
 const draftKeys = Object.keys(newDraft()) as (keyof Draft)[];
+const draftDefaults = newDraft();
 
 function draftFields(request: Draft): Draft {
-  return Object.fromEntries(draftKeys.map((key) => [key, request[key]])) as Draft;
+  return Object.fromEntries(draftKeys.map((key) => [key, request[key] ?? draftDefaults[key]])) as Draft;
 }
 
 function uniqueRequestTabs(tabs: RequestTab[]) {
@@ -990,6 +1072,27 @@ function splitUrlQuery(value: string, existing: Pair[]) {
   });
   return { url: `${beforeHash.slice(0, queryAt)}${hash}`, params };
 }
+function prepareRequestUrl(request: Draft, variables: Record<string, string>) {
+  const expanded = interpolate(request.url.trim(), variables);
+  const split = splitUrlQuery(expanded, request.params);
+  const params =
+    split.url === expanded
+      ? split.params
+      : [
+          ...split.params,
+          ...request.params.filter(
+            (item) =>
+              !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value),
+          ),
+        ];
+  const pathParams = syncPathParams(request.url, request.pathParams ?? []);
+  return {
+    templateUrl: split.url,
+    url: resolvePathParameters(split.url, pathParams, (value) => interpolate(value, variables)),
+    params,
+    pathParams,
+  };
+}
 function prettyBody(body: string, contentType: string) {
   if (!body || !/json/i.test(contentType)) return body;
   try {
@@ -1073,6 +1176,7 @@ function toPostmanItem(request: SavedRequest) {
   return {
     name: request.name,
     request: {
+      ...(request.description ? { description: request.description } : {}),
       method: request.method,
       header: request.headers.map((item) => ({
         key: item.key,
@@ -1129,7 +1233,9 @@ function normalizeCollections(collections: Collection[]): Collection[] {
     return {
       ...collection,
       folders,
-      requests: collection.requests.map((request, index) => ({ ...request, order: request.order ?? index })),
+      requests: collection.requests.map((request, index) =>
+        normalizeDraft({ ...request, order: request.order ?? index }),
+      ),
     };
   });
 }
@@ -1256,10 +1362,16 @@ function ProjectRequestWorkspace() {
     projectData.read("active-environment", ""),
   );
   const [history, setHistory] = useState<HistoryEntry[]>(() =>
-    projectData.read<HistoryEntry[]>("history", []),
+    projectData
+      .read<HistoryEntry[]>("history", [])
+      .map((entry) => ({ ...entry, request: normalizeDraft(entry.request) })),
   );
   const [tabs, setTabs] = useState<RequestTab[]>(() =>
-    uniqueRequestTabs(projectData.read<RequestTab[]>("tabs", [])),
+    uniqueRequestTabs(
+      projectData
+        .read<RequestTab[]>("tabs", [])
+        .map((tab) => ({ ...tab, request: normalizeDraft(tab.request) })),
+    ),
   );
   const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLDivElement>();
   const sideBySide = workspaceWidth >= 760;
@@ -1317,6 +1429,9 @@ function ProjectRequestWorkspace() {
         ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTab?.id, activeTab?.request.name, tabs.length]);
   const draft = activeTab?.request ?? newDraft();
+  const paramCount =
+    draft.pathParams.filter((pair) => pair.enabled && pair.key).length +
+    draft.params.filter((pair) => pair.enabled && pair.key).length;
   const response = activeTab?.response ?? null;
   const activeEnvironment =
     environments.find((environment) => environment.id === activeEnvironmentId) ?? environments[0];
@@ -1360,7 +1475,14 @@ function ProjectRequestWorkspace() {
   function updateDraft(update: Partial<Draft>) {
     if (!activeTab) return;
     setTabs((current) =>
-      current.map((tab) => (tab.id === activeTab.id ? { ...tab, request: { ...tab.request, ...update } } : tab)),
+      current.map((tab) => {
+        if (tab.id !== activeTab.id) return tab;
+        const request = { ...tab.request, ...update };
+        if (update.url !== undefined && update.pathParams === undefined) {
+          request.pathParams = syncPathParams(update.url, tab.request.pathParams ?? []);
+        }
+        return { ...tab, request };
+      }),
     );
   }
   function selectBinaryFile(file?: File) {
@@ -1385,6 +1507,7 @@ function ProjectRequestWorkspace() {
     savedRef?: RequestTab["savedRef"],
     sourceHistoryId?: string,
   ) {
+    request = normalizeDraft(request);
     setSelectedContainer(null);
     const existing = savedRef
       ? tabs.find(
@@ -1544,7 +1667,8 @@ function ProjectRequestWorkspace() {
       <Branch
         key={request.id}
         label={request.name}
-        icon={<FileText size={16} />}
+        icon={methodBadge(request.method)}
+        iconGap={2}
         dropPosition={treeDropIndicator?.key === `request:${request.id}` ? treeDropIndicator.position : undefined}
         title={`${request.method} ${request.url}`}
         active={selectedRequest?.collectionId === collection.id && selectedRequest.requestId === request.id}
@@ -1797,12 +1921,17 @@ function ProjectRequestWorkspace() {
             const draft = newDraft();
             const importedUrl = typeof request.url === "string" ? undefined : request.url;
             draft.name = name;
+            draft.description =
+              typeof request.description === "string"
+                ? request.description
+                : (request.description?.content ?? "");
             draft.method = request.method || "GET";
             draft.url = typeof request.url === "string" ? request.url : importedUrl?.raw || "";
             if (importedUrl?.query?.length) {
               const [beforeHash, hash = ""] = draft.url.split("#", 2);
               draft.url = `${beforeHash.split("?", 1)[0]}${hash ? `#${hash}` : ""}`;
             }
+            draft.pathParams = syncPathParams(draft.url, []);
             draft.body = request.body?.raw || "";
             draft.bodyFileName = request.body?.file?.src?.split(/[\\/]/).pop() || "";
             draft.bodyMode =
@@ -1940,10 +2069,10 @@ function ProjectRequestWorkspace() {
           !before ||
           JSON.stringify(draftFields(before)) !== JSON.stringify(draftFields(tab.request))
         ) {
-          return { ...tab, request: draftFields(tab.request), savedRef: undefined };
+          return { ...tab, request: normalizeDraft(draftFields(tab.request)), savedRef: undefined };
         }
         const updated = saved.get(id);
-        return updated ? { ...tab, request: draftFields(updated) } : tab;
+        return updated ? { ...tab, request: normalizeDraft(draftFields(updated)) } : tab;
       }),
     );
     setSelectedCollectionId(collection.id);
@@ -1998,20 +2127,11 @@ function ProjectRequestWorkspace() {
       toast.error("File upload is larger than 10 MB");
       return;
     }
-    const split = splitUrlQuery(interpolate(draft.url.trim(), variables), draft.params);
-    const params =
-      split.url === interpolate(draft.url.trim(), variables)
-        ? split.params
-        : [
-            ...split.params,
-            ...draft.params.filter(
-              (item) =>
-                !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value),
-            ),
-          ];
+    const prepared = prepareRequestUrl(draft, variables);
+    const { params } = prepared;
     let url: URL;
     try {
-      url = new URL(split.url);
+      url = new URL(prepared.url);
     } catch {
       toast.error(text.urlInvalid);
       return;
@@ -2055,7 +2175,12 @@ function ProjectRequestWorkspace() {
       if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type"))
         headers["Content-Type"] = "application/x-www-form-urlencoded";
     }
-    const requestDraft = { ...draft, url: split.url, params };
+    const requestDraft = {
+      ...draft,
+      url: prepared.templateUrl,
+      params,
+      pathParams: prepared.pathParams,
+    };
     setBusy(true);
     const controller = new AbortController();
     requestControllerRef.current = controller;
@@ -2179,19 +2304,9 @@ function ProjectRequestWorkspace() {
   async function copyCurl() {
     if (!validateForm()) return;
     const quote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
-    const rawUrl = interpolate(draft.url.trim(), variables);
-    const split = splitUrlQuery(rawUrl, draft.params);
-    const params =
-      split.url === rawUrl
-        ? split.params
-        : [
-            ...split.params,
-            ...draft.params.filter(
-              (item) =>
-                !split.params.some((urlParam) => urlParam.key === item.key && urlParam.value === item.value),
-            ),
-          ];
-    let url = split.url;
+    const prepared = prepareRequestUrl(draft, variables);
+    const { params } = prepared;
+    let url = prepared.url;
     try {
       const parsed = new URL(url);
       params
@@ -2631,6 +2746,21 @@ function ProjectRequestWorkspace() {
                       <Copy size={16} />
                     </ActionIcon>
                   </div>
+                  <div className="mb-3 flex items-start gap-2">
+                    <label htmlFor="request-description" className="mt-1.5 shrink-0 text-xs font-medium">
+                      {text.requestDescription}
+                    </label>
+                    <Textarea
+                      id="request-description"
+                      className="min-w-0 flex-1"
+                      autosize
+                      minRows={1}
+                      maxRows={4}
+                      placeholder={text.requestDescriptionPlaceholder}
+                      value={draft.description ?? ""}
+                      onChange={(event) => updateDraft({ description: event.target.value })}
+                    />
+                  </div>
                   <div className="flex flex-wrap gap-2">
                     {!methods.includes(draft.method) && (
                       <TextInput
@@ -2693,9 +2823,7 @@ function ProjectRequestWorkspace() {
                       ).map((item) => (
                         <Tabs.Tab key={item.id} value={item.id}>
                           {item.label}
-                          {item.id === "params" && draft.params.filter((pair) => pair.enabled && pair.key).length
-                            ? ` (${draft.params.filter((pair) => pair.enabled && pair.key).length})`
-                            : ""}
+                          {item.id === "params" && paramCount ? ` (${paramCount})` : ""}
                           {item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length
                             ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})`
                             : ""}
@@ -2705,15 +2833,30 @@ function ProjectRequestWorkspace() {
                   </Tabs>
                   <div className="min-h-44 pt-3">
                     {section === "params" && (
-                      <PairEditor
-                        rows={draft.params}
-                        label={text.query}
-                        addLabel={text.addParam}
-                        text={text}
-                        variables={variables}
-                        missingVariableLabel={missingVariableLabel}
-                        onChange={(rows) => updateDraft({ params: rows })}
-                      />
+                      <div className="space-y-4">
+                        <PairEditor
+                          rows={draft.pathParams}
+                          label={text.pathParams}
+                          addLabel={text.addParam}
+                          text={text}
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          keyReadOnly
+                          allowAdd={false}
+                          allowRemove={false}
+                          emptyLabel={text.noPathParams}
+                          onChange={(rows) => updateDraft({ pathParams: rows })}
+                        />
+                        <PairEditor
+                          rows={draft.params}
+                          label={text.query}
+                          addLabel={text.addParam}
+                          text={text}
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          onChange={(rows) => updateDraft({ params: rows })}
+                        />
+                      </div>
                     )}
                     {section === "headers" && (
                       <PairEditor
@@ -3739,6 +3882,10 @@ function PairEditor({
   missingVariableLabel,
   files,
   onFilesChange,
+  keyReadOnly = false,
+  allowAdd = true,
+  allowRemove = true,
+  emptyLabel,
   onChange,
 }: {
   rows: Pair[];
@@ -3751,6 +3898,10 @@ function PairEditor({
   missingVariableLabel?: string;
   files?: Record<string, File[]>;
   onFilesChange?: (pairId: string, files: File[]) => void;
+  keyReadOnly?: boolean;
+  allowAdd?: boolean;
+  allowRemove?: boolean;
+  emptyLabel?: string;
   onChange: (rows: Pair[]) => void;
 }) {
   const typed = Boolean(onFilesChange);
@@ -3772,30 +3923,32 @@ function PairEditor({
         <Text size="sm" fw={500}>
           {label}
         </Text>
-        <Group gap="xs">
-          {files && (
+        {allowAdd && (
+          <Group gap="xs">
+            {files && (
+              <Button
+                type="button"
+                size="xs"
+                variant="subtle"
+                leftSection={<FilePlus2 size={16} />}
+                onClick={() =>
+                  onChange([...rows, { ...emptyPair(), fieldType: "file", multiple: true, required: true }])
+                }
+              >
+                {text.addFile}
+              </Button>
+            )}
             <Button
               type="button"
               size="xs"
               variant="subtle"
-              leftSection={<FilePlus2 size={16} />}
-              onClick={() =>
-                onChange([...rows, { ...emptyPair(), fieldType: "file", multiple: true, required: true }])
-              }
+              leftSection={<Plus size={16} />}
+              onClick={() => onChange([...rows, emptyPair()])}
             >
-              {text.addFile}
+              {addLabel}
             </Button>
-          )}
-          <Button
-            type="button"
-            size="xs"
-            variant="subtle"
-            leftSection={<Plus size={16} />}
-            onClick={() => onChange([...rows, emptyPair()])}
-          >
-            {addLabel}
-          </Button>
-        </Group>
+          </Group>
+        )}
       </Group>
       <Card withBorder className="overflow-x-auto">
         <div className={`${columns} py-2 text-xs font-medium`}>
@@ -3815,7 +3968,15 @@ function PairEditor({
                 onChange={(event) => update(row.id, { enabled: event.currentTarget.checked })}
                 aria-label={text.add}
               />
-              {keySuggestions ? (
+              {keyReadOnly ? (
+                <TextInput
+                  aria-label={text.key}
+                  title={row.key}
+                  value={row.key}
+                  readOnly
+                  variant="filled"
+                />
+              ) : keySuggestions ? (
                 <AutocompleteInput
                   value={row.key}
                   suggestions={keySuggestions}
@@ -3942,21 +4103,27 @@ function PairEditor({
                 value={row.description}
                 onChange={(event) => update(row.id, { description: event.target.value })}
               />
-              <ActionIcon
-                size="xs"
-                variant="subtle"
-                aria-label={text.remove}
-                onClick={() => {
-                  onFilesChange?.(row.id, []);
-                  onChange(rows.filter((item) => item.id !== row.id));
-                }}
-              >
-                <X size={16} />
-              </ActionIcon>
+              {allowRemove ? (
+                <ActionIcon
+                  size="xs"
+                  variant="subtle"
+                  aria-label={text.remove}
+                  onClick={() => {
+                    onFilesChange?.(row.id, []);
+                    onChange(rows.filter((item) => item.id !== row.id));
+                  }}
+                >
+                  <X size={16} />
+                </ActionIcon>
+              ) : (
+                <span />
+              )}
             </div>
           );
         })}
-        {!rows.length && <div className="px-3 py-4 text-center text-xs ">{text.emptyRows}</div>}
+        {!rows.length && (
+          <div className="px-3 py-4 text-center text-xs ">{emptyLabel ?? text.emptyRows}</div>
+        )}
       </Card>
     </div>
   );

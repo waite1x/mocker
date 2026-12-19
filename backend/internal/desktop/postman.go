@@ -42,6 +42,24 @@ type postmanURL struct {
 	Query []postmanField `json:"query"`
 }
 
+type postmanDescription string
+
+func (value *postmanDescription) UnmarshalJSON(raw []byte) error {
+	var text string
+	if err := json.Unmarshal(raw, &text); err == nil {
+		*value = postmanDescription(text)
+		return nil
+	}
+	var object struct {
+		Content string `json:"content"`
+	}
+	if err := json.Unmarshal(raw, &object); err != nil {
+		return err
+	}
+	*value = postmanDescription(object.Content)
+	return nil
+}
+
 func (target *postmanURL) UnmarshalJSON(raw []byte) error {
 	if len(raw) > 0 && raw[0] == '"' {
 		return json.Unmarshal(raw, &target.Raw)
@@ -51,11 +69,12 @@ func (target *postmanURL) UnmarshalJSON(raw []byte) error {
 }
 
 type postmanRequest struct {
-	Method string         `json:"method"`
-	Header []postmanField `json:"header"`
-	URL    postmanURL     `json:"url"`
-	Body   *postmanBody   `json:"body,omitempty"`
-	Auth   *postmanAuth   `json:"auth,omitempty"`
+	Description postmanDescription `json:"description,omitempty"`
+	Method      string             `json:"method"`
+	Header      []postmanField     `json:"header"`
+	URL         postmanURL         `json:"url"`
+	Body        *postmanBody       `json:"body,omitempty"`
+	Auth        *postmanAuth       `json:"auth,omitempty"`
 }
 
 type postmanNode struct {
@@ -106,6 +125,7 @@ func fieldValue(fields []postmanField, key string) string {
 func (req postmanRequest) toDraft(name string, inherited *postmanAuth) draft {
 	data := newTab().Request
 	data.Name = name
+	data.Description = string(req.Description)
 	if req.Method != "" {
 		data.Method = req.Method
 	}
@@ -226,7 +246,7 @@ func (data draft) postman() *postmanRequest {
 		auth.Type = "apikey"
 		auth.APIKey = []postmanField{field("key", data.APIKeyName), field("value", data.APIKeyValue), field("in", data.APIKeyLocation)}
 	}
-	req := &postmanRequest{Method: data.Method, Auth: auth, Header: exportFields(data.Headers), URL: postmanURL{data.URL, exportFields(data.Params)}}
+	req := &postmanRequest{Description: postmanDescription(data.Description), Method: data.Method, Auth: auth, Header: exportFields(data.Headers), URL: postmanURL{data.URL, exportFields(data.Params)}}
 	switch data.BodyMode {
 	case "binary":
 		req.Body = &postmanBody{Mode: "file", File: &postmanField{Source: data.BodyFileName}}

@@ -22,9 +22,10 @@ type BranchProps = Omit<ComponentPropsWithoutRef<"div">, "onSelect"> & {
   active?: boolean;
   onSelect: () => void;
   dropPosition?: "before" | "inside" | "after";
+  iconGap?: number;
 };
 
-export function Branch({ label, icon, actions, expanded, onToggleExpanded, active, onSelect, dropPosition, children, title, ...props }: BranchProps) {
+export function Branch({ label, icon, actions, expanded, onToggleExpanded, active, onSelect, dropPosition, iconGap = 6, children, title, ...props }: BranchProps) {
   const id = useId();
   const { t } = usePreferences();
   const tree = useContext(BranchContext);
@@ -42,7 +43,7 @@ export function Branch({ label, icon, actions, expanded, onToggleExpanded, activ
       style={dropPosition === "inside" ? { borderRadius: 4, background: "var(--mantine-primary-color-light)", outline: "2px solid var(--mantine-primary-color-filled)", outlineOffset: -2 } : undefined}
       pl={expanded === undefined ? undefined : 36}
       label={
-        <Group gap={6} wrap="nowrap">
+        <Group gap={iconGap} wrap="nowrap">
           {icon && <Box component="span" c="dimmed" display="flex">{icon}</Box>}
           <Text size="sm" truncate>{label}</Text>
         </Group>

@@ -46,6 +46,8 @@ type draft struct {
 	Name           string `json:"name"`
 	Method         string `json:"method"`
 	URL            string `json:"url"`
+	Description    string `json:"description"`
+	PathParams     []pair `json:"pathParams"`
 	Params         []pair `json:"params"`
 	Headers        []pair `json:"headers"`
 	Auth           string `json:"auth"`
@@ -69,7 +71,7 @@ type requestTab struct {
 }
 
 func newTab() requestTab {
-	return requestTab{ID: uuid.NewString(), Request: draft{Name: tr("新请求"), Method: "GET", Auth: "none", APIKeyLocation: "header", BodyMode: "none", Params: []pair{}, Headers: []pair{}, FormParams: []pair{}}}
+	return requestTab{ID: uuid.NewString(), Request: draft{Name: tr("新请求"), Method: "GET", Auth: "none", APIKeyLocation: "header", BodyMode: "none", PathParams: []pair{}, Params: []pair{}, Headers: []pair{}, FormParams: []pair{}}}
 }
 
 type historyEntry struct {
@@ -140,6 +142,28 @@ func record(store *mockapi.Store, request draft, response mockapi.HTTPResponse) 
 }
 
 var variable = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
+
+func applyPathParameters(target *url.URL, parameters []pair, expand func(string) string) {
+	if target == nil || len(parameters) == 0 {
+		return
+	}
+	path := target.Path
+	escaped := target.EscapedPath()
+	for _, parameter := range parameters {
+		if !parameter.Enabled || parameter.Key == "" {
+			continue
+		}
+		value := expand(parameter.Value)
+		if value == "" {
+			continue
+		}
+		token := "{" + parameter.Key + "}"
+		path = strings.ReplaceAll(path, token, value)
+		escaped = strings.ReplaceAll(escaped, url.PathEscape(token), url.PathEscape(value))
+	}
+	target.Path = path
+	target.RawPath = escaped
+}
 
 func (data draft) curl(env environment, files map[string][]string) (string, error) {
 	input, err := data.prepare(env, files)
@@ -224,6 +248,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 	if err != nil {
 		return input, err
 	}
+	applyPathParameters(target, data.PathParams, expand)
 	var query []string
 	addQuery := func(key, value string) {
 		query = append(query, url.QueryEscape(expand(key))+"="+url.QueryEscape(expand(value)))
