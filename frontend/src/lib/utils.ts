@@ -11,3 +11,7 @@ export function appBasePath() {
 export function appUrl(path: string) {
   return `${appBasePath()}${path.startsWith("/") ? path : `/${path}`}`;
 }
+
+export function mockServicePath(projectId: string) {
+  return appUrl(`${mockPrefix()}/${encodeURIComponent(projectId)}`);
+}

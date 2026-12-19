@@ -20,8 +20,8 @@ import { Anchor, Stack, Title } from "@mantine/core";
 import "@/app/globals.css";
 import "@mantine/core/styles.layer.css";
 import "@mantine/notifications/styles.css";
-import Home from "@/app/page";
 import SettingsPage from "@/app/settings/page";
+import ProjectsPage from "@/app/projects/page";
 import { MockWorkspace } from "@/components/mock-project";
 import { appBasePath } from "@/lib/utils";
 import i18n, { i18nReady } from "@/i18n";
@@ -51,8 +51,8 @@ function NotFound() {
   return (
     <Stack align="center" py="xl">
       <Title>{t("app.pageNot")}</Title>
-      <Anchor component={Link} to="/">
-        {t("app.home")}
+      <Anchor component={Link} to="/mocks">
+        {t("common.manageApis")}
       </Anchor>
     </Stack>
   );
@@ -62,11 +62,11 @@ function AppLayout() {
   const location = useLocation();
   const { t, locale } = usePreferences();
   const titles: Record<string, string> = {
-    "/": t("common.overview"),
     "/mocks": t("common.manageApis"),
     "/mocks/new": t("common.newMock"),
     "/requests": t("common.requestLogs"),
     "/settings": locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help",
+    "/projects": locale === "zh-CN" ? "项目管理" : locale === "zh-TW" ? "專案管理" : "Projects",
     "/http": "HTTP Request",
     "/http/environments": "Environment settings",
   };
@@ -78,15 +78,11 @@ function AppLayout() {
         ? t("app.editMock")
         : t("app.name"));
   document.title = `${title} · ${t("app.name")}`;
-  if (location.pathname.startsWith("/http")) return <AppShell><Outlet /></AppShell>;
+  const mockWorkspace = location.pathname.startsWith("/mocks") || location.pathname === "/requests";
   return (
-    <MockWorkspace>
-      {(controls, endpoint) => (
-        <AppShell controls={controls} endpoint={endpoint}>
-          <Outlet />
-        </AppShell>
-      )}
-    </MockWorkspace>
+    <AppShell>
+      {mockWorkspace ? <MockWorkspace><Outlet /></MockWorkspace> : <Outlet />}
+    </AppShell>
   );
 }
 
@@ -96,7 +92,7 @@ const router = createBrowserRouter(
       path: "/",
       element: <AppLayout />,
       children: [
-        { index: true, element: <Home /> },
+        { index: true, element: <Navigate to="/mocks" replace /> },
         { path: "http", element: <HttpRequestPage /> },
         { path: "http/environments", element: <EnvironmentSettingsPage /> },
         { path: "mocks", element: <MocksList /> },
@@ -106,6 +102,7 @@ const router = createBrowserRouter(
         { path: "mocks/:id/variants/:variantId", element: <EditVariantRoute /> },
         { path: "requests", element: <RequestsPage /> },
         { path: "settings", element: <SettingsPage /> },
+        { path: "projects", element: <ProjectsPage /> },
         { path: "*", element: <NotFound /> },
       ],
     },

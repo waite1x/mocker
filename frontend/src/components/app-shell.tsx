@@ -1,6 +1,7 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Braces, House, Layers as Layers3, CircleHelp as HelpIcon } from "lucide-react";
-import { Check, Languages, Monitor, Moon, Sun } from "lucide-react";
+import { Activity, Braces, Server, Send, Layers as Layers3, CircleHelp as HelpIcon } from "lucide-react";
+import { Check, Globe, Languages, Monitor, Moon, Settings2, Sun } from "lucide-react";
+import { mockServicePath } from "@/lib/utils";
 import { useDisclosure } from "@mantine/hooks";
 import { usePreferences } from "@/lib/preferences";
 import {
@@ -16,14 +17,16 @@ import {
   Button,
   Container,
   Box,
+  Select,
 } from "@mantine/core";
 
-export function AppShell({ children, endpoint, controls }: { children: React.ReactNode; endpoint?: string; controls?: React.ReactNode }) {
+export function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { locale, setLocale, theme, setTheme, t } = usePreferences();
+  const { locale, setLocale, theme, setTheme, t, projects, activeProjectId, setActiveProjectId } = usePreferences();
   const [opened, menu] = useDisclosure();
   const httpWorkspace = pathname.startsWith("/http");
+  const endpoint = mockServicePath(activeProjectId);
   const themes = [
     { value: "light", label: t("app.light"), icon: Sun },
     { value: "dark", label: t("app.dark"), icon: Moon },
@@ -35,10 +38,12 @@ export function AppShell({ children, endpoint, controls }: { children: React.Rea
     { value: "zh-TW", label: t("app.traditional") },
   ] as const;
   const ThemeIcon = themes.find((item) => item.value === theme)?.icon ?? Monitor;
-  const navItems = [
-    { href: "/", label: t("common.overview"), icon: House },
+  const mockItems = [
     { href: "/mocks", label: t("common.manageApis"), icon: Braces },
     { href: "/requests", label: t("common.requestLogs"), icon: Activity },
+  ];
+  const navItems = [
+    { href: "/projects", label: locale === "zh-CN" ? "项目管理" : locale === "zh-TW" ? "專案管理" : "Projects", icon: Layers3 },
     {
       href: "/settings",
       label: locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help",
@@ -48,44 +53,39 @@ export function AppShell({ children, endpoint, controls }: { children: React.Rea
   return (
     <Shell
       header={{ height: 60 }}
-      navbar={httpWorkspace ? undefined : { width: 210, breakpoint: "sm", collapsed: { mobile: !opened } }}
+      navbar={{ width: 210, breakpoint: "sm", collapsed: { mobile: !opened } }}
     >
       <Shell.Header>
         <Group h="100%" px={{ base: "xs", sm: "md" }} justify="space-between" wrap="nowrap" gap={0}>
           <Group gap={4} wrap="nowrap">
-            {!httpWorkspace && (
-              <Burger hiddenFrom="sm" opened={opened} onClick={menu.toggle} aria-label={t("app.name")} size="sm" />
-            )}
+            <Burger hiddenFrom="sm" opened={opened} onClick={menu.toggle} aria-label={t("app.name")} size="sm" />
             <Button
-              visibleFrom="md"
+              visibleFrom="sm"
+              component={Link}
+              to="/mocks"
               variant="subtle"
               leftSection={<Layers3 size={16} />}
-              onClick={() => navigate("/")}
+              onClick={menu.close}
             >
               {t("app.name")}
             </Button>
-            <Group component="nav" gap={0} wrap="nowrap" aria-label="Product">
-              <NavLink
-                component={Link}
-                to="/mocks"
-                w="auto"
-                px={{ base: 4, sm: "xs" }}
-                active={!httpWorkspace}
-                label="Mock Server"
-                onClick={menu.close}
-              />
-              <NavLink
-                component={Link}
-                to="/http"
-                w="auto"
-                px={{ base: 4, sm: "xs" }}
-                active={httpWorkspace}
-                label="HTTP Request"
-                onClick={menu.close}
-              />
-            </Group>
           </Group>
           <Group gap={0} wrap="nowrap">
+            <Select
+              size="sm"
+              w={{ base: 110, sm: 180 }}
+              aria-label={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
+              placeholder={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
+              value={activeProjectId || null}
+              data={projects.map((project) => ({ value: project.id, label: project.name }))}
+              allowDeselect={false}
+              onChange={(id) => {
+                if (!id || id === activeProjectId) return;
+                if (pathname.startsWith("/mocks/")) navigate("/mocks", { replace: true });
+                setActiveProjectId(id);
+              }}
+              comboboxProps={{ withinPortal: true }}
+            />
             <Menu position="bottom-end" width={180}>
               <Menu.Target>
                 <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.language")}>
@@ -132,32 +132,68 @@ export function AppShell({ children, endpoint, controls }: { children: React.Rea
           </Group>
         </Group>
       </Shell.Header>
-      {!httpWorkspace && (
-        <Shell.Navbar p="sm">
-          {controls}
-          <Shell.Section grow>
-            {navItems.map(({ href, label, icon: Icon }) => (
+      <Shell.Navbar p="sm">
+        <Shell.Section grow style={{ overflowY: "auto" }}>
+          <NavLink
+            component="button"
+            label="Mock Server"
+            leftSection={<Server size={18} />}
+            defaultOpened
+            childrenOffset="lg"
+          >
+            {mockItems.map(({ href, label, icon: Icon }) => (
               <NavLink
-                component="button"
+                component={Link}
                 key={href}
+                to={href}
                 label={label}
-                leftSection={<Icon size={18} />}
-                active={href === "/" ? pathname === "/" : pathname.startsWith(href)}
-                onClick={() => {
-                  menu.close();
-                  navigate(href);
-                }}
+                leftSection={<Icon size={16} />}
+                active={pathname.startsWith(href)}
+                onClick={menu.close}
               />
             ))}
-          </Shell.Section>
-          <Stack gap="xs" p="xs">
-            <Text size="xs" c="dimmed">
-              {t("common.mockService")}
-            </Text>
-            <Code block className="break-all">{endpoint}</Code>
-          </Stack>
-        </Shell.Navbar>
-      )}
+          </NavLink>
+          <NavLink
+            component="button"
+            label="HTTP Request"
+            leftSection={<Globe size={18} />}
+            defaultOpened
+            childrenOffset="lg"
+          >
+            <NavLink
+              component={Link}
+              to="/http"
+              label={locale === "zh-CN" ? "发送请求" : locale === "zh-TW" ? "傳送請求" : "Send request"}
+              leftSection={<Send size={16} />}
+              active={pathname === "/http" || pathname === "/http/"}
+              onClick={menu.close}
+            />
+            <NavLink
+              component={Link}
+              to="/http/environments"
+              label={locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings"}
+              leftSection={<Settings2 size={16} />}
+              active={pathname.startsWith("/http/environments")}
+              onClick={menu.close}
+            />
+          </NavLink>
+          {navItems.map(({ href, label, icon: Icon }) => (
+            <NavLink
+              component={Link}
+              key={href}
+              to={href}
+              label={label}
+              leftSection={<Icon size={18} />}
+              active={pathname.startsWith(href)}
+              onClick={menu.close}
+            />
+          ))}
+        </Shell.Section>
+        <Stack gap="xs" p="xs">
+          <Text size="xs" c="dimmed">{t("common.mockService")}</Text>
+          <Code block className="break-all">{endpoint}</Code>
+        </Stack>
+      </Shell.Navbar>
       <Shell.Main>
         {httpWorkspace || pathname === "/mocks" ? (
           <Box display="flex" h="calc(100dvh - var(--app-shell-header-height))">

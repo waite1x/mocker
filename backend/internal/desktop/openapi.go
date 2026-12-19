@@ -119,6 +119,10 @@ func syncedTabs(tabs []requestTab, before, after collection) []requestTab {
 
 func openAPIControls(group collection, folderID string, message *ui.Signal[string], apply func(collection)) {
 	expanded := ui.NewSignal(false)
+	openAPIControlsExpanded(group, folderID, message, expanded, apply)
+}
+
+func openAPIControlsExpanded(group collection, folderID string, message *ui.Signal[string], expanded *ui.Signal[bool], apply func(collection)) {
 	ui.Checkbox(expanded, tr("OpenAPI 导入与同步 · ")+group.paths()[folderID])
 	ui.Show(expanded, func() {
 		link := group.Source

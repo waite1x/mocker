@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n, { locales, type Locale } from "@/i18n";
-import { Center, createTheme, Loader, MantineProvider } from "@mantine/core";
+import { Center, createTheme, Loader, MantineProvider, NavLink } from "@mantine/core";
 import { api } from "@/lib/client-api";
 
 export type { Locale } from "@/i18n";
@@ -12,6 +12,10 @@ type ThemePreferences = {
   setTheme: (theme: Theme) => void;
   settings: Record<string, string>;
   saveSetting: (key: string, value: string) => void;
+  activeProjectId: string;
+  setActiveProjectId: (id: string) => void;
+  projects: { id: string; name: string }[];
+  setProjects: (projects: { id: string; name: string }[]) => void;
 };
 
 type ColorScheme = "light" | "dark" | "auto";
@@ -25,6 +29,11 @@ const colorSchemeManager = {
 };
 
 const appTheme = createTheme({
+  components: {
+    NavLink: NavLink.extend({
+      styles: { root: { borderRadius: "var(--mantine-radius-default)" } },
+    }),
+  },
   primaryColor: "violet",
   primaryShade: { light: 4, dark: 5 },
   autoContrast: true,
@@ -36,6 +45,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [projectsLoaded, setProjectsLoaded] = useState(false);
+  const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
   const [systemDark, setSystemDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   const settingsWriteQueues = useRef(new Map<string, Promise<void>>());
 
@@ -45,8 +56,24 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       .then(({ data }) => {
         if (!active) return;
         setSettings(data);
+        const migratedProject = data["active-project"] ?? data["mock-active-project"] ?? data["http-active-project"] ?? "";
+        if (migratedProject && !data["active-project"]) {
+          void api("/api/settings/active-project", { method: "PUT", body: JSON.stringify({ value: migratedProject }) });
+        }
         if (data.theme === "dark" || data.theme === "system") setThemeState(data.theme);
         if (locales.some((locale) => locale === data.locale)) void i18n.changeLanguage(data.locale);
+        api<{ data: { id: string; name: string }[] }>("/api/projects")
+          .then(({ data: nextProjects }) => {
+            if (!active) return;
+            setProjects(nextProjects);
+            const selected = nextProjects.some((project) => project.id === migratedProject) ? migratedProject : nextProjects[0]?.id ?? "";
+            if (selected && selected !== data["active-project"]) {
+              setSettings((current) => ({ ...current, "active-project": selected }));
+              void api("/api/settings/active-project", { method: "PUT", body: JSON.stringify({ value: selected }) });
+            }
+          })
+          .catch((error) => console.error("Could not load projects", error))
+          .finally(() => { if (active) setProjectsLoaded(true); });
       })
       .catch((error) => console.error("Could not load application settings", error))
       .finally(() => {
@@ -76,6 +103,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     saveSetting("theme", nextTheme);
   }, [saveSetting]);
 
+  const activeProjectId = settings["active-project"] ?? settings["mock-active-project"] ?? settings["http-active-project"] ?? "";
+  const setActiveProjectId = useCallback((id: string) => {
+    setSettings((current) => ({ ...current, "active-project": id }));
+    saveSetting("active-project", id);
+  }, [saveSetting]);
+
   useEffect(() => {
     const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
     const updateSystemTheme = () => setSystemDark(systemTheme.matches);
@@ -99,8 +132,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setTheme,
       settings,
       saveSetting,
+      activeProjectId,
+      setActiveProjectId,
+      projects,
+      setProjects,
     }),
-    [theme, setTheme, settings, saveSetting],
+    [theme, setTheme, settings, saveSetting, activeProjectId, setActiveProjectId, projects],
   );
 
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
@@ -110,7 +147,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       forceColorScheme={resolvedTheme}
       colorSchemeManager={colorSchemeManager}
     >
-      {!settingsLoaded ? (
+      {!settingsLoaded || !projectsLoaded ? (
         <Center h="100dvh"><Loader /></Center>
       ) : (
         <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

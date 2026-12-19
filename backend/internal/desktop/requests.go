@@ -46,6 +46,14 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 		}
 	}
 	revision := ui.NewSignal(0)
+	historyRevision := ui.NewSignal(0)
+	treeSelection := ui.NewSignal("")
+	detail := ui.NewSignal("request")
+	collectionRevision := ui.NewSignal(0)
+	collectionAction := ui.NewSignal("")
+	collectionName := ui.NewSignal("")
+	openAPIExpanded := ui.NewSignal(false)
+	mode := ui.NewSignal(0)
 	write := func(key string, value any) {
 		if err := store.WriteWorkspace(key, value); err != nil {
 			message.Set(err.Error())
@@ -69,6 +77,7 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 	}
 	show := func(index int) {
 		position = index
+		detail.Set("request")
 		if saveTabs() {
 			write("active-tab", tabs[position].ID)
 		}
@@ -76,49 +85,40 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 	}
 	ui.Toolbar(func() {
 		ui.Badge("HTTP")
-		ui.SelectNamed(selected, ids, func(id string) string { return byID[id].Name }).OnChange(func() { write("active-environment", selected.Peek()) })
-		ui.Spacer()
-		ui.Button(tr("新请求")).OnClick(func() { tabs = append(tabs, newTab()); show(len(tabs) - 1) })
-		ui.Button(tr("关闭标签")).OnClick(func() {
-			tabs = append(tabs[:position], tabs[position+1:]...)
-			if len(tabs) == 0 {
-				tabs = append(tabs, newTab())
-			}
-			show(min(position, len(tabs)-1))
-		})
 	}).Style(layout.Width(layout.Fill))
 	ui.DynamicOn(revision.Get, func(int) {
 		tab := &tabs[position]
-		if len(tabs) > 1 {
-			labels := make([]string, len(tabs))
-			for i, item := range tabs {
-				title := []rune(item.Request.Name)
-				if len(title) > 14 {
-					title = append(title[:13], '…')
-				}
-				labels[i] = item.Request.Method + "  " + string(title)
+		labels := make([]string, len(tabs))
+		keys := make([]string, len(tabs))
+		names := map[string]string{}
+		for i, item := range tabs {
+			title := item.Request.Name
+			if title == "" {
+				title = tr("新请求")
 			}
-			active := ui.NewSignal(position)
-			if len(tabs) <= 3 {
-				ui.Tabs(active, labels...).OnChange(func() { show(active.Peek()) })
-			} else {
-				keys := make([]string, len(tabs))
-				names := map[string]string{}
-				for i, item := range tabs {
-					keys[i] = item.ID
-					names[item.ID] = labels[i]
-				}
-				id := ui.NewSignal(tab.ID)
-				ui.SelectNamed(id, keys, func(k string) string { return names[k] }).OnChange(func() {
-					for i, key := range keys {
-						if key == id.Peek() {
-							show(i)
-							return
-						}
-					}
-				})
-			}
+			labels[i] = item.Request.Method + " · " + title
+			keys[i], names[item.ID] = item.ID, labels[i]
 		}
+		active := ui.NewSignal(tab.ID)
+		ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
+			ui.SelectNamed(active, keys, func(k string) string { return names[k] }).OnChange(func() {
+				for i, key := range keys {
+					if key == active.Peek() {
+						show(i)
+						return
+					}
+				}
+			}).Style(layout.Grow(1), layout.Width(0))
+			ui.Button(tr("新请求")).OnClick(func() { tabs = append(tabs, newTab()); show(len(tabs) - 1) })
+			ui.Button(tr("关闭标签")).OnClick(func() {
+				tabs = append(tabs[:position], tabs[position+1:]...)
+				if len(tabs) == 0 {
+					tabs = append(tabs, newTab())
+				}
+				show(min(position, len(tabs)-1))
+			})
+			ui.SelectNamed(selected, ids, func(id string) string { return byID[id].Name }).OnChange(func() { write("active-environment", selected.Peek()) })
+		})
 		openSaved := func(collectionID string, saved savedRequest) {
 			for index, item := range tabs {
 				if item.SavedRef["collectionId"] == collectionID && item.SavedRef["requestId"] == saved.ID {
@@ -132,22 +132,173 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 			tabs = append(tabs, next)
 			show(len(tabs) - 1)
 		}
-		requestEditor(store, tab, func() { saveTabs() }, func() environment { return byID[selected.Peek()] }, message, openSaved, syncTabs, func(entry historyEntry) {
-			for index, item := range tabs {
-				if item.SourceHistoryID == entry.ID {
-					show(index)
-					return
+		ui.Split(ui.NewSignal(float32(275)), func() {
+			ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8), layout.Padding(8), layout.Background(layout.Palette.Surface)).Children(func() {
+				ui.Row().Style(layout.Width(layout.Fill), layout.Align(layout.Center), layout.Gap(6)).Children(func() {
+					ui.Tabs(mode, tr("集合"), tr("历史"))
+					ui.Spacer()
+					ui.DynamicOn(mode.Get, func(index int) {
+						if index == 0 {
+							ui.DynamicOn(treeSelection.Get, func(currentSelection string) {
+								ui.MenuButton(tr("更多"), func(menu *ui.Menu) {
+									menu.Item(tr("新建集合")).OnClick(func() { collectionAction.Set("create-collection"); collectionName.Set("") })
+									menu.Item(tr("重命名集合或文件夹")).Disabled(!requestTreeCanManage(currentSelection)).OnClick(func() {
+										collectionAction.Set("rename-node")
+										collectionName.Set(requestTreeName(store, treeSelection.Peek()))
+									})
+									menu.Item(tr("删除集合或文件夹")).Disabled(!requestTreeCanManage(currentSelection)).OnClick(func() { collectionAction.Set("delete-node") })
+									menu.Item(tr("新建文件夹")).Disabled(currentSelection == "").OnClick(func() { collectionAction.Set("create-folder"); collectionName.Set("") })
+									menu.Item(tr("保存当前请求")).Disabled(currentSelection == "").OnClick(func() {
+										collectionID, requestID, err := saveCurrentRequestToCollection(store, currentSelection, tab)
+										if err != nil {
+											message.Set(err.Error())
+											return
+										}
+										tab.SavedRef = map[string]string{"collectionId": collectionID, "requestId": requestID}
+										tab.SourceHistoryID = ""
+										saveTabs()
+										collectionRevision.Update(func(n int) int { return n + 1 })
+									})
+									menu.Separator()
+									menu.Item(tr("导入 Postman")).OnClick(func() {
+										openFile(message, 64<<20, func(filename string, raw []byte) error {
+											imported, err := importPostman(filename, raw)
+											if err != nil {
+												return err
+											}
+											if err := saveRequestCollections(store, appendRequestCollection(store, imported)); err != nil {
+												return err
+											}
+											collectionRevision.Update(func(n int) int { return n + 1 })
+											treeSelection.Set("collection:" + imported.ID)
+											detail.Set("collection:" + imported.ID)
+											return nil
+										})
+									})
+									menu.Item(tr("导入 OpenAPI")).OnClick(func() {
+										if treeSelection.Peek() == "" {
+											collectionAction.Set("create-openapi-collection")
+											collectionName.Set("")
+											return
+										}
+										collectionNode := requestTreeCollectionKey(store, treeSelection.Peek())
+										if collectionNode != "" {
+											detail.Set(collectionNode)
+											openAPIExpanded.Set(true)
+										}
+									})
+									menu.Item(tr("导出 Postman")).Disabled(currentSelection == "").OnClick(func() {
+										if group, _, ok := requestTreeCollection(store, currentSelection); ok {
+											doc, err := group.exportPostman()
+											if err != nil {
+												message.Set(err.Error())
+												return
+											}
+											saveJSON(message, "requests.postman_collection.json", doc)
+										}
+									})
+								})
+							})
+						} else {
+							ui.Button(tr("清空历史")).OnClick(func() {
+								confirm(tr("清空历史"), func() {
+									if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
+										message.Set(err.Error())
+									} else {
+										historyRevision.Update(func(n int) int { return n + 1 })
+									}
+								})
+							})
+						}
+					})
+				})
+				ui.DynamicOn(mode.Get, func(index int) {
+					if index == 0 {
+						ui.DynamicOn(collectionRevision.Get, func(int) {
+							ui.DynamicOn(collectionAction.Get, func(action string) {
+								if action != "" {
+									apply := func() {
+										applyRequestCollectionAction(store, action, treeSelection.Peek(), collectionName.Peek(), tab, func() { saveTabs() }, message, func(key string) {
+											treeSelection.Set(key)
+											detail.Set(key)
+											collectionAction.Set("")
+											if action == "create-openapi-collection" {
+												openAPIExpanded.Set(true)
+											}
+											collectionRevision.Update(func(n int) int { return n + 1 })
+										})
+									}
+									if action == "delete-node" {
+										confirm(tr("删除集合或文件夹"), func() { apply(); collectionAction.Set("") })
+									} else {
+										ui.Row().Style(layout.Width(layout.Fill), layout.Gap(4)).Children(func() {
+											ui.TextInput(collectionName).Placeholder(tr("名称")).Style(layout.Grow(1), layout.Width(0))
+											ui.Button(tr("保存")).OnClick(apply)
+											ui.Button(tr("取消")).OnClick(func() { collectionAction.Set("") })
+										})
+									}
+								}
+							})
+							requestCollectionTree(store, treeSelection, func(key string) {
+								if requestTreeIsRequest(key) {
+									if group, item, ok := requestTreeSaved(store, key); ok {
+										openSaved(group.ID, item)
+									}
+								} else {
+									detail.Set(key)
+								}
+							})
+						})
+					} else {
+						ui.DynamicOn(historyRevision.Get, func(int) {
+							var entries []historyEntry
+							if err := store.ReadWorkspace("history", &entries); err != nil {
+								ui.Text(err.Error())
+								return
+							}
+							for _, entry := range entries {
+								item := entry
+								ui.Button(fmt.Sprintf("%s  %d  %s", item.Request.Method, item.Response.Status, item.Request.URL)).OnClick(func() {
+									for i, existing := range tabs {
+										if existing.SourceHistoryID == item.ID {
+											show(i)
+											return
+										}
+									}
+									next := newTab()
+									next.Request, next.Response, next.SourceHistoryID = item.Request, &item.Response, item.ID
+									tabs = append(tabs, next)
+									show(len(tabs) - 1)
+								}).Style(layout.Width(layout.Fill))
+							}
+						})
+					}
+				})
+			})
+		}, func() {
+			ui.DynamicOn(detail.Get, func(key string) {
+				if key == "request" {
+					requestEditor(store, tab, func() { saveTabs() }, func() environment { return byID[selected.Peek()] }, message, openSaved, syncTabs, func() { historyRevision.Update(func(n int) int { return n + 1 }) }, func(entry historyEntry) {
+						for index, item := range tabs {
+							if item.SourceHistoryID == entry.ID {
+								show(index)
+								return
+							}
+						}
+						next := newTab()
+						next.Request, next.Response, next.SourceHistoryID = entry.Request, &entry.Response, entry.ID
+						tabs = append(tabs, next)
+						show(len(tabs) - 1)
+					})
+				} else {
+					requestCollectionDetail(store, key, openAPIExpanded, message, syncTabs, func(next collection) { collectionRevision.Update(func(n int) int { return n + 1 }) })
 				}
-			}
-			next := newTab()
-			next.Request, next.Response, next.SourceHistoryID = entry.Request, &entry.Response, entry.ID
-			tabs = append(tabs, next)
-			show(len(tabs) - 1)
-		})
+			})
+		}).Limits(ui.SplitLimits{FirstMin: 220, SecondMin: 500}).Style(layout.Grow(1), layout.Width(layout.Fill), layout.Height(layout.Fill))
 	})
 }
 
-func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func() environment, message *ui.Signal[string], openSaved func(string, savedRequest), syncTabs applySync, restore func(historyEntry)) {
+func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func() environment, message *ui.Signal[string], openSaved func(string, savedRequest), syncTabs applySync, historyChanged func(), restore func(historyEntry)) {
 	data := tab.Request
 	name, method, address := ui.NewSignal(data.Name), ui.NewSignal(data.Method), ui.NewSignal(data.URL)
 	params, headers, form := pairSignal(data.Params), pairSignal(data.Headers), pairSignal(data.FormParams)
@@ -160,7 +311,6 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 	}
 	ui.Watch(func() string { raw, _ := json.Marshal(snapshot()); return string(raw) }, func(value, previous string) { tab.Request = snapshot(); save() })
 	response := ui.NewSignal(tab.Response)
-	historyVersion := ui.NewSignal(0)
 	busy := ui.NewSignal(false)
 	var cancel context.CancelFunc
 	alive := true
@@ -208,7 +358,7 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 				if err := record(store, request, result); err != nil {
 					message.Set(err.Error())
 				} else {
-					historyVersion.Update(func(n int) int { return n + 1 })
+					historyChanged()
 				}
 			})
 		}()
@@ -237,9 +387,9 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 		ui.TextInput(name).Placeholder(tr("名称")).Style(layout.Width(220))
 	})
 	section := ui.NewSignal(0)
-	ui.SplitVerticalPercent(ui.NewSignal(float32(59)), func() {
+	ui.SplitPercent(ui.NewSignal(float32(56)), func() {
 		ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8)).Children(func() {
-			ui.Tabs(section, tr("参数"), tr("请求头"), tr("鉴权"), tr("请求体"), tr("历史"), tr("集合"))
+			ui.Tabs(section, tr("参数"), tr("请求头"), tr("鉴权"), tr("请求体"))
 			ui.ScrollView().Style(layout.Grow(1), layout.Width(layout.Fill), layout.Gap(6)).Children(func() {
 				ui.DynamicOn(section.Get, func(index int) {
 					switch index {
@@ -294,26 +444,6 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 								pairEditor(form, nil, message, true)
 							case "json", "xml", "text":
 								codePane(body, kind, false, 180)
-							}
-						})
-					case 5:
-						collections(store, tab, save, openSaved, message, syncTabs)
-					case 4:
-						ui.DynamicOn(historyVersion.Get, func(int) {
-							var entries []historyEntry
-							if err := store.ReadWorkspace("history", &entries); err != nil {
-								ui.Text(err.Error())
-								return
-							}
-							confirm(tr("清空历史"), func() {
-								if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
-									message.Set(err.Error())
-									return
-								}
-								section.Set(0)
-							})
-							for _, entry := range entries {
-								ui.Button(fmt.Sprintf("%s  %d  %s  %s", entry.CreatedAt, entry.Response.Status, entry.Request.Method, entry.Request.URL)).OnClick(func() { restore(entry) })
 							}
 						})
 					}

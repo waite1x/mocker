@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
-import { Box, HoverCard, Menu, NavLink, Text } from "@mantine/core";
+import { usePreferences } from "@/lib/preferences";
+import { ActionIcon, Box, Group, HoverCard, Menu, NavLink, Text } from "@mantine/core";
 import { createContext, useContext, useId, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 const BranchContext = createContext<{
@@ -14,14 +15,18 @@ export function BranchList({ children }: { children: ReactNode }) {
 
 type BranchProps = Omit<ComponentPropsWithoutRef<"div">, "onSelect"> & {
   label: ReactNode;
+  icon?: ReactNode;
   actions: ReactNode;
   expanded?: boolean;
+  onToggleExpanded?: () => void;
   active?: boolean;
   onSelect: () => void;
+  dropPosition?: "before" | "inside" | "after";
 };
 
-export function Branch({ label, actions, expanded, active, onSelect, children, title, ...props }: BranchProps) {
+export function Branch({ label, icon, actions, expanded, onToggleExpanded, active, onSelect, dropPosition, children, title, ...props }: BranchProps) {
   const id = useId();
+  const { t } = usePreferences();
   const tree = useContext(BranchContext);
   if (!tree) throw new Error("Branch requires BranchList");
   const opened = tree.current === id;
@@ -34,23 +39,27 @@ export function Branch({ label, actions, expanded, active, onSelect, children, t
       flex={1}
       miw={0}
       active={active}
-      leftSection={
-        expanded === undefined ? undefined : expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />
-      }
-      aria-expanded={expanded}
+      style={dropPosition === "inside" ? { borderRadius: 4, background: "var(--mantine-primary-color-light)", outline: "2px solid var(--mantine-primary-color-filled)", outlineOffset: -2 } : undefined}
+      pl={expanded === undefined ? undefined : 36}
       label={
-        <Text size="sm" truncate>
-          {label}
-        </Text>
+        <Group gap={6} wrap="nowrap">
+          {icon && <Box component="span" c="dimmed" display="flex">{icon}</Box>}
+          <Text size="sm" truncate>{label}</Text>
+        </Group>
       }
       onClick={onSelect}
+      onDoubleClick={onToggleExpanded}
       onKeyDown={(event) => {
-        if (expanded !== undefined && event.key === (expanded ? "ArrowLeft" : "ArrowRight")) onSelect();
+        if (expanded !== undefined && event.key === (expanded ? "ArrowLeft" : "ArrowRight")) {
+          event.preventDefault();
+          onToggleExpanded?.();
+        }
       }}
     />
   );
   return (
-    <Box>
+    <Box pos="relative">
+      {dropPosition === "before" && <Box pos="absolute" top={0} left={8} right={8} h={2} bg="var(--mantine-primary-color-filled)" style={{ zIndex: 2, pointerEvents: "none" }} />}
       <Menu
         transitionProps={{ duration: 0 }}
         opened={opened}
@@ -60,6 +69,7 @@ export function Branch({ label, actions, expanded, active, onSelect, children, t
       >
         <Menu.ContextMenu>
           <Box
+            pos="relative"
             {...props}
             onKeyDown={(event) => {
               if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
@@ -76,6 +86,21 @@ export function Branch({ label, actions, expanded, active, onSelect, children, t
               }
             }}
           >
+            {expanded !== undefined && (
+              <ActionIcon
+                pos="absolute"
+                left={4}
+                top="50%"
+                style={{ transform: "translateY(-50%)", zIndex: 1 }}
+                variant="transparent"
+                color="gray"
+                aria-label={t(expanded ? "folders.collapse" : "folders.expand")}
+                aria-expanded={expanded}
+                onClick={onToggleExpanded}
+              >
+                {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              </ActionIcon>
+            )}
             {title && !tree.current ? (
               <HoverCard position="top" withArrow openDelay={400} closeDelay={0}>
                 <HoverCard.Target>{row}</HoverCard.Target>
@@ -90,6 +115,7 @@ export function Branch({ label, actions, expanded, active, onSelect, children, t
         </Menu.ContextMenu>
         <Menu.Dropdown>{actions}</Menu.Dropdown>
       </Menu>
+      {dropPosition === "after" && <Box pos="absolute" bottom={0} left={8} right={8} h={2} bg="var(--mantine-primary-color-filled)" style={{ zIndex: 2, pointerEvents: "none" }} />}
       {expanded && <Box pl="sm">{children}</Box>}
     </Box>
   );

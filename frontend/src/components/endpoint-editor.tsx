@@ -25,14 +25,12 @@ export function EndpointEditor({
   folderId,
   onSaved,
   treeEnabled,
-  onDeleted,
 }: {
   id?: string;
   embedded?: boolean;
   folderId?: string;
   onSaved?: (id: string) => void;
   treeEnabled?: boolean;
-  onDeleted?: () => void;
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -148,25 +146,6 @@ export function EndpointEditor({
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.updateFailed"));
     }
-  }
-
-  async function performDeleteEndpoint() {
-    if (!id) return;
-    try {
-      await api(`/endpoints/${id}`, { method: "DELETE" });
-      toast.success(t("endpoint.endpointDeleted"));
-      if (onDeleted) onDeleted();
-      else navigate(`/mocks${returnQuery}`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed"));
-    }
-  }
-
-  function deleteEndpoint() {
-    setPendingConfirm({
-      description: t("endpoint.deletingEndpoint"),
-      onConfirm: () => void performDeleteEndpoint(),
-    });
   }
 
   async function toggleVariant(variant: MockVariantSummary, enabled: boolean) {
@@ -306,15 +285,7 @@ export function EndpointEditor({
                 />
               </Field>
             </div>
-            <div className="flex justify-between gap-2 sm:col-span-2">
-              <div>
-                {id && (
-                  <Button type="button" color="red" variant="light" onClick={() => void deleteEndpoint()}>
-                    <Trash2 size={16} />
-                    {t("endpoint.deleteEndpoint")}
-                  </Button>
-                )}
-              </div>
+            <div className="flex justify-end sm:col-span-2">
               <Button type="submit" disabled={saving} leftSection={<Save size={16} />}>
                 {saving ? t("common.saving") : t("endpoint.saveEndpoint")}
               </Button>

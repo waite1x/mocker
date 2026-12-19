@@ -383,3 +383,56 @@ func (s *Server) saveProject(c *gin.Context) {
 	}
 	c.JSON(status, gin.H{"data": project})
 }
+
+func (s *Server) deleteProject(c *gin.Context) {
+	id := c.Param("projectId")
+	tx, err := s.store.db.Begin()
+	if err != nil {
+		projectError(c, err)
+		return
+	}
+	defer tx.Rollback()
+	var count int
+	if err = tx.QueryRow("SELECT COUNT(*) FROM mock_projects").Scan(&count); err != nil {
+		projectError(c, err)
+		return
+	}
+	if count <= 1 {
+		c.JSON(409, gin.H{"error": "At least one project must remain"})
+		return
+	}
+	var exists int
+	if err = tx.QueryRow("SELECT COUNT(*) FROM mock_projects WHERE id=?", id).Scan(&exists); err != nil {
+		projectError(c, err)
+		return
+	}
+	if exists == 0 {
+		c.JSON(404, gin.H{"error": "Project not found"})
+		return
+	}
+	if _, err = tx.Exec("DELETE FROM mock_endpoints WHERE project_id=?", id); err != nil {
+		projectError(c, err)
+		return
+	}
+	if _, err = tx.Exec("DELETE FROM mock_folders WHERE project_id=?", id); err != nil {
+		projectError(c, err)
+		return
+	}
+	if _, err = tx.Exec("DELETE FROM request_logs WHERE project_id=?", id); err != nil {
+		projectError(c, err)
+		return
+	}
+	if _, err = tx.Exec("DELETE FROM http_project_data WHERE project_id=?", id); err != nil {
+		projectError(c, err)
+		return
+	}
+	if _, err = tx.Exec("DELETE FROM mock_projects WHERE id=?", id); err != nil {
+		projectError(c, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		projectError(c, err)
+		return
+	}
+	c.Status(204)
+}

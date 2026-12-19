@@ -17,6 +17,7 @@ import {
   Search,
   ListFilter,
   Braces,
+  Copy,
   GripVertical,
   Download,
   Ellipsis,
@@ -25,6 +26,8 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Folder,
+  GitBranch,
 } from "lucide-react";
 import { useMockProject } from "@/components/mock-project";
 import type { MockFolder, MockManagementTree, MockTreeEndpoint } from "@/lib/mock-types";
@@ -44,7 +47,7 @@ type TreeSelection =
   | { type: "newEndpoint"; folderId: string }
   | { type: "newVariant"; endpointId: string; folderId?: string };
 
-type TreeAction = "folder" | "endpoint" | "variant";
+type TreeAction = "folder" | "endpoint" | "variant" | "deleteEndpoint";
 type TreeDragNode = { type: "folder" | "endpoint" | "variant"; id: string; endpointId?: string };
 type TreeDropTarget = { type: "root" | "folder" | "endpoint"; id: string };
 const TreeDragContext = createContext<{
@@ -52,6 +55,8 @@ const TreeDragContext = createContext<{
   move: (source: TreeDragNode, target: TreeDropTarget) => void;
   dragging: TreeDragNode | null;
   setDragging: (node: TreeDragNode | null) => void;
+  hoverTarget: TreeDropTarget | null;
+  setHoverTarget: (target: TreeDropTarget | null) => void;
   openItems: Set<string>;
   toggleOpen: (value: string) => void;
 } | null>(null);
@@ -74,6 +79,7 @@ export function MocksList() {
   const [selection, setSelection] = useState<TreeSelection>({ type: "root" });
   const [loading, setLoading] = useState(true);
   const [dragging, setDragging] = useState<TreeDragNode | null>(null);
+  const [hoverTarget, setHoverTarget] = useState<TreeDropTarget | null>(null);
   const [folderPrompt, setFolderPrompt] = useState<{
     mode: "create" | "rename";
     folder?: MockFolder;
@@ -278,7 +284,37 @@ export function MocksList() {
     }
   }
 
+  async function deleteEndpoint(endpoint: MockTreeEndpoint) {
+    try {
+      await api(`/endpoints/${endpoint.id}`, { method: "DELETE" });
+      setSelection((current) => {
+        const belongsToEndpoint =
+          (current.type === "endpoint" && current.id === endpoint.id) ||
+          ("endpointId" in current && current.endpointId === endpoint.id) ||
+          (current.type === "folder" && tree.folders.some(
+            (folder) => folder.id === current.id && folder.responseEndpointId === endpoint.id,
+          ));
+        if (!belongsToEndpoint) return current;
+        return endpoint.folderId ? { type: "folder", id: endpoint.folderId } : { type: "root" };
+      });
+      toast.success(t("endpoint.endpointDeleted"));
+      await reloadTree();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.deleteFailed"));
+    }
+  }
+
   function startAction(action: TreeAction, context: { folderId?: string; endpointId?: string } = {}) {
+    if (action === "deleteEndpoint") {
+      const endpoint = tree.endpoints.find((item) => item.id === context.endpointId);
+      if (endpoint) {
+        setPendingConfirm({
+          description: `${endpoint.name} (${endpoint.method} ${endpoint.path}) · ${t("endpoint.deletingEndpoint")}`,
+          onConfirm: () => void deleteEndpoint(endpoint),
+        });
+      }
+      return;
+    }
     if (action === "folder") {
       void createFolder(context);
       return;
@@ -504,7 +540,7 @@ export function MocksList() {
             ) : (
               <BranchList>
                 <TreeDragContext.Provider
-                  value={{ tree, move: moveTreeNode, dragging, setDragging, openItems, toggleOpen }}
+                  value={{ tree, move: moveTreeNode, dragging, setDragging, hoverTarget, setHoverTarget, openItems, toggleOpen }}
                 >
                   <Box
                     flex={1}
@@ -516,10 +552,17 @@ export function MocksList() {
                         event.target !== event.currentTarget ||
                         !dragging ||
                         !canDropTreeNode(tree, dragging, target)
-                      )
+                      ) {
+                        if (dragging) event.dataTransfer.dropEffect = "none";
+                        setHoverTarget(null);
                         return;
+                      }
                       event.preventDefault();
                       event.dataTransfer.dropEffect = "move";
+                      setHoverTarget((current) => current?.type === target.type && current.id === target.id ? current : target);
+                    }}
+                    onDragLeave={(event) => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHoverTarget(null);
                     }}
                     onDrop={(event) => {
                       const target = { type: "root" as const, id: ROOT };
@@ -532,7 +575,9 @@ export function MocksList() {
                       event.preventDefault();
                       void moveTreeNode(dragging, target);
                       setDragging(null);
+                      setHoverTarget(null);
                     }}
+                    style={hoverTarget?.type === "root" ? { background: "var(--mantine-primary-color-light)", outline: "1px dashed var(--mantine-primary-color-filled)", borderRadius: 4 } : undefined}
                   >
                     {!filtering &&
                       tree.folders
@@ -622,14 +667,6 @@ export function MocksList() {
                 id={selectedEndpoint.id}
                 embedded
                 onSaved={() => void reloadTree()}
-                onDeleted={() => {
-                  setSelection(
-                    selectedEndpoint.folderId
-                      ? { type: "folder", id: selectedEndpoint.folderId }
-                      : { type: "root" },
-                  );
-                  void reloadTree();
-                }}
               />
             )}
             {selection.type === "newEndpoint" && (
@@ -809,6 +846,7 @@ function FolderBranch({
       dragNode={{ type: "folder", id: folder.id }}
       dropTarget={{ type: "folder", id: folder.id }}
       actions={actions}
+      icon={<Folder size={16} />}
       label={folder.name}
     >
       {childFolders.map((item) => (
@@ -899,6 +937,18 @@ function EndpointBranch({
   onMoveVariant: (endpoint: MockTreeEndpoint, variantId: string, offset: number) => void;
   t: ReturnType<typeof usePreferences>["t"];
 }) {
+  const { serviceUrl } = useMockProject();
+  const { locale } = usePreferences();
+  const copyLabel = locale === "zh-CN" ? "复制 API 地址" : locale === "zh-TW" ? "複製 API 位址" : "Copy API URL";
+  async function copyAddress() {
+    const url = serviceUrl + endpoint.path;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(locale === "zh-CN" ? "API 地址已复制" : locale === "zh-TW" ? "已複製 API 位址" : "API URL copied");
+    } catch {
+      window.prompt(copyLabel, url);
+    }
+  }
   const childFolders = folders.filter((folder) => folder.parentEndpointId === endpoint.id);
   const selected = selection.type === "endpoint" && selection.id === endpoint.id;
   const actions = (
@@ -912,8 +962,18 @@ function EndpointBranch({
       <Menu.Item onClick={() => onAction("variant", { endpointId: endpoint.id })} leftSection={<Plus size={16} />}>
         {t("common.addResponse")}
       </Menu.Item>
+      <Menu.Item onClick={() => void copyAddress()} leftSection={<Copy size={16} />}>
+        {copyLabel}
+      </Menu.Item>
       <Menu.Item onClick={() => onToggleEndpoint(endpoint)} leftSection={<Braces size={16} />}>
         {t(endpoint.enabled ? "common.disableEndpoint" : "common.enableEndpoint")}
+      </Menu.Item>
+      <Menu.Item
+        color="red"
+        leftSection={<Trash2 size={16} />}
+        onClick={() => onAction("deleteEndpoint", { endpointId: endpoint.id })}
+      >
+        {t("endpoint.deleteEndpoint")}
       </Menu.Item>
     </>
   );
@@ -926,6 +986,7 @@ function EndpointBranch({
       dropTarget={{ type: "endpoint", id: endpoint.id }}
       tooltip={`${endpoint.method} ${endpoint.path}`}
       actions={actions}
+      icon={<Braces size={16} />}
       label={
         <Text component="span" size="sm" c={endpoint.enabled ? undefined : "dimmed"}>
           {endpoint.method} · {endpoint.name}
@@ -1019,6 +1080,7 @@ function VariantBranch({
       onSelect={onSelect}
       dragNode={{ type: "variant", id: variant.id, endpointId }}
       actions={actions}
+      icon={<GitBranch size={16} />}
       label={variant.name}
     ></TreeRow>
   );
@@ -1032,6 +1094,7 @@ function TreeRow({
   dropTarget,
   tooltip,
   actions,
+  icon,
   label,
   children,
 }: {
@@ -1042,16 +1105,23 @@ function TreeRow({
   dropTarget?: TreeDropTarget;
   tooltip?: string;
   actions: React.ReactNode;
+  icon?: React.ReactNode;
   label: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const dragContext = useContext(TreeDragContext);
   function onDragOver(event: DragEvent<HTMLElement>) {
-    if (!dropTarget || !dragContext) return;
+    if (!dragContext) return;
+    event.stopPropagation();
     const source = dragContext.dragging;
-    if (source && canDropTreeNode(dragContext.tree, source, dropTarget)) {
+    if (source && dropTarget && canDropTreeNode(dragContext.tree, source, dropTarget)) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
+      if (dragContext.hoverTarget?.type !== dropTarget.type || dragContext.hoverTarget.id !== dropTarget.id)
+        dragContext.setHoverTarget(dropTarget);
+    } else {
+      event.dataTransfer.dropEffect = "none";
+      dragContext.setHoverTarget(null);
     }
   }
   return (
@@ -1059,48 +1129,40 @@ function TreeRow({
       actions={actions}
       active={selected}
       title={tooltip}
+      icon={icon}
       label={label}
       expanded={dropTarget ? dragContext?.openItems.has(`${dropTarget.type}:${id}`) : undefined}
-      data-tree-id={id}
+      dropPosition={dropTarget && dragContext?.hoverTarget?.type === dropTarget.type && dragContext.hoverTarget.id === dropTarget.id ? "inside" : undefined}
       draggable={Boolean(dragNode)}
+      data-tree-id={id}
       onDragStart={(event: React.DragEvent<HTMLElement>) => {
         if (!dragNode || !dragContext) return;
         dragContext.setDragging(dragNode);
         event.dataTransfer.setData("application/x-api-tree-node", JSON.stringify(dragNode));
         event.dataTransfer.effectAllowed = "move";
       }}
-      onDragEnd={() => dragContext?.setDragging(null)}
+      onDragEnd={() => { dragContext?.setDragging(null); dragContext?.setHoverTarget(null); }}
+      onDragLeave={(event: React.DragEvent<HTMLElement>) => {
+        if (dragContext?.hoverTarget?.id === id && !event.currentTarget.contains(event.relatedTarget as Node | null))
+          dragContext.setHoverTarget(null);
+      }}
       onDragOver={onDragOver}
       onDrop={(event: React.DragEvent<HTMLElement>) => {
         if (!dropTarget || !dragContext) return;
-        const source = dragContext.dragging ?? readDragNode(event);
+        event.stopPropagation();
+        const source = dragContext.dragging;
         if (!source || !canDropTreeNode(dragContext.tree, source, dropTarget)) return;
         event.preventDefault();
         dragContext.setDragging(null);
+        dragContext.setHoverTarget(null);
         dragContext.move(source, dropTarget);
       }}
-      onSelect={() => {
-        onSelect();
-        if (dragNode?.type === "folder" || dragNode?.type === "endpoint")
-          dragContext?.toggleOpen(`${dragNode.type}:${id}`);
-      }}
+      onSelect={onSelect}
+      onToggleExpanded={dropTarget ? () => dragContext?.toggleOpen(`${dropTarget.type}:${id}`) : undefined}
     >
       {children}
     </Branch>
   );
-}
-
-function readDragNode(event: DragEvent): TreeDragNode | null {
-  try {
-    const value = JSON.parse(event.dataTransfer.getData("application/x-api-tree-node")) as TreeDragNode;
-    return value &&
-      (value.type === "folder" || value.type === "endpoint" || value.type === "variant") &&
-      typeof value.id === "string"
-      ? value
-      : null;
-  } catch {
-    return null;
-  }
 }
 
 function canDropTreeNode(tree: MockManagementTree, source: TreeDragNode, target: TreeDropTarget) {

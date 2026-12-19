@@ -1,8 +1,10 @@
-import { ProjectId } from "./project-id";
 import { Alert, Center, Code, FileButton, Loader } from "@mantine/core";
+import { useElementSize } from "@mantine/hooks";
 import { Branch, BranchList } from "./branch";
 import {
   Button,
+  List,
+  NavLink,
   Card,
   Group,
   Text,
@@ -17,6 +19,7 @@ import {
   Autocomplete,
   Modal,
   Stack,
+  Splitter,
   Box,
   ActionIcon,
   Input,
@@ -35,11 +38,12 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import {
   Activity,
   Ellipsis,
-  ArrowLeft,
+  Check,
+  Globe,
   Braces,
   GripVertical,
   Copy,
@@ -54,6 +58,9 @@ import {
   Send,
   Settings2,
   Trash2,
+  Library,
+  Folder,
+  FileText,
   X,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
@@ -99,6 +106,7 @@ type SavedRequest = Draft & {
   folderPath?: string;
   order?: number;
 };
+type SavedDropTarget = { kind: "root" } | { kind: "folder"; folderId: string } | { kind: "request"; requestId: string };
 type RequestFolder = {
   id: string;
   name: string;
@@ -437,6 +445,7 @@ const labels = {
     collections: "Collections",
     history: "History",
     newRequest: "New request",
+    noActiveRequest: "Create a request or select an existing request to get started.",
     collectionActions: "Collection actions",
     newCollection: "New collection",
     emptyCollections: "Save requests into collections to keep them organized.",
@@ -542,6 +551,7 @@ const labels = {
     collections: "集合",
     history: "历史记录",
     newRequest: "新建请求",
+    noActiveRequest: "新建请求，或选择一个已有请求。",
     collectionActions: "集合操作",
     newCollection: "新建集合",
     emptyCollections: "将请求保存到集合中，方便整理和复用。",
@@ -646,6 +656,7 @@ const labels = {
     collections: "集合",
     history: "歷史記錄",
     newRequest: "新增請求",
+    noActiveRequest: "新增請求，或選擇一個現有請求。",
     collectionActions: "集合操作",
     newCollection: "新增集合",
     emptyCollections: "將請求儲存至集合，方便整理和重複使用。",
@@ -1183,114 +1194,16 @@ function formatBytes(size: number) {
 }
 
 function ProjectLayout({ children }: { children: (projectId: string) => React.ReactNode }) {
-  const { locale, settings, saveSetting } = usePreferences();
-  const settingKey = "http-active-project";
-  const selectedProjectId = settings[settingKey] ?? "";
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [activeId, setActiveId] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-  const [projectPrompt, setProjectPrompt] = useState<{
-    mode: "create" | "rename";
-    projectId?: string;
-    initialValue: string;
-  } | null>(null);
-  const activeProject = projects.find((project) => project.id === activeId) ?? projects[0];
-  const projectLabel = locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Projects";
-  const addProjectLabel = locale === "zh-CN" ? "新建项目" : locale === "zh-TW" ? "新增專案" : "New project";
-  const renameProjectLabel =
-    locale === "zh-CN" ? "重命名项目" : locale === "zh-TW" ? "重新命名專案" : "Rename project";
-
-  useEffect(() => {
-    let active = true;
-    api<{ data: Project[] }>("/api/projects")
-      .then(({ data }) => {
-        if (!active) return;
-        setProjects(data);
-        setActiveId(data.find((project) => project.id === selectedProjectId)?.id ?? data[0]?.id ?? "");
-      })
-      .catch((reason) => {
-        if (active) setLoadError(reason instanceof Error ? reason.message : String(reason));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [selectedProjectId]);
-
-  async function saveProjectName(name: string) {
-    if (!projectPrompt || !name.trim()) return;
-    const create = projectPrompt.mode === "create";
-    try {
-      const { data } = await api<{ data: Project }>(
-        create ? "/api/projects" : `/api/projects/${encodeURIComponent(projectPrompt.projectId ?? "")}`,
-        { method: create ? "POST" : "PUT", body: JSON.stringify({ name: name.trim() }) },
-      );
-      setProjects((current) => create ? [...current, data] : current.map((project) => project.id === data.id ? data : project));
-      if (create) {
-        setActiveId(data.id);
-        saveSetting(settingKey, data.id);
-      }
-      setProjectPrompt(null);
-    } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : "Could not save project");
-    }
-  }
-
-  if (loadError) return <Alert color="red">{loadError}</Alert>;
-  if (loading || !activeProject) return <Center flex={1}><Loader /></Center>;
+  const { projects, activeProjectId } = usePreferences();
+  const activeProject = projects.find((project) => project.id === activeProjectId) ?? projects[0];
+  if (!activeProject) return <Center flex={1}><Loader /></Center>;
   return (
     <Stack flex={1} miw={0} p="sm" gap="sm">
-      <Group gap="xs">
-        <Select
-          allowDeselect={false}
-          w={180}
-          aria-label={projectLabel}
-          value={activeProject.id}
-          data={projects.map((project) => ({ value: project.id, label: project.name }))}
-          onChange={(value) => {
-            if (!value) return;
-            setActiveId(value);
-            saveSetting(settingKey, value);
-          }}
-        />
-        <ActionIcon
-          variant="subtle"
-          aria-label={addProjectLabel}
-          title={addProjectLabel}
-          onClick={() => setProjectPrompt({ mode: "create", initialValue: "" })}
-        >
-          <Plus size={16} />
-        </ActionIcon>
-        <ActionIcon
-          variant="subtle"
-          aria-label={renameProjectLabel}
-          title={renameProjectLabel}
-          onClick={() =>
-            setProjectPrompt({ mode: "rename", projectId: activeProject.id, initialValue: activeProject.name })
-          }
-        >
-          <Pencil size={16} />
-        </ActionIcon>
-        <ProjectId key={activeProject.id} id={activeProject.id} />
-      </Group>
       <Box display="flex" flex={1} mih={0}>
         <ProjectDataProvider key={activeProject.id} projectId={activeProject.id}>
           {children(activeProject.id)}
         </ProjectDataProvider>
       </Box>
-      <PromptDialog
-        open={Boolean(projectPrompt)}
-        onOpenChange={(open) => {
-          if (!open) setProjectPrompt(null);
-        }}
-        title={projectPrompt?.mode === "create" ? addProjectLabel : renameProjectLabel}
-        initialValue={projectPrompt?.initialValue ?? ""}
-        submitLabel={locale === "zh-CN" ? "保存" : locale === "zh-TW" ? "儲存" : "Save"}
-        onSubmit={saveProjectName}
-      />
     </Stack>
   );
 }
@@ -1345,10 +1258,11 @@ function ProjectRequestWorkspace() {
   const [history, setHistory] = useState<HistoryEntry[]>(() =>
     projectData.read<HistoryEntry[]>("history", []),
   );
-  const [tabs, setTabs] = useState<RequestTab[]>(() => {
-    const saved = uniqueRequestTabs(projectData.read<RequestTab[]>("tabs", []));
-    return saved.length ? saved : [{ id: makeId(), request: newDraft(text.newRequest), response: null }];
-  });
+  const [tabs, setTabs] = useState<RequestTab[]>(() =>
+    uniqueRequestTabs(projectData.read<RequestTab[]>("tabs", [])),
+  );
+  const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLDivElement>();
+  const sideBySide = workspaceWidth >= 760;
   const [binaryFiles, setBinaryFiles] = useState<Record<string, File>>({});
   const [formFiles, setFormFiles] = useState<Record<string, File[]>>({});
   const requestControllerRef = useRef<AbortController | null>(null);
@@ -1362,6 +1276,9 @@ function ProjectRequestWorkspace() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [selectedCollectionId, setSelectedCollectionId] = useState("");
+  const [selectedContainer, setSelectedContainer] = useState<{ collectionId: string; folderId?: string } | null>(null);
+  const [draggedTreeNode, setDraggedTreeNode] = useState<{ kind: "folder" | "request"; id: string; collectionId: string } | null>(null);
+  const [treeDropIndicator, setTreeDropIndicator] = useState<{ key: string; position: "before" | "inside" | "after" } | null>(null);
   const [openApiDialog, setOpenApiDialog] = useState<{
     pendingCollection?: Collection;
     collectionId?: string;
@@ -1388,7 +1305,8 @@ function ProjectRequestWorkspace() {
   }, [collections]);
 
   const tabStrip = useRef<HTMLDivElement>(null);
-  const activeTab = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0];
+  const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const selectedRequest = selectedContainer ? undefined : activeTab?.savedRef;
   useEffect(() => {
     const strip = tabStrip.current;
     if (!strip) return;
@@ -1467,6 +1385,7 @@ function ProjectRequestWorkspace() {
     savedRef?: RequestTab["savedRef"],
     sourceHistoryId?: string,
   ) {
+    setSelectedContainer(null);
     const existing = savedRef
       ? tabs.find(
           (tab) =>
@@ -1486,21 +1405,15 @@ function ProjectRequestWorkspace() {
     setSection("params");
   }
   function closeTab(id: string) {
+    if (id === activeTab?.id) setSelectedContainer(null);
     setBinaryFiles((current) => {
       const next = { ...current };
       delete next[id];
       return next;
     });
-    setTabs((current) => {
-      const remaining = current.filter((tab) => tab.id !== id);
-      if (!remaining.length) {
-        const fresh = { id: makeId(), request: newDraft(text.newRequest), response: null };
-        setActiveTabId(fresh.id);
-        return [fresh];
-      }
-      if (id === activeTabId) setActiveTabId(remaining[remaining.length - 1].id);
-      return remaining;
-    });
+    const remaining = tabs.filter((tab) => tab.id !== id);
+    setTabs(remaining);
+    if (id === activeTabId) setActiveTabId(remaining.at(-1)?.id ?? "");
   }
   function createCollection() {
     setNamePrompt({ mode: "collection", initialValue: "" });
@@ -1519,22 +1432,50 @@ function ProjectRequestWorkspace() {
       collections.map((collection) => (collection.id === collectionId ? update(collection) : collection)),
     );
   }
-  function handleTreeDrop(
+  function savedDropPosition(event: React.DragEvent, collection: Collection, target: SavedDropTarget) {
+    const source = draggedTreeNode;
+    if (!source || source.collectionId !== collection.id) return null;
+    const folders = collection.folders ?? [];
+    const items = source.kind === "request" ? collection.requests : folders;
+    if (!items.some((item) => item.id === source.id)) return null;
+    if (target.kind === "root") return "inside";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientY - rect.top) / rect.height;
+    if (target.kind === "request") {
+      if (source.kind !== "request" || source.id === target.requestId) return null;
+      return ratio <= 0.5 ? "before" : "after";
+    }
+    if (source.kind === "request") return "inside";
+    if (source.id === target.folderId || isDescendant(target.folderId, source.id, folders)) return null;
+    return ratio < 0.25 ? "before" : ratio > 0.75 ? "after" : "inside";
+  }
+  function handleSavedTreeDragOver(
     event: React.DragEvent,
     collection: Collection,
-    target: { kind: "root" } | { kind: "folder"; folderId: string } | { kind: "request"; requestId: string },
+    target: SavedDropTarget,
+    key: string,
   ) {
-    event.preventDefault();
-    event.stopPropagation();
-    const raw = event.dataTransfer.getData("text/plain");
-    if (!raw) return;
-    let source: { kind: "folder" | "request"; id: string; collectionId: string };
-    try {
-      source = JSON.parse(raw);
-    } catch {
+    const position = savedDropPosition(event, collection, target);
+    event.dataTransfer.dropEffect = position ? "move" : "none";
+    if (!position) {
+      setTreeDropIndicator(null);
       return;
     }
-    if (source.collectionId !== collection.id) return;
+    event.preventDefault();
+    setTreeDropIndicator((current) => current?.key === key && current.position === position ? current : { key, position });
+  }
+  function handleTreeDrop(event: React.DragEvent, collection: Collection, target: SavedDropTarget) {
+    event.preventDefault();
+    event.stopPropagation();
+    setTreeDropIndicator(null);
+    setDraggedTreeNode(null);
+    const source = draggedTreeNode;
+    const position = savedDropPosition(event, collection, target);
+    if (!source || !position) return;
+    if (position === "inside") {
+      const key = target.kind === "folder" ? `folder:${target.folderId}` : `collection:${collection.id}`;
+      setOpenCollectionItems((current) => new Set(current).add(key));
+    }
     const list = collection.requests;
     const folders = collection.folders ?? [];
     if (source.kind === "request") {
@@ -1557,14 +1498,7 @@ function ProjectRequestWorkspace() {
         targetRequest && targetRequest.folderId === folderId
           ? siblings.findIndex((item) => item.id === targetRequest.id)
           : siblings.length;
-      const index =
-        targetRequest &&
-        targetRequest.folderId === folderId &&
-        event.currentTarget instanceof HTMLElement &&
-        event.clientY >
-          event.currentTarget.getBoundingClientRect().top + event.currentTarget.getBoundingClientRect().height / 2
-          ? insertion + 1
-          : insertion;
+      const index = position === "after" ? insertion + 1 : insertion;
       siblings.splice(Math.max(0, index), 0, moving);
       const reordered = new Map(siblings.map((item, order) => [item.id, { ...item, order }]));
       updateCollection(collection.id, (current) =>
@@ -1576,38 +1510,15 @@ function ProjectRequestWorkspace() {
       return;
     }
     const folder = folders.find((item) => item.id === source.id);
-    if (
-      !folder ||
-      (target.kind === "folder" &&
-        (target.folderId === folder.id || isDescendant(target.folderId, folder.id, folders)))
-    )
-      return;
-    let parentId =
-      target.kind === "folder"
-        ? target.folderId
-        : target.kind === "request"
-          ? list.find((item) => item.id === target.requestId)?.folderId
-          : undefined;
-    let beforeFolderId: string | undefined;
-    let afterFolderId: string | undefined;
-    if (target.kind === "folder") {
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-      const ratio = (event.clientY - rect.top) / rect.height;
-      if (ratio < 0.25 || ratio > 0.75) {
-        parentId = folders.find((item) => item.id === target.folderId)?.parentId;
-        if (ratio < 0.25) beforeFolderId = target.folderId;
-        else afterFolderId = target.folderId;
-      } else setOpenCollectionItems((current) => new Set(current).add(`folder:${folder.id}`));
-    }
+    if (!folder || target.kind === "request") return;
+    const anchor = target.kind === "folder" ? folders.find((item) => item.id === target.folderId) : undefined;
+    const parentId = position === "inside" ? anchor?.id : anchor?.parentId;
     const siblings = folders
       .filter((item) => item.id !== folder.id && item.parentId === parentId)
       .sort((a, b) => a.order - b.order);
-    let insertion = beforeFolderId
-      ? siblings.findIndex((item) => item.id === beforeFolderId)
-      : afterFolderId
-        ? siblings.findIndex((item) => item.id === afterFolderId) + 1
-        : siblings.length;
-    if (target.kind === "request") insertion = siblings.length;
+    const insertion = position === "inside"
+      ? siblings.length
+      : siblings.findIndex((item) => item.id === anchor?.id) + (position === "after" ? 1 : 0);
     siblings.splice(Math.max(0, insertion), 0, { ...folder, parentId });
     const reordered = new Map(siblings.map((item, order) => [item.id, { ...item, order }]));
     updateCollection(collection.id, (current) =>
@@ -1620,13 +1531,23 @@ function ProjectRequestWorkspace() {
   const addFolderLabel = locale === "zh-CN" ? "新建文件夹" : locale === "zh-TW" ? "新增資料夾" : "New folder";
   const renameFolderLabel =
     locale === "zh-CN" ? "重命名文件夹" : locale === "zh-TW" ? "重新命名資料夾" : "Rename folder";
+  function toggleCollectionItem(key: string) {
+    setOpenCollectionItems((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
   function renderSavedRequest(collection: Collection, request: SavedRequest) {
     return (
       <Branch
         key={request.id}
         label={request.name}
+        icon={<FileText size={16} />}
+        dropPosition={treeDropIndicator?.key === `request:${request.id}` ? treeDropIndicator.position : undefined}
         title={`${request.method} ${request.url}`}
-        active={activeTab?.savedRef?.requestId === request.id}
+        active={selectedRequest?.collectionId === collection.id && selectedRequest.requestId === request.id}
         actions={
           <>
             <Menu.Item
@@ -1639,15 +1560,20 @@ function ProjectRequestWorkspace() {
         }
         draggable
         onDragStart={(event) => {
+          setDraggedTreeNode({ kind: "request", id: request.id, collectionId: collection.id });
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(
-            "text/plain",
+            "application/x-http-tree-node",
             JSON.stringify({ kind: "request", id: request.id, collectionId: collection.id }),
           );
         }}
-        onDragOver={(event) => event.preventDefault()}
+        onDragEnd={() => { setDraggedTreeNode(null); setTreeDropIndicator(null); }}
+        onDragOver={(event) => handleSavedTreeDragOver(event, collection, { kind: "request", requestId: request.id }, `request:${request.id}`)}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
+        }}
         onDrop={(event) => handleTreeDrop(event, collection, { kind: "request", requestId: request.id })}
-        onSelect={() => openSaved(request)}
+        onSelect={() => openSaved(collection.id, request)}
       ></Branch>
     );
   }
@@ -1661,7 +1587,11 @@ function ProjectRequestWorkspace() {
       <Branch
         key={folder.id}
         label={folder.name}
+        icon={<Folder size={16} />}
+        active={selectedContainer?.collectionId === collection.id && selectedContainer.folderId === folder.id}
         expanded={openCollectionItems.has(`folder:${folder.id}`)}
+        onToggleExpanded={() => toggleCollectionItem(`folder:${folder.id}`)}
+        dropPosition={treeDropIndicator?.key === `folder:${folder.id}` ? treeDropIndicator.position : undefined}
         actions={
           <>
             {folder.openApiSource?.url && (
@@ -1685,23 +1615,22 @@ function ProjectRequestWorkspace() {
         }
         draggable
         onDragStart={(event) => {
+          setDraggedTreeNode({ kind: "folder", id: folder.id, collectionId: collection.id });
           event.dataTransfer.effectAllowed = "move";
           event.dataTransfer.setData(
-            "text/plain",
+            "application/x-http-tree-node",
             JSON.stringify({ kind: "folder", id: folder.id, collectionId: collection.id }),
           );
         }}
-        onDragOver={(event) => event.preventDefault()}
+        onDragEnd={() => { setDraggedTreeNode(null); setTreeDropIndicator(null); }}
+        onDragOver={(event) => handleSavedTreeDragOver(event, collection, { kind: "folder", folderId: folder.id }, `folder:${folder.id}`)}
         onDrop={(event) => handleTreeDrop(event, collection, { kind: "folder", folderId: folder.id })}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
+        }}
         onSelect={() => {
           setSelectedCollectionId(collection.id);
-          setOpenCollectionItems((current) => {
-            const next = new Set(current);
-            const value = `folder:${folder.id}`;
-            if (next.has(value)) next.delete(value);
-            else next.add(value);
-            return next;
-          });
+          setSelectedContainer({ collectionId: collection.id, folderId: folder.id });
         }}
       >
         {children.map((child) => renderFolder(collection, child))}
@@ -1756,6 +1685,7 @@ function ProjectRequestWorkspace() {
         ),
       );
     setSelectedCollectionId(collection.id);
+    setSelectedContainer(null);
     toast.success(text.saved);
   }
   function deleteCollection(collection: Collection) {
@@ -1767,6 +1697,7 @@ function ProjectRequestWorkspace() {
       const collection = { id: makeId(), name: value.trim(), requests: [] };
       persistCollections([...collections, collection]);
       setSelectedCollectionId(collection.id);
+      setSelectedContainer({ collectionId: collection.id });
       toast.success(text.created);
     } else if (namePrompt.mode === "rename-collection") {
       persistCollections(
@@ -2227,9 +2158,7 @@ function ProjectRequestWorkspace() {
       setBusy(false);
     }
   }
-  function openSaved(request: SavedRequest) {
-    const collectionId =
-      collections.find((collection) => collection.requests.some((item) => item.id === request.id))?.id ?? "";
+  function openSaved(collectionId: string, request: SavedRequest) {
     addTab({ ...request }, null, { collectionId, requestId: request.id });
     setSelectedCollectionId(collectionId);
     setMobileSidebarOpen(false);
@@ -2458,8 +2387,11 @@ function ProjectRequestWorkspace() {
                       <Branch
                         key={collection.id}
                         label={collection.name}
-                        active={selectedCollectionId === collection.id}
+                        icon={<Library size={16} />}
+                        active={selectedContainer?.collectionId === collection.id && !selectedContainer.folderId}
                         expanded={openCollectionItems.has(`collection:${collection.id}`)}
+                        onToggleExpanded={() => toggleCollectionItem(`collection:${collection.id}`)}
+                        dropPosition={treeDropIndicator?.key === `collection:${collection.id}` ? "inside" : undefined}
                         actions={
                           <>
                             {collection.openApiSource?.url && (
@@ -2498,15 +2430,12 @@ function ProjectRequestWorkspace() {
                         }
                         onSelect={() => {
                           setSelectedCollectionId(collection.id);
-                          setOpenCollectionItems((current) => {
-                            const next = new Set(current);
-                            const value = `collection:${collection.id}`;
-                            if (next.has(value)) next.delete(value);
-                            else next.add(value);
-                            return next;
-                          });
+                          setSelectedContainer({ collectionId: collection.id });
                         }}
-                        onDragOver={(event) => event.preventDefault()}
+                        onDragOver={(event) => handleSavedTreeDragOver(event, collection, { kind: "root" }, `collection:${collection.id}`)}
+                        onDragLeave={(event) => {
+                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
+                        }}
                         onDrop={(event) => handleTreeDrop(event, collection, { kind: "root" })}
                       >
                         {rootRequests.map((request) => renderSavedRequest(collection, request))}
@@ -2563,7 +2492,7 @@ function ProjectRequestWorkspace() {
       >
         <GripVertical size={16} />
       </div>
-      <Stack miw={0} flex={1} gap="xs" className="overflow-hidden">
+      <Stack ref={workspaceRef} miw={0} flex={1} gap="xs" className="overflow-hidden">
         <Card withBorder p="xs" className="flex flex-row! flex-wrap items-center gap-2 shrink-0">
           <ActionIcon
             size="xs"
@@ -2578,8 +2507,12 @@ function ProjectRequestWorkspace() {
           <Group ref={tabStrip} gap={4} wrap="nowrap" className="min-w-32 flex-1 overflow-x-auto">
             <Tabs
               miw="max-content"
-              value={activeTab?.id}
-              onChange={(value) => value && setActiveTabId(value as string)}
+              value={activeTab?.id ?? null}
+              onChange={(value) => {
+                if (!value) return;
+                setSelectedContainer(null);
+                setActiveTabId(value as string);
+              }}
             >
               <Tabs.List className="flex-nowrap!">
                 {tabs.map((tab) => {
@@ -2656,381 +2589,404 @@ function ProjectRequestWorkspace() {
             </ActionIcon>
           </div>
         </Card>
-        <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(22rem,1fr)_minmax(14rem,0.8fr)] gap-3 overflow-y-auto xl:grid-cols-[minmax(560px,1.3fr)_minmax(360px,1fr)] xl:grid-rows-1 xl:overflow-hidden">
-          <Card withBorder className="min-h-0 min-w-0 overflow-y-auto!">
-            <div className="pb-1">
-              <div className="mb-3 flex items-center gap-2">
-                <label htmlFor="request-name" className="shrink-0 text-xs font-medium ">
-                  {requestNameLabel}
-                </label>
-                <TextInput
-                  id="request-name"
-                  className="min-w-0 flex-1"
-                  value={draft.name}
-                  onChange={(event) => updateDraft({ name: event.target.value })}
-                />
-                <ActionIcon
-                  size="sm"
-                  variant="subtle"
-                  aria-label={text.copyCurl}
-                  title={text.copyCurl}
-                  onClick={() => void copyCurl()}
-                >
-                  <Copy size={16} />
-                </ActionIcon>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {!methods.includes(draft.method) && (
-                  <TextInput
-                    className="w-28 shrink-0"
-                    aria-label={text.customMethod}
-                    placeholder={text.customMethod}
-                    value={draft.method}
-                    onChange={(event) => updateDraft({ method: event.target.value })}
-                  />
-                )}
-                <Select
-                  allowDeselect={false}
-                  className="w-full sm:w-32"
-                  value={methods.includes(draft.method) ? draft.method : "CUSTOM"}
-                  onChange={(optionValue) => {
-                    if (optionValue === "CUSTOM") updateDraft({ method: "" });
-                    else if (optionValue) updateDraft({ method: optionValue });
-                  }}
-                  data={[...methods, { value: "CUSTOM", label: text.customMethod }]}
-                />
-                <VariableInput
-                  className="min-w-40 flex-1 font-mono"
-                  variables={variables}
-                  missingVariableLabel={missingVariableLabel}
-                  placeholder={text.url}
-                  value={draft.url}
-                  onChange={(event) => updateDraft({ url: event.target.value })}
-                  onBlur={syncUrlQuery}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                      syncUrlQuery();
-                      void sendRequest();
-                    }
-                  }}
-                />
-                <Button
-                  onClick={() => (busy ? requestControllerRef.current?.abort() : void sendRequest())}
-                  leftSection={<Send size={16} />}
-                  disabled={!busy && !draft.url.trim()}
-                >
-                  {busy ? stopLabel : text.send}
-                </Button>
-                <Button variant="outline" onClick={saveRequest} leftSection={<Save size={16} />}>
-                  {text.save}
-                </Button>
-              </div>
-              <Tabs
-                className="mt-4"
-                value={section}
-                onChange={(value) => value && setSection(value as typeof section)}
-              >
-                <Tabs.List>
-                  {(
-                    [
-                      { id: "params", label: text.params },
-                      { id: "headers", label: text.headers },
-                      { id: "auth", label: text.auth },
-                      { id: "body", label: text.body },
-                    ] as const
-                  ).map((item) => (
-                    <Tabs.Tab key={item.id} value={item.id}>
-                      {item.label}
-                      {item.id === "params" && draft.params.filter((pair) => pair.enabled && pair.key).length
-                        ? ` (${draft.params.filter((pair) => pair.enabled && pair.key).length})`
-                        : ""}
-                      {item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length
-                        ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})`
-                        : ""}
-                    </Tabs.Tab>
-                  ))}
-                </Tabs.List>
-              </Tabs>
-              <div className="min-h-44 pt-3">
-                {section === "params" && (
-                  <PairEditor
-                    rows={draft.params}
-                    label={text.query}
-                    addLabel={text.addParam}
-                    text={text}
-                    variables={variables}
-                    missingVariableLabel={missingVariableLabel}
-                    onChange={(rows) => updateDraft({ params: rows })}
-                  />
-                )}
-                {section === "headers" && (
-                  <PairEditor
-                    rows={draft.headers}
-                    label={text.headers}
-                    addLabel={text.addHeader}
-                    text={text}
-                    variables={variables}
-                    missingVariableLabel={missingVariableLabel}
-                    keySuggestions={commonHeaders}
-                    valueSuggestionsByKey={commonHeaderValues}
-                    onChange={(rows) => updateDraft({ headers: rows })}
-                  />
-                )}
-                {section === "auth" && (
-                  <div className="max-w-2xl space-y-3">
-                    <label className="block text-xs font-medium">{text.auth}</label>
-                    <Select
-                      allowDeselect={false}
-                      className="w-full max-w-sm"
-                      value={draft.auth}
-                      onChange={(optionValue) => {
-                        if (optionValue) updateDraft({ auth: optionValue as AuthType });
-                      }}
-                      data={[
-                        { value: "none", label: text.none },
-                        { value: "bearer", label: text.bearer },
-                        { value: "basic", label: text.basic },
-                        { value: "api-key", label: text.apiKey },
-                      ]}
+        {!activeTab ? (
+          <Card withBorder flex={1} className="items-center justify-center">
+            <Stack align="center" gap="sm">
+              <Send size={32} color="var(--mantine-color-dimmed)" />
+              <Text size="sm" c="dimmed" ta="center">{text.noActiveRequest}</Text>
+              <Button leftSection={<Plus size={16} />} onClick={() => addTab()}>
+                {text.newRequest}
+              </Button>
+            </Stack>
+          </Card>
+        ) : (
+          <Splitter
+            flex={1}
+            mih={0}
+            miw={0}
+            orientation={sideBySide ? "horizontal" : "vertical"}
+            lineSize={12}
+            getHandleProps={() => ({ "aria-label": `${text.requestTab} / ${text.response}` })}
+          >
+            <Splitter.Pane defaultSize={56} min={30} miw={0} mih={0}>
+              <Card withBorder h="100%" className="min-h-0 min-w-0 overflow-y-auto!">
+                <div className="pb-1">
+                  <div className="mb-3 flex items-center gap-2">
+                    <label htmlFor="request-name" className="shrink-0 text-xs font-medium ">
+                      {requestNameLabel}
+                    </label>
+                    <TextInput
+                      id="request-name"
+                      className="min-w-0 flex-1"
+                      value={draft.name}
+                      onChange={(event) => updateDraft({ name: event.target.value })}
                     />
-                    {draft.auth === "bearer" && (
-                      <VariableInput
-                        type="password"
-                        className="min-w-0"
-                        variables={variables}
-                        missingVariableLabel={missingVariableLabel}
-                        placeholder={text.token}
-                        value={draft.authValue}
-                        onChange={(event) => updateDraft({ authValue: event.target.value })}
+                    <ActionIcon
+                      size="sm"
+                      variant="subtle"
+                      aria-label={text.copyCurl}
+                      title={text.copyCurl}
+                      onClick={() => void copyCurl()}
+                    >
+                      <Copy size={16} />
+                    </ActionIcon>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {!methods.includes(draft.method) && (
+                      <TextInput
+                        className="w-28 shrink-0"
+                        aria-label={text.customMethod}
+                        placeholder={text.customMethod}
+                        value={draft.method}
+                        onChange={(event) => updateDraft({ method: event.target.value })}
                       />
                     )}
-                    {draft.auth === "basic" && (
-                      <div className="grid gap-2 sm:grid-cols-2">
-                        <VariableInput
-                          className="min-w-0"
-                          variables={variables}
-                          missingVariableLabel={missingVariableLabel}
-                          placeholder={text.username}
-                          value={draft.authValue}
-                          onChange={(event) => updateDraft({ authValue: event.target.value })}
-                        />
-                        <VariableInput
-                          type="password"
-                          className="min-w-0"
-                          variables={variables}
-                          missingVariableLabel={missingVariableLabel}
-                          placeholder={text.password}
-                          value={draft.authPassword}
-                          onChange={(event) => updateDraft({ authPassword: event.target.value })}
-                        />
-                      </div>
-                    )}
-                    {draft.auth === "api-key" && (
-                      <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                        <VariableInput
-                          className="min-w-0"
-                          variables={variables}
-                          missingVariableLabel={missingVariableLabel}
-                          placeholder={text.key}
-                          value={draft.apiKeyName}
-                          onChange={(event) => updateDraft({ apiKeyName: event.target.value })}
-                        />
-                        <VariableInput
-                          className="min-w-0"
-                          variables={variables}
-                          missingVariableLabel={missingVariableLabel}
-                          placeholder={text.value}
-                          value={draft.apiKeyValue}
-                          onChange={(event) => updateDraft({ apiKeyValue: event.target.value })}
-                        />
-                        <Select
-                          allowDeselect={false}
-                          className="w-32 shrink-0"
-                          value={draft.apiKeyLocation}
-                          onChange={(optionValue) => {
-                            if (optionValue === "header" || optionValue === "query")
-                              updateDraft({ apiKeyLocation: optionValue });
-                          }}
-                          data={[
-                            { value: "header", label: text.headers },
-                            { value: "query", label: text.params },
-                          ]}
-                        />
-                      </div>
-                    )}
-                  </div>
-                )}
-                {section === "body" && (
-                  <div className="space-y-2">
                     <Select
                       allowDeselect={false}
-                      className="w-full max-w-sm"
-                      value={draft.bodyMode}
+                      className="w-full sm:w-32"
+                      value={methods.includes(draft.method) ? draft.method : "CUSTOM"}
                       onChange={(optionValue) => {
-                        if (optionValue) updateDraft({ bodyMode: optionValue as Draft["bodyMode"] });
+                        if (optionValue === "CUSTOM") updateDraft({ method: "" });
+                        else if (optionValue) updateDraft({ method: optionValue });
                       }}
-                      data={[
-                        { value: "none", label: text.none },
-                        { value: "json", label: text.rawJson },
-                        { value: "xml", label: text.rawXml },
-                        { value: "text", label: text.rawText },
-                        { value: "form-urlencoded", label: "x-www-form-urlencoded" },
-                        "form-data",
-                        { value: "binary", label: text.binary },
-                      ]}
+                      data={[...methods, { value: "CUSTOM", label: text.customMethod }]}
                     />
-                    {draft.bodyMode === "none" ? (
-                      <p className="py-8 text-center text-xs">{text.noBody}</p>
-                    ) : draft.bodyMode === "binary" ? (
-                      <div className="flex flex-wrap items-center gap-3 p-4">
-                        <FileButton
-                          inputProps={{
-                            onClick: (event) => {
-                              event.currentTarget.value = "";
-                            },
-                          }}
-                          onChange={(file) => selectBinaryFile(file ?? undefined)}
-                        >
-                          {(props) => (
-                            <Button {...props} variant="outline">
-                              {text.chooseFile}
-                            </Button>
-                          )}
-                        </FileButton>
-                        <span className="break-all text-xs">{draft.bodyFileName || text.noFile}</span>
-                      </div>
-                    ) : draft.bodyMode === "form-urlencoded" || draft.bodyMode === "form-data" ? (
-                      <PairEditor
-                        rows={
-                          draft.bodyMode === "form-data"
-                            ? draft.formParams
-                            : draft.formParams.filter((row) => row.fieldType !== "file")
+                    <VariableInput
+                      className="min-w-40 flex-1 font-mono"
+                      variables={variables}
+                      missingVariableLabel={missingVariableLabel}
+                      placeholder={text.url}
+                      value={draft.url}
+                      onChange={(event) => updateDraft({ url: event.target.value })}
+                      onBlur={syncUrlQuery}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          syncUrlQuery();
+                          void sendRequest();
                         }
-                        label={draft.bodyMode === "form-data" ? "form-data" : "x-www-form-urlencoded"}
+                      }}
+                    />
+                    <Button
+                      onClick={() => (busy ? requestControllerRef.current?.abort() : void sendRequest())}
+                      leftSection={<Send size={16} />}
+                      disabled={!busy && !draft.url.trim()}
+                    >
+                      {busy ? stopLabel : text.send}
+                    </Button>
+                    <Button variant="outline" onClick={saveRequest} leftSection={<Save size={16} />}>
+                      {text.save}
+                    </Button>
+                  </div>
+                  <Tabs
+                    className="mt-4"
+                    value={section}
+                    onChange={(value) => value && setSection(value as typeof section)}
+                  >
+                    <Tabs.List>
+                      {(
+                        [
+                          { id: "params", label: text.params },
+                          { id: "headers", label: text.headers },
+                          { id: "auth", label: text.auth },
+                          { id: "body", label: text.body },
+                        ] as const
+                      ).map((item) => (
+                        <Tabs.Tab key={item.id} value={item.id}>
+                          {item.label}
+                          {item.id === "params" && draft.params.filter((pair) => pair.enabled && pair.key).length
+                            ? ` (${draft.params.filter((pair) => pair.enabled && pair.key).length})`
+                            : ""}
+                          {item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length
+                            ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})`
+                            : ""}
+                        </Tabs.Tab>
+                      ))}
+                    </Tabs.List>
+                  </Tabs>
+                  <div className="min-h-44 pt-3">
+                    {section === "params" && (
+                      <PairEditor
+                        rows={draft.params}
+                        label={text.query}
                         addLabel={text.addParam}
                         text={text}
                         variables={variables}
                         missingVariableLabel={missingVariableLabel}
-                        files={draft.bodyMode === "form-data" ? formFiles : undefined}
-                        onFilesChange={selectFormFiles}
-                        onChange={(rows) =>
-                          updateDraft({
-                            formParams:
-                              draft.bodyMode === "form-data"
-                                ? rows
-                                : [...rows, ...draft.formParams.filter((row) => row.fieldType === "file")],
-                          })
-                        }
-                      />
-                    ) : (
-                      <VariableTextarea
-                        rows={12}
-                        className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs"
-                        variables={variables}
-                        missingVariableLabel={missingVariableLabel}
-                        value={draft.body}
-                        onChange={(event) => updateDraft({ body: event.target.value })}
-                        placeholder={
-                          draft.bodyMode === "json"
-                            ? '{\n  "name": "example"\n}'
-                            : draft.bodyMode === "xml"
-                              ? "<root>\n  <name>example</name>\n</root>"
-                              : ""
-                        }
+                        onChange={(rows) => updateDraft({ params: rows })}
                       />
                     )}
+                    {section === "headers" && (
+                      <PairEditor
+                        rows={draft.headers}
+                        label={text.headers}
+                        addLabel={text.addHeader}
+                        text={text}
+                        variables={variables}
+                        missingVariableLabel={missingVariableLabel}
+                        keySuggestions={commonHeaders}
+                        valueSuggestionsByKey={commonHeaderValues}
+                        onChange={(rows) => updateDraft({ headers: rows })}
+                      />
+                    )}
+                    {section === "auth" && (
+                      <div className="max-w-2xl space-y-3">
+                        <label className="block text-xs font-medium">{text.auth}</label>
+                        <Select
+                          allowDeselect={false}
+                          className="w-full max-w-sm"
+                          value={draft.auth}
+                          onChange={(optionValue) => {
+                            if (optionValue) updateDraft({ auth: optionValue as AuthType });
+                          }}
+                          data={[
+                            { value: "none", label: text.none },
+                            { value: "bearer", label: text.bearer },
+                            { value: "basic", label: text.basic },
+                            { value: "api-key", label: text.apiKey },
+                          ]}
+                        />
+                        {draft.auth === "bearer" && (
+                          <VariableInput
+                            type="password"
+                            className="min-w-0"
+                            variables={variables}
+                            missingVariableLabel={missingVariableLabel}
+                            placeholder={text.token}
+                            value={draft.authValue}
+                            onChange={(event) => updateDraft({ authValue: event.target.value })}
+                          />
+                        )}
+                        {draft.auth === "basic" && (
+                          <div className="grid gap-2 sm:grid-cols-2">
+                            <VariableInput
+                              className="min-w-0"
+                              variables={variables}
+                              missingVariableLabel={missingVariableLabel}
+                              placeholder={text.username}
+                              value={draft.authValue}
+                              onChange={(event) => updateDraft({ authValue: event.target.value })}
+                            />
+                            <VariableInput
+                              type="password"
+                              className="min-w-0"
+                              variables={variables}
+                              missingVariableLabel={missingVariableLabel}
+                              placeholder={text.password}
+                              value={draft.authPassword}
+                              onChange={(event) => updateDraft({ authPassword: event.target.value })}
+                            />
+                          </div>
+                        )}
+                        {draft.auth === "api-key" && (
+                          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                            <VariableInput
+                              className="min-w-0"
+                              variables={variables}
+                              missingVariableLabel={missingVariableLabel}
+                              placeholder={text.key}
+                              value={draft.apiKeyName}
+                              onChange={(event) => updateDraft({ apiKeyName: event.target.value })}
+                            />
+                            <VariableInput
+                              className="min-w-0"
+                              variables={variables}
+                              missingVariableLabel={missingVariableLabel}
+                              placeholder={text.value}
+                              value={draft.apiKeyValue}
+                              onChange={(event) => updateDraft({ apiKeyValue: event.target.value })}
+                            />
+                            <Select
+                              allowDeselect={false}
+                              className="w-32 shrink-0"
+                              value={draft.apiKeyLocation}
+                              onChange={(optionValue) => {
+                                if (optionValue === "header" || optionValue === "query")
+                                  updateDraft({ apiKeyLocation: optionValue });
+                              }}
+                              data={[
+                                { value: "header", label: text.headers },
+                                { value: "query", label: text.params },
+                              ]}
+                            />
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {section === "body" && (
+                      <div className="space-y-2">
+                        <Select
+                          allowDeselect={false}
+                          className="w-full max-w-sm"
+                          value={draft.bodyMode}
+                          onChange={(optionValue) => {
+                            if (optionValue) updateDraft({ bodyMode: optionValue as Draft["bodyMode"] });
+                          }}
+                          data={[
+                            { value: "none", label: text.none },
+                            { value: "json", label: text.rawJson },
+                            { value: "xml", label: text.rawXml },
+                            { value: "text", label: text.rawText },
+                            { value: "form-urlencoded", label: "x-www-form-urlencoded" },
+                            "form-data",
+                            { value: "binary", label: text.binary },
+                          ]}
+                        />
+                        {draft.bodyMode === "none" ? (
+                          <p className="py-8 text-center text-xs">{text.noBody}</p>
+                        ) : draft.bodyMode === "binary" ? (
+                          <div className="flex flex-wrap items-center gap-3 p-4">
+                            <FileButton
+                              inputProps={{
+                                onClick: (event) => {
+                                  event.currentTarget.value = "";
+                                },
+                              }}
+                              onChange={(file) => selectBinaryFile(file ?? undefined)}
+                            >
+                              {(props) => (
+                                <Button {...props} variant="outline">
+                                  {text.chooseFile}
+                                </Button>
+                              )}
+                            </FileButton>
+                            <span className="break-all text-xs">{draft.bodyFileName || text.noFile}</span>
+                          </div>
+                        ) : draft.bodyMode === "form-urlencoded" || draft.bodyMode === "form-data" ? (
+                          <PairEditor
+                            rows={
+                              draft.bodyMode === "form-data"
+                                ? draft.formParams
+                                : draft.formParams.filter((row) => row.fieldType !== "file")
+                            }
+                            label={draft.bodyMode === "form-data" ? "form-data" : "x-www-form-urlencoded"}
+                            addLabel={text.addParam}
+                            text={text}
+                            variables={variables}
+                            missingVariableLabel={missingVariableLabel}
+                            files={draft.bodyMode === "form-data" ? formFiles : undefined}
+                            onFilesChange={selectFormFiles}
+                            onChange={(rows) =>
+                              updateDraft({
+                                formParams:
+                                  draft.bodyMode === "form-data"
+                                    ? rows
+                                    : [...rows, ...draft.formParams.filter((row) => row.fieldType === "file")],
+                              })
+                            }
+                          />
+                        ) : (
+                          <VariableTextarea
+                            rows={12}
+                            className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs"
+                            variables={variables}
+                            missingVariableLabel={missingVariableLabel}
+                            value={draft.body}
+                            onChange={(event) => updateDraft({ body: event.target.value })}
+                            placeholder={
+                              draft.bodyMode === "json"
+                                ? '{\n  "name": "example"\n}'
+                                : draft.bodyMode === "xml"
+                                  ? "<root>\n  <name>example</name>\n</root>"
+                                  : ""
+                            }
+                          />
+                        )}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            </div>
-          </Card>
-          <Card withBorder className="flex min-h-0 min-w-0 flex-col overflow-y-auto">
-            <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-3">
-                <h2 className="text-sm font-semibold">{text.response}</h2>
-                {response && (
-                  <div className="flex items-center gap-2">
-                    <Badge
-                      variant={response.status >= 400 ? "filled" : "light"}
-                      color={response.status >= 400 ? "red" : "teal"}
-                    >
-                      {response.status} {response.statusText}
-                    </Badge>
-                    <span className="text-xs">{response.durationMs} ms</span>
-                    <span className="text-xs">{formatBytes(response.size)}</span>
-                  </div>
-                )}
-              </div>
-              {response && (
-                <div className="flex items-center gap-2">
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={() => void copyResponse()}
-                    leftSection={<Copy size={16} />}
-                  >
-                    {text.copy}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant="subtle"
-                    onClick={() => setResponseMode((mode) => (mode === "pretty" ? "raw" : "pretty"))}
-                  >
-                    {responseMode === "pretty" ? text.raw : text.pretty}
-                  </Button>
                 </div>
-              )}
-            </div>
-            {response ? (
-              <>
-                <Tabs
-                  value={responseSection}
-                  onChange={(value) => value && setResponseSection(value as typeof responseSection)}
-                >
-                  <Tabs.List>
-                    {(
-                      [
-                        { id: "body", label: text.responseBody },
-                        { id: "headers", label: text.responseHeaders },
-                      ] as const
-                    ).map((item) => (
-                      <Tabs.Tab key={item.id} value={item.id}>
-                        {item.label}
-                      </Tabs.Tab>
-                    ))}
-                  </Tabs.List>
-                </Tabs>
-                <div className="min-h-32 flex-1 overflow-auto pt-3">
-                  {responseSection === "body" ? (
-                    response.body ? (
-                      <Code block>
-                        {responseMode === "pretty"
-                          ? prettyBody(
-                              response.body,
-                              response.headers["Content-Type"] || response.headers["content-type"] || "",
-                            )
-                          : response.body}
-                      </Code>
-                    ) : (
-                      <p className="text-xs">{text.responseEmpty}</p>
-                    )
-                  ) : (
-                    <Code block>{JSON.stringify(response.headers, null, 2)}</Code>
+              </Card>
+            </Splitter.Pane>
+            <Splitter.Pane defaultSize={44} min={30} miw={0} mih={0}>
+              <Card withBorder h="100%" className="flex min-h-0 min-w-0 flex-col overflow-y-auto!">
+                <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <h2 className="text-sm font-semibold">{text.response}</h2>
+                    {response && (
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant={response.status >= 400 ? "filled" : "light"}
+                          color={response.status >= 400 ? "red" : "teal"}
+                        >
+                          {response.status} {response.statusText}
+                        </Badge>
+                        <span className="text-xs">{response.durationMs} ms</span>
+                        <span className="text-xs">{formatBytes(response.size)}</span>
+                      </div>
+                    )}
+                  </div>
+                  {response && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() => void copyResponse()}
+                        leftSection={<Copy size={16} />}
+                      >
+                        {text.copy}
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="subtle"
+                        onClick={() => setResponseMode((mode) => (mode === "pretty" ? "raw" : "pretty"))}
+                      >
+                        {responseMode === "pretty" ? text.raw : text.pretty}
+                      </Button>
+                    </div>
                   )}
-                  {response.truncated && <p className="mt-4">{text.truncated}</p>}
-                  {response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}
                 </div>
-              </>
-            ) : (
-              <Stack flex={1} align="center" justify="center" gap="xs" c="dimmed">
-                <Activity size={32} />
-                <Text size="sm" ta="center">
-                  {text.noResponse}
-                </Text>
-              </Stack>
-            )}
-          </Card>
-        </div>
+                {response ? (
+                  <>
+                    <Tabs
+                      value={responseSection}
+                      onChange={(value) => value && setResponseSection(value as typeof responseSection)}
+                    >
+                      <Tabs.List>
+                        {(
+                          [
+                            { id: "body", label: text.responseBody },
+                            { id: "headers", label: text.responseHeaders },
+                          ] as const
+                        ).map((item) => (
+                          <Tabs.Tab key={item.id} value={item.id}>
+                            {item.label}
+                          </Tabs.Tab>
+                        ))}
+                      </Tabs.List>
+                    </Tabs>
+                    <div className="min-h-32 flex-1 overflow-auto pt-3">
+                      {responseSection === "body" ? (
+                        response.body ? (
+                          <Code block>
+                            {responseMode === "pretty"
+                              ? prettyBody(
+                                  response.body,
+                                  response.headers["Content-Type"] || response.headers["content-type"] || "",
+                                )
+                              : response.body}
+                          </Code>
+                        ) : (
+                          <p className="text-xs">{text.responseEmpty}</p>
+                        )
+                      ) : (
+                        <Code block>{JSON.stringify(response.headers, null, 2)}</Code>
+                      )}
+                      {response.truncated && <p className="mt-4">{text.truncated}</p>}
+                      {response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}
+                    </div>
+                  </>
+                ) : (
+                  <Stack flex={1} align="center" justify="center" gap="xs" c="dimmed">
+                    <Activity size={32} />
+                    <Text size="sm" ta="center">
+                      {text.noResponse}
+                    </Text>
+                  </Stack>
+                )}
+              </Card>
+            </Splitter.Pane>
+          </Splitter>
+        )}
       </Stack>
       <PromptDialog
         open={Boolean(namePrompt)}
@@ -3510,6 +3466,7 @@ function EnvironmentSettingsWorkspace() {
   const variablesLabel =
     locale === "zh-CN" ? "环境变量" : locale === "zh-TW" ? "環境變數" : "Environment variables";
   const addLabel = locale === "zh-CN" ? "新建环境" : locale === "zh-TW" ? "新增環境" : "New environment";
+  const deleteLabel = locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment";
   const importLabel = locale === "zh-CN" ? "导入环境" : locale === "zh-TW" ? "匯入環境" : "Import environment";
   const exportLabel = locale === "zh-CN" ? "导出环境" : locale === "zh-TW" ? "匯出環境" : "Export environment";
   const nameLabel = locale === "zh-CN" ? "环境名称" : locale === "zh-TW" ? "環境名稱" : "Environment name";
@@ -3647,32 +3604,35 @@ function EnvironmentSettingsWorkspace() {
             <Plus size={16} />
           </ActionIcon>
         </div>
-        <nav aria-label={title} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-2">
-          {environments.map((environment) => (
-            <div key={environment.id} className="flex items-center">
-              <Button
-                variant={environment.id === active?.id ? "primary" : "subtle"}
-                className="min-w-0 flex-1"
-                onClick={() => {
-                  setActiveId(environment.id);
-                  projectData.write("active-environment", environment.id);
-                }}
-              >
-                {environment.name}
-              </Button>
-              <ActionIcon
-                size="xs"
-                variant="subtle"
-                aria-label={
-                  locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment"
-                }
-                onClick={() => setDeleteTarget(environment)}
-              >
-                <Trash2 size={16} />
-              </ActionIcon>
-            </div>
-          ))}
-        </nav>
+        <List
+          aria-label={title}
+          listStyleType="none"
+          spacing={4}
+          p="xs"
+          className="min-h-0 flex-1 overflow-y-auto"
+          styles={{ itemWrapper: { display: "block" }, itemLabel: { display: "block" } }}
+        >
+          {environments.map((environment) => {
+            const selected = environment.id === active?.id;
+            return (
+              <List.Item key={environment.id}>
+                <NavLink
+                  component="button"
+                  active={selected}
+                  aria-current={selected ? "true" : undefined}
+                  leftSection={<Globe size={16} />}
+                  rightSection={selected ? <Check size={16} /> : null}
+                  label={<Text component="span" display="block" size="sm" truncate>{environment.name || nameLabel}</Text>}
+                  title={environment.name}
+                  onClick={() => {
+                    setActiveId(environment.id);
+                    projectData.write("active-environment", environment.id);
+                  }}
+                />
+              </List.Item>
+            );
+          })}
+        </List>
         <div className="p-2">
           <FileButton
             inputProps={{
@@ -3693,10 +3653,6 @@ function EnvironmentSettingsWorkspace() {
       </Card>
       <Card withBorder className="min-h-0 min-w-0 overflow-y-auto!">
         <div className="mx-auto w-full max-w-5xl">
-          <Link to="/http" className="mb-4 inline-flex h-8 items-center gap-2 px-2 text-xs">
-            <ArrowLeft size={16} />
-            HTTP Request
-          </Link>
           {active ? (
             <div className="space-y-6">
               <div className="flex flex-wrap items-end justify-between gap-3 pb-4">
@@ -3707,9 +3663,14 @@ function EnvironmentSettingsWorkspace() {
                     onChange={(event) => updateActive({ name: event.target.value })}
                   />
                 </label>
-                <Button variant="outline" onClick={exportActive} leftSection={<Download size={16} />}>
-                  {exportLabel}
-                </Button>
+                <Group gap="xs">
+                  <Button variant="outline" onClick={exportActive} leftSection={<Download size={16} />}>
+                    {exportLabel}
+                  </Button>
+                  <Button variant="light" color="red" onClick={() => setDeleteTarget(active)} leftSection={<Trash2 size={16} />}>
+                    {deleteLabel}
+                  </Button>
+                </Group>
               </div>
               <Input.Wrapper label={sendLocationLabel}>
                 <Select
@@ -3751,7 +3712,7 @@ function EnvironmentSettingsWorkspace() {
         onOpenChange={(open) => {
           if (!open) setDeleteTarget(null);
         }}
-        title={locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment"}
+        title={deleteLabel}
         description={
           locale === "zh-CN"
             ? `确定删除“${deleteTarget?.name ?? ""}”环境吗？`

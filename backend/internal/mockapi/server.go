@@ -61,6 +61,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.POST("/http/openapi/import", s.importOpenAPI)
 	api.GET("/projects", s.listProjects)
 	api.POST("/projects", s.saveProject)
+	api.DELETE("/projects/:projectId", s.deleteProject)
 	project := api.Group("/projects/:projectId")
 	project.GET("", s.getProject)
 	project.PUT("", s.saveProject)
