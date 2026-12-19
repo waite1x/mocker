@@ -11,8 +11,8 @@ import (
 func desktopBrowserAvailable() bool {
 	hasDisplay := strings.TrimSpace(os.Getenv("DISPLAY")) != "" ||
 		strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY")) != ""
-	_, hasLauncher := exec.LookPath("xdg-open")
-	return hasDisplay && hasLauncher
+	_, err := exec.LookPath("xdg-open")
+	return hasDisplay && err == nil
 }
 
 func openBrowser(target string) error {
