@@ -74,8 +74,10 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 		}
 		revision.Update(func(value int) int { return value + 1 })
 	}
-	row(func() {
+	ui.Toolbar(func() {
+		ui.Badge("HTTP")
 		ui.SelectNamed(selected, ids, func(id string) string { return byID[id].Name }).OnChange(func() { write("active-environment", selected.Peek()) })
+		ui.Spacer()
 		ui.Button(tr("新请求")).OnClick(func() { tabs = append(tabs, newTab()); show(len(tabs) - 1) })
 		ui.Button(tr("关闭标签")).OnClick(func() {
 			tabs = append(tabs[:position], tabs[position+1:]...)
@@ -84,29 +86,39 @@ func requests(store *mockapi.Store, message *ui.Signal[string]) {
 			}
 			show(min(position, len(tabs)-1))
 		})
-	})
+	}).Style(layout.Width(layout.Fill))
 	ui.DynamicOn(revision.Get, func(int) {
 		tab := &tabs[position]
-		options := []int{}
-		for index := range tabs {
-			options = append(options, index)
-		}
-		tabID := ui.NewSignal(tab.ID)
-		labels := map[string]string{}
-		var keys []string
-		for _, index := range options {
-			item := tabs[index]
-			keys = append(keys, item.ID)
-			labels[item.ID] = item.Request.Method + "  " + item.Request.Name
-		}
-		ui.SelectNamed(tabID, keys, func(id string) string { return labels[id] }).OnChange(func() {
-			for index, item := range tabs {
-				if item.ID == tabID.Peek() {
-					show(index)
-					return
+		if len(tabs) > 1 {
+			labels := make([]string, len(tabs))
+			for i, item := range tabs {
+				title := []rune(item.Request.Name)
+				if len(title) > 14 {
+					title = append(title[:13], '…')
 				}
+				labels[i] = item.Request.Method + "  " + string(title)
 			}
-		})
+			active := ui.NewSignal(position)
+			if len(tabs) <= 3 {
+				ui.Tabs(active, labels...).OnChange(func() { show(active.Peek()) })
+			} else {
+				keys := make([]string, len(tabs))
+				names := map[string]string{}
+				for i, item := range tabs {
+					keys[i] = item.ID
+					names[item.ID] = labels[i]
+				}
+				id := ui.NewSignal(tab.ID)
+				ui.SelectNamed(id, keys, func(k string) string { return names[k] }).OnChange(func() {
+					for i, key := range keys {
+						if key == id.Peek() {
+							show(i)
+							return
+						}
+					}
+				})
+			}
+		}
 		openSaved := func(collectionID string, saved savedRequest) {
 			for index, item := range tabs {
 				if item.SavedRef["collectionId"] == collectionID && item.SavedRef["requestId"] == saved.ID {
@@ -201,10 +213,9 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 			})
 		}()
 	}
-	row(func() {
-		ui.TextInput(name).Placeholder(tr("名称")).Style(layout.Width(130))
-		ui.Select(method, methods[1:])
-		ui.TextInput(address).Placeholder("https://…").Style(layout.Width(240))
+	ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
+		ui.Select(method, methods[1:]).Style(layout.Width(100))
+		ui.TextInput(address).Placeholder("https://…").OnSubmit(send).Style(layout.Grow(1), layout.Width(0))
 		ui.Button(tr("复制 cURL")).OnClick(func() {
 			command, err := snapshot().curl(env(), files)
 			if err != nil {
@@ -221,112 +232,137 @@ func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func(
 			}
 		})
 	})
+	row(func() {
+		ui.Text(tr("请求名称")).Style(layout.TextColor(layout.Palette.TextMuted))
+		ui.TextInput(name).Placeholder(tr("名称")).Style(layout.Width(220))
+	})
 	section := ui.NewSignal(0)
-	ui.Tabs(section, tr("参数"), tr("请求头"), tr("鉴权"), tr("请求体"), tr("历史"), tr("集合"))
-	ui.ScrollView().Style(layout.Grow(1), layout.Width(layout.Fill), layout.Gap(6)).Children(func() {
-		ui.DynamicOn(section.Get, func(index int) {
-			switch index {
-			case 0:
-				version := ui.NewSignal(0)
-				ui.Button(tr("提取 URL 参数")).OnClick(func() {
-					base, fields, err := splitQuery(address.Peek(), params.Peek())
-					if err != nil {
-						message.Set(err.Error())
-						return
-					}
-					address.Set(base)
-					params.Set(fields)
-					version.Update(func(n int) int { return n + 1 })
-				})
-				ui.DynamicOn(version.Get, func(int) { pairs(params, nil, message) })
-			case 1:
-				pairs(headers, nil, message)
-			case 2:
-				ui.Select(auth, []string{"none", "bearer", "basic", "api-key"})
-				ui.DynamicOn(auth.Get, func(kind string) {
-					switch kind {
-					case "basic":
-						ui.TextInput(user).Placeholder(tr("用户名"))
-						ui.TextInput(password).Password(true).Placeholder(tr("密码"))
-					case "bearer":
-						ui.TextInput(user).Placeholder("Token")
-					case "api-key":
-						ui.Select(location, []string{"header", "query"})
-						ui.TextInput(key).Placeholder(tr("名称"))
-						ui.TextInput(secret).Placeholder(tr("值"))
-					}
-				})
-			case 3:
-				ui.Select(mode, []string{"none", "json", "xml", "text", "form-urlencoded", "form-data", "binary"})
-				ui.DynamicOn(mode.Get, func(kind string) {
-					switch kind {
-					case "binary":
-						ui.Button(tr("选择文件")).OnClick(func() {
-							pickFiles(false, message, func(paths []string) { files[""] = paths; filename.Set(filepath.Base(paths[0])) })
+	ui.SplitVerticalPercent(ui.NewSignal(float32(59)), func() {
+		ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8)).Children(func() {
+			ui.Tabs(section, tr("参数"), tr("请求头"), tr("鉴权"), tr("请求体"), tr("历史"), tr("集合"))
+			ui.ScrollView().Style(layout.Grow(1), layout.Width(layout.Fill), layout.Gap(6)).Children(func() {
+				ui.DynamicOn(section.Get, func(index int) {
+					switch index {
+					case 0:
+						version := ui.NewSignal(0)
+						ui.Button(tr("提取 URL 参数")).Style(layout.Width(175)).OnClick(func() {
+							base, fields, err := splitQuery(address.Peek(), params.Peek())
+							if err != nil {
+								message.Set(err.Error())
+								return
+							}
+							address.Set(base)
+							params.Set(fields)
+							version.Update(func(n int) int { return n + 1 })
 						})
-						ui.Text(filename)
-					case "form-data":
-						pairEditor(form, files, message, true)
-					case "form-urlencoded":
-						pairEditor(form, nil, message, true)
-					case "json", "xml", "text":
-						codePane(body, kind, false, 180)
+						ui.DynamicOn(version.Get, func(int) { pairs(params, nil, message) })
+					case 1:
+						pairs(headers, nil, message)
+					case 2:
+						ui.SelectNamed(auth, []string{"none", "bearer", "basic", "api-key"}, func(value string) string {
+							return map[string]string{"none": tr("无认证"), "bearer": "Bearer", "basic": "Basic", "api-key": tr("API 密钥")}[value]
+						})
+						ui.DynamicOn(auth.Get, func(kind string) {
+							switch kind {
+							case "basic":
+								ui.TextInput(user).Placeholder(tr("用户名"))
+								ui.TextInput(password).Password(true).Placeholder(tr("密码"))
+							case "bearer":
+								ui.TextInput(user).Placeholder("Token")
+							case "api-key":
+								ui.SelectNamed(location, []string{"header", "query"}, func(value string) string {
+									return map[string]string{"header": tr("请求头"), "query": tr("查询参数")}[value]
+								})
+								ui.TextInput(key).Placeholder(tr("名称"))
+								ui.TextInput(secret).Placeholder(tr("值"))
+							}
+						})
+					case 3:
+						ui.SelectNamed(mode, []string{"none", "json", "xml", "text", "form-urlencoded", "form-data", "binary"}, func(value string) string {
+							return map[string]string{"none": tr("无请求体"), "json": "JSON", "xml": "XML", "text": tr("纯文本"), "form-urlencoded": "x-www-form-urlencoded", "form-data": "multipart/form-data", "binary": tr("二进制文件")}[value]
+						})
+						ui.DynamicOn(mode.Get, func(kind string) {
+							switch kind {
+							case "binary":
+								ui.Button(tr("选择文件")).OnClick(func() {
+									pickFiles(false, message, func(paths []string) { files[""] = paths; filename.Set(filepath.Base(paths[0])) })
+								})
+								ui.Text(filename)
+							case "form-data":
+								pairEditor(form, files, message, true)
+							case "form-urlencoded":
+								pairEditor(form, nil, message, true)
+							case "json", "xml", "text":
+								codePane(body, kind, false, 180)
+							}
+						})
+					case 5:
+						collections(store, tab, save, openSaved, message, syncTabs)
+					case 4:
+						ui.DynamicOn(historyVersion.Get, func(int) {
+							var entries []historyEntry
+							if err := store.ReadWorkspace("history", &entries); err != nil {
+								ui.Text(err.Error())
+								return
+							}
+							confirm(tr("清空历史"), func() {
+								if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
+									message.Set(err.Error())
+									return
+								}
+								section.Set(0)
+							})
+							for _, entry := range entries {
+								ui.Button(fmt.Sprintf("%s  %d  %s  %s", entry.CreatedAt, entry.Response.Status, entry.Request.Method, entry.Request.URL)).OnClick(func() { restore(entry) })
+							}
+						})
 					}
 				})
-			case 5:
-				collections(store, tab, save, openSaved, message, syncTabs)
-			case 4:
-				ui.DynamicOn(historyVersion.Get, func(int) {
-					var entries []historyEntry
-					if err := store.ReadWorkspace("history", &entries); err != nil {
-						ui.Text(err.Error())
-						return
-					}
-					confirm(tr("清空历史"), func() {
-						if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
-							message.Set(err.Error())
-							return
-						}
-						section.Set(0)
+			})
+		})
+	}, func() {
+		ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8), layout.Padding(8, 0)).Children(func() {
+			ui.DynamicOn(response.Get, func(result *mockapi.HTTPResponse) {
+				if result == nil {
+					ui.Spacer()
+					ui.Row().Style(layout.Width(layout.Fill)).Children(func() {
+						ui.Spacer()
+						ui.Text(tr("尚未发送请求")).Style(layout.TextColor(layout.Palette.TextMuted))
+						ui.Spacer()
 					})
-					for _, entry := range entries {
-						ui.Button(fmt.Sprintf("%s  %d  %s  %s", entry.CreatedAt, entry.Response.Status, entry.Request.Method, entry.Request.URL)).OnClick(func() { restore(entry) })
-					}
-				})
-			}
-		})
-	})
-	ui.DynamicOn(response.Get, func(result *mockapi.HTTPResponse) {
-		if result == nil {
-			ui.Text(tr("尚未发送请求"))
-			return
-		}
-		ui.Text(fmt.Sprintf("%d %s    %d ms    %d B    %s", result.Status, result.StatusText, result.DurationMs, result.Size, result.FinalURL))
-		if result.Truncated {
-			ui.Text(tr("响应已截断"))
-		}
-		view := ui.NewSignal(0)
-		row(func() {
-			ui.Tabs(view, tr("格式化"), tr("原文"), tr("响应头"))
-			ui.Button(tr("复制响应")).OnClick(func() { copyText(message, result.Body) })
-		})
-		ui.DynamicOn(view.Get, func(index int) {
-			content := result.Body
-			if index == 2 {
-				raw, _ := json.MarshalIndent(result.Headers, "", "  ")
-				content = string(raw)
-			}
-			if index == 0 {
-				var buffer bytes.Buffer
-				if json.Indent(&buffer, []byte(content), "", "  ") == nil {
-					content = buffer.String()
+					ui.Spacer()
+					return
 				}
-			}
-			language := "text"
-			if json.Valid([]byte(content)) {
-				language = "json"
-			}
-			codePane(ui.NewSignal(content), language, true, 180)
+				view := ui.NewSignal(0)
+				ui.Row().Style(layout.Width(layout.Fill), layout.Align(layout.Center), layout.Gap(10)).Children(func() {
+					ui.Tabs(view, tr("格式化"), tr("原文"), tr("响应头"))
+					ui.Spacer()
+					ui.Badge(fmt.Sprintf("%d %s", result.Status, result.StatusText)).Tooltip(result.FinalURL)
+					ui.Text(fmt.Sprintf("%d ms   %d B", result.DurationMs, result.Size)).Style(layout.SingleLine(true))
+					ui.Button(tr("复制响应")).OnClick(func() { copyText(message, result.Body) })
+				})
+				if result.Truncated {
+					ui.Text(tr("响应已截断"))
+				}
+				ui.DynamicOn(view.Get, func(index int) {
+					content := result.Body
+					if index == 2 {
+						raw, _ := json.MarshalIndent(result.Headers, "", "  ")
+						content = string(raw)
+					}
+					if index == 0 {
+						var buffer bytes.Buffer
+						if json.Indent(&buffer, []byte(content), "", "  ") == nil {
+							content = buffer.String()
+						}
+					}
+					language := "text"
+					if json.Valid([]byte(content)) {
+						language = "json"
+					}
+					codePane(ui.NewSignal(content), language, true, 0)
+				})
+			})
 		})
-	})
+	}).Limits(ui.SplitLimits{FirstMin: 140, SecondMin: 120}).Style(layout.Grow(1), layout.Width(layout.Fill))
 }

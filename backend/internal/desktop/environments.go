@@ -71,7 +71,7 @@ func pairEditor(values *ui.Signal[[]pair], files map[string][]string, message *u
 			if typed && files == nil && item.FieldType == "file" {
 				continue
 			}
-			row(func() {
+			ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
 				enabled, key, value, description := ui.NewSignal(item.Enabled), ui.NewSignal(item.Key), ui.NewSignal(item.Value), ui.NewSignal(item.Description)
 				update := func() {
 					next := append([]pair{}, values.Peek()...)
@@ -82,7 +82,7 @@ func pairEditor(values *ui.Signal[[]pair], files map[string][]string, message *u
 					values.Set(next)
 				}
 				ui.Checkbox(enabled, "").OnChange(update)
-				ui.TextInput(key).Placeholder(tr("名称")).Style(layout.Width(130)).OnChange(update)
+				ui.TextInput(key).Placeholder(tr("名称")).Style(layout.Width(0), layout.Grow(1)).OnChange(update)
 				if typed {
 					kind := item.ValueType
 					if item.FieldType == "file" {
@@ -137,12 +137,12 @@ func pairEditor(values *ui.Signal[[]pair], files map[string][]string, message *u
 						choices = []string{"true", "false"}
 					}
 					if len(choices) > 0 {
-						ui.Autocomplete(value, choices).Placeholder(tr("值")).Style(layout.Width(180)).OnChange(update)
+						ui.Autocomplete(value, choices).Placeholder(tr("值")).Style(layout.Width(0), layout.Grow(2)).OnChange(update)
 					} else {
-						ui.TextInput(value).Placeholder(tr("值")).Style(layout.Width(180)).OnChange(update)
+						ui.TextInput(value).Placeholder(tr("值")).Style(layout.Width(0), layout.Grow(2)).OnChange(update)
 					}
 				}
-				ui.TextInput(description).Placeholder(tr("说明")).Style(layout.Width(100)).OnChange(update)
+				ui.TextInput(description).Placeholder(tr("说明")).Style(layout.Width(0), layout.Grow(1)).OnChange(update)
 				ui.Button(tr("移除")).OnClick(func() {
 					delete(files, item.ID)
 					current := values.Peek()
@@ -175,20 +175,10 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 		revision.Update(func(value int) int { return value + 1 })
 	}
 	ui.DynamicOn(revision.Get, func(int) {
-		ids := []string{}
-		names := map[string]string{}
-		for _, item := range list {
-			ids = append(ids, item.ID)
-			names[item.ID] = item.Name
-		}
 		selected := ui.NewSignal(active)
-		row(func() {
-			ui.SelectNamed(selected, ids, func(id string) string { return names[id] }).OnChange(func() {
-				active = selected.Peek()
-				if err := store.WriteWorkspace("active-environment", active); err != nil {
-					message.Set(err.Error())
-				}
-			})
+		ui.Toolbar(func() {
+			ui.Text(tr("环境")).Style(layout.FontSize(20))
+			ui.Spacer()
 			ui.Button(tr("新增环境")).OnClick(func() {
 				item := environment{uuid.NewString(), tr("新环境"), []pair{}, "server"}
 				persist(append(list, item), item.ID)
@@ -196,41 +186,65 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 			ui.Button(tr("导入环境")).OnClick(func() {
 				importEnvironment(message, func(item environment) { persist(append(list, item), item.ID) })
 			})
-		})
-		ui.DynamicOn(selected.Get, func(id string) {
-			for index, item := range list {
-				if item.ID != id {
-					continue
+		}).Style(layout.Width(layout.Fill))
+		ui.Split(ui.NewSignal(float32(190)), func() {
+			ui.Sidebar(selected, func() {
+				for _, item := range list {
+					ui.SidebarItem(item.ID, settingsIcon, item.Name).Children(func() { ui.Badge(fmt.Sprint(len(item.Variables))) })
 				}
-				name, variables, location := ui.NewSignal(item.Name), pairSignal(item.Variables), ui.NewSignal(item.SendLocation)
-				if item.SendLocation == "" {
-					location.Set("server")
+			}).OnChange(func() {
+				active = selected.Peek()
+				if err := store.WriteWorkspace("active-environment", active); err != nil {
+					message.Set(err.Error())
 				}
-				ui.Button(tr("导出 Postman 环境")).OnClick(func() {
-					saveJSON(message, "environment.postman_environment.json", map[string]any{"name": name.Get(), "sendLocation": location.Get(), "values": variables.Get(), "_postman_variable_scope": "environment"})
-				})
-				row(func() {
-					ui.TextInput(name).Placeholder(tr("环境名称"))
-					ui.Text(tr("Web 发送位置"))
-					ui.Select(location, []string{"server", "browser"})
-					ui.PrimaryButton(tr("保存")).OnClick(func() {
-						if strings.TrimSpace(name.Get()) == "" {
-							message.Set(tr("请输入环境名称"))
-							return
+			}).Style(layout.Width(layout.Fill), layout.Height(layout.Fill))
+		}, func() {
+			ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Padding(6, 12), layout.Gap(12)).Children(func() {
+				ui.DynamicOn(selected.Get, func(id string) {
+					for index, item := range list {
+						if item.ID != id {
+							continue
 						}
-						next := append([]environment{}, list...)
-						next[index] = environment{id, name.Get(), variables.Get(), location.Get()}
-						persist(next, id)
-					})
-					if len(list) > 1 {
-						confirm(tr("删除环境"), func() {
-							next := append(append([]environment{}, list[:index]...), list[index+1:]...)
-							persist(next, next[0].ID)
+						name, variables, location := ui.NewSignal(item.Name), pairSignal(item.Variables), ui.NewSignal(item.SendLocation)
+						if item.SendLocation == "" {
+							location.Set("server")
+						}
+						ui.Toolbar(func() {
+							ui.Text(tr("环境变量")).Style(layout.FontSize(18))
+							ui.Spacer()
+							ui.Button(tr("导出 Postman 环境")).OnClick(func() {
+								saveJSON(message, "environment.postman_environment.json", map[string]any{"name": name.Get(), "sendLocation": location.Get(), "values": variables.Get(), "_postman_variable_scope": "environment"})
+							})
+						}).Style(layout.Width(layout.Fill))
+						ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
+							ui.TextInput(name).Placeholder(tr("环境名称")).Style(layout.Width(0), layout.Grow(1))
+							ui.Text(tr("Web 发送位置"))
+							ui.SelectNamed(location, []string{"server", "browser"}, func(value string) string {
+								return map[string]string{"server": tr("服务端"), "browser": tr("浏览器")}[value]
+							})
+							ui.PrimaryButton(tr("保存")).OnClick(func() {
+								if strings.TrimSpace(name.Get()) == "" {
+									message.Set(tr("请输入环境名称"))
+									return
+								}
+								next := append([]environment{}, list...)
+								next[index] = environment{id, name.Get(), variables.Get(), location.Get()}
+								persist(next, id)
+							})
+						})
+						ui.Divider()
+						ui.ScrollView().Style(layout.Width(layout.Fill), layout.Grow(1), layout.Gap(8)).Children(func() { pairs(variables, nil, message) })
+						ui.Toolbar(func() {
+							if len(list) > 1 {
+								confirm(tr("删除环境"), func() {
+									next := append(append([]environment{}, list[:index]...), list[index+1:]...)
+									persist(next, next[0].ID)
+								})
+							}
 						})
 					}
 				})
-				ui.ScrollView().Style(layout.Width(layout.Fill), layout.Grow(1), layout.Gap(8)).Children(func() { pairs(variables, nil, message) })
-			}
-		})
+			})
+		}).Limits(ui.SplitLimits{FirstMin: 125, FirstMax: 300, SecondMin: 435}).Style(layout.Width(layout.Fill), layout.Grow(1))
 	})
 }

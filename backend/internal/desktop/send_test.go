@@ -64,6 +64,8 @@ func TestNativeSendAndRestore(t *testing.T) {
 	}
 	window = ui.NewTester(render, 1220, 820)
 	click("HTTP 请求")
+	window.Resize(900, 600)
+	previewWindow(t, window, "response")
 	click("复制 cURL")
 	if !strings.Contains(window.Clipboard(), address+"?z=1&a=2&z=3") {
 		t.Fatalf("restored query %q", window.Clipboard())

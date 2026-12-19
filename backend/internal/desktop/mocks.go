@@ -332,7 +332,9 @@ func conditionFields(label string, initial []mockapi.MatchCondition, match bool)
 			ui.Row().Style(layout.Width(layout.Fill), layout.Gap(6), layout.Align(layout.Center)).Children(func() {
 				ui.TextInput(item.key).Placeholder(label+tr("字段")).Style(layout.Width(0), layout.Grow(1))
 				if match {
-					ui.Select(item.operator, []string{"equals", "contains", "regex", "exists"}).Style(layout.Width(105))
+					ui.SelectNamed(item.operator, []string{"equals", "contains", "regex", "exists"}, func(value string) string {
+						return map[string]string{"equals": tr("等于"), "contains": tr("包含"), "regex": tr("正则匹配"), "exists": tr("存在")}[value]
+					}).Style(layout.Width(105))
 				}
 				ui.TextInput(item.value).Placeholder(label+tr("值")).Style(layout.Width(0), layout.Grow(1)).Disabled(func() bool { return item.operator.Get() == "exists" })
 				ui.Button(tr("移除")).OnClick(func() {
@@ -375,7 +377,9 @@ func (ed *editor) variant(item selection) {
 		ui.Checkbox(enabled, tr("启用"))
 		ui.Text(tr("状态码"))
 		ui.TextInput(status).Style(layout.Width(70))
-		ui.Select(kind, []string{"json", "xml", "text", "empty", "file"})
+		ui.SelectNamed(kind, []string{"json", "xml", "text", "empty", "file"}, func(value string) string {
+			return map[string]string{"json": "JSON", "xml": "XML", "text": tr("纯文本"), "empty": tr("空响应"), "file": tr("文件")}[value]
+		})
 	})
 	var headerRows []mockapi.MatchCondition
 	for _, key := range slices.Sorted(maps.Keys(data.ResponseHeaders)) {
@@ -384,7 +388,7 @@ func (ed *editor) variant(item selection) {
 	headers := conditionFields(tr("响应头"), headerRows, false)
 	query := conditionFields(tr("查询条件"), data.Query, true)
 	requestHeaders := conditionFields(tr("请求头条件"), data.Headers, true)
-	row(func() { ui.Text(tr("请求体格式")); ui.Select(format, []string{"json", "xml"}) })
+	row(func() { ui.Text(tr("请求体格式")); ui.SelectNamed(format, []string{"json", "xml"}, func(value string) string { return strings.ToUpper(value) }) })
 	conditions := conditionFields(tr("请求体条件"), data.Body, true)
 	row(func() {
 		ui.Text(tr("响应内容"))

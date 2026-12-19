@@ -155,7 +155,15 @@ func TestNativeWorkspace(t *testing.T) {
 	previewWindow(t, window, "environment")
 	click("新增环境")
 	click("添加字段")
+	window.Resize(900, 600)
+	previewWindow(t, window, "variables")
 	click("保存")
+	click("Development")
+	var activeEnv string
+	if err := project.ReadWorkspace("active-environment", &activeEnv); err != nil || activeEnv == "" {
+		t.Fatalf("missing environment selection: %v", err)
+	}
+	window.Resize(1220, 820)
 	click("帮助")
 	for _, step := range [][2]string{{"简体中文", "繁體中文"}, {"繁體中文", "English"}} {
 		click(step[0])

@@ -22,6 +22,22 @@ func tr(key string) string {
 }
 
 var translations = map[string]struct{ english, traditional string }{
+	"无认证": {"No authentication", "無驗證"},
+	"API 密钥": {"API key", "API 金鑰"},
+	"查询参数": {"Query parameter", "查詢參數"},
+	"无请求体": {"No body", "無本文"},
+	"纯文本": {"Plain text", "純文字"},
+	"二进制文件": {"Binary file", "二進位檔案"},
+	"服务端": {"Server", "伺服器"},
+	"浏览器": {"Browser", "瀏覽器"},
+	"等于": {"Equals", "等於"},
+	"包含": {"Contains", "包含"},
+	"正则匹配": {"Regular expression", "正規表示式"},
+	"存在": {"Exists", "存在"},
+	"空响应": {"Empty response", "空回應"},
+	"文件": {"File", "檔案"},
+	"请求名称":     {"Request name", "請求名稱"},
+	"环境变量":     {"Environment variables", "環境變數"},
 	"暂无匹配接口":   {"No matching endpoints", "沒有符合的介面"},
 	"接口配置":     {"Endpoint settings", "介面設定"},
 	"响应配置":     {"Response settings", "回應設定"},
