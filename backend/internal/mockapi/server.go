@@ -93,8 +93,8 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	project.DELETE("/requests", s.inProject((*Server).clearRequests))
 
 	mockPath := config.BasePath + config.MockPrefix + "/:projectId"
-	router.Any(mockPath, s.inProject((*Server).runtime))
-	router.Any(mockPath+"/*path", s.inProject((*Server).runtime))
+	router.Any(mockPath, runtimeCORSMiddleware(), s.inProject((*Server).runtime))
+	router.Any(mockPath+"/*path", runtimeCORSMiddleware(), s.inProject((*Server).runtime))
 
 	if config.Frontend == nil {
 		router.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "Not found"}) })

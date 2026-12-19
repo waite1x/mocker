@@ -81,7 +81,7 @@ Applying a sync removes requests missing from the definition within the selected
 
 ## API routes
 
-Use the Mock Server sidebar to create, select, rename and copy a project ID. Existing mock data belongs to the initial project. The browser lists and creates projects via `GET /api/projects` and `POST /api/projects`. Read or rename one via `GET /api/projects/:projectId` or `PUT /api/projects/:projectId`. Create and rename accept `{"name":"Orders"}`. Project IDs scope data, not authentication.
+Use the Mock Server sidebar to create, select, rename and copy a project ID. Existing mock data belongs to the initial project. New project IDs are snowflake IDs encoded as base62 (`0-9A-Za-z`); existing UUID project IDs remain valid. The browser lists and creates projects via `GET /api/projects` and `POST /api/projects`. Read or rename one via `GET /api/projects/:projectId` or `PUT /api/projects/:projectId`. Create and rename accept `{"name":"Orders"}`. Project IDs scope data, not authentication.
 
 `GET /api/settings` and `PUT /api/settings/:key` store application preferences. `GET /api/projects/:projectId/http-data` and `PUT /api/projects/:projectId/http-data/:key` store HTTP Request workspace data in the same database.
 
@@ -102,7 +102,7 @@ Update legacy management URLs as shown below. Runtime URLs now include the proje
 - `GET /api/projects/:projectId/requests`: filters `search`, `method`, `status=success|error`, `page`, `limit`.
 - `DELETE /api/projects/:projectId/requests`: clear request history.
 - `GET /api/projects/:projectId/dashboard`, `GET /api/health`.
-- Runtime mocks are served under `MOCK_API_PREFIX/:projectId` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS`.
+- Runtime mocks are served under `MOCK_API_PREFIX/:projectId` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS`. Responses support cross-origin browser requests, including credentialed requests and preflight responses; custom mock response headers are exposed to browser clients.
 
 ## Storage and deployment
 

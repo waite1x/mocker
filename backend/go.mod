@@ -3,6 +3,7 @@ module github.com/waite1x/mocker
 go 1.27.4
 
 require (
+	github.com/bwmarrin/snowflake v0.3.0
 	github.com/egoist/mygo v1.0.0-beta.14
 	github.com/gin-gonic/gin v1.12.0
 	github.com/goccy/go-yaml v1.19.2

@@ -99,3 +99,74 @@ func TestMockProjectIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenStoreRepairsMissingOriginalProject(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing-original.sqlite")
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := store.SaveProject("", "Remaining")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.db.Exec("DELETE FROM mock_projects WHERE original=1"); err != nil {
+		t.Fatal(err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.projectID != remaining.ID {
+		t.Fatalf("default project = %q, want %q", reopened.projectID, remaining.ID)
+	}
+	var originals int
+	if err = reopened.db.QueryRow("SELECT COUNT(*) FROM mock_projects WHERE original=1").Scan(&originals); err != nil || originals != 1 {
+		t.Fatalf("original projects = %d, want 1: %v", originals, err)
+	}
+}
+
+func TestDeletingOriginalProjectPromotesRemainingProject(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "delete-original.sqlite")
+	store, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects, err := store.ListProjects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalID := projects[0].ID
+	remaining, err := store.SaveProject("", "Remaining")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	router := NewRouter(Config{}, store)
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest("DELETE", "/api/projects/"+originalID, nil))
+	if recorder.Code != 204 {
+		t.Fatalf("delete status = %d, want 204: %s", recorder.Code, recorder.Body.String())
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := OpenStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.projectID != remaining.ID {
+		t.Fatalf("default project = %q, want %q", reopened.projectID, remaining.ID)
+	}
+	var originals int
+	if err = reopened.db.QueryRow("SELECT COUNT(*) FROM mock_projects WHERE original=1").Scan(&originals); err != nil || originals != 1 {
+		t.Fatalf("original projects = %d, want 1: %v", originals, err)
+	}
+}

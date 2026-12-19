@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 )
 
 type Project struct {
@@ -22,11 +21,18 @@ func (s *Store) initProjects() error {
 		return err
 	}
 	_, err := s.db.Exec(`INSERT INTO mock_projects(id,name,original)
- SELECT ?, 'Default project', 1 WHERE NOT EXISTS (SELECT 1 FROM mock_projects)`, uuid.NewString())
+ SELECT ?, 'Default project', 1 WHERE NOT EXISTS (SELECT 1 FROM mock_projects)`, newProjectID())
 	if err != nil {
 		return err
 	}
-	if err = s.db.QueryRow("SELECT id FROM mock_projects WHERE original=1").Scan(&s.projectID); err != nil {
+	if err = s.db.QueryRow("SELECT id FROM mock_projects WHERE original=1 ORDER BY rowid LIMIT 1").Scan(&s.projectID); errors.Is(err, sql.ErrNoRows) {
+		if err = s.db.QueryRow("SELECT id FROM mock_projects ORDER BY rowid LIMIT 1").Scan(&s.projectID); err != nil {
+			return err
+		}
+		if _, err = s.db.Exec("UPDATE mock_projects SET original=CASE WHEN id=? THEN 1 ELSE 0 END", s.projectID); err != nil {
+			return err
+		}
+	} else if err != nil {
 		return err
 	}
 	if err := s.migrateProjectColumns(); err != nil {
@@ -350,7 +356,7 @@ func (s *Store) SaveProject(id, name string) (Project, error) {
 	}
 	project := Project{ID: id, Name: name}
 	if id == "" {
-		project.ID = uuid.NewString()
+		project.ID = newProjectID()
 		_, err := s.db.Exec("INSERT INTO mock_projects(id,name) VALUES(?,?)", project.ID, name)
 		return project, err
 	}
@@ -401,13 +407,12 @@ func (s *Server) deleteProject(c *gin.Context) {
 		c.JSON(409, gin.H{"error": "At least one project must remain"})
 		return
 	}
-	var exists int
-	if err = tx.QueryRow("SELECT COUNT(*) FROM mock_projects WHERE id=?", id).Scan(&exists); err != nil {
-		projectError(c, err)
-		return
-	}
-	if exists == 0 {
+	var original int
+	if err = tx.QueryRow("SELECT original FROM mock_projects WHERE id=?", id).Scan(&original); errors.Is(err, sql.ErrNoRows) {
 		c.JSON(404, gin.H{"error": "Project not found"})
+		return
+	} else if err != nil {
+		projectError(c, err)
 		return
 	}
 	if _, err = tx.Exec("DELETE FROM mock_endpoints WHERE project_id=?", id); err != nil {
@@ -429,6 +434,17 @@ func (s *Server) deleteProject(c *gin.Context) {
 	if _, err = tx.Exec("DELETE FROM mock_projects WHERE id=?", id); err != nil {
 		projectError(c, err)
 		return
+	}
+	if original != 0 {
+		var replacementID string
+		if err = tx.QueryRow("SELECT id FROM mock_projects ORDER BY rowid LIMIT 1").Scan(&replacementID); err != nil {
+			projectError(c, err)
+			return
+		}
+		if _, err = tx.Exec("UPDATE mock_projects SET original=1 WHERE id=?", replacementID); err != nil {
+			projectError(c, err)
+			return
+		}
 	}
 	if err = tx.Commit(); err != nil {
 		projectError(c, err)

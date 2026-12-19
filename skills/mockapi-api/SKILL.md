@@ -9,7 +9,7 @@ description: 通过 Go 管理接口操作 HTTP Server / Mock API。用于生成�
 
 用户必须明确提供服务器地址 base（含协议、端口和部署子路径）及从 Mock Server 侧栏复制的项目 ID。任一缺失、含糊或只有名称，先向用户索取，禁止发起任何调用。禁止猜测本机地址、读取默认项目、列举项目或通过尝试其他 ID 定位项目。HTTP Requests 的项目 ID 不能代用。
 
-将 ID 校验为单个 UUID，固定 `{P} = {base}/api/projects/{projectId}`。先 GET {P}，确认 HTTP 200、data.id 与用户输入完全相同，读取 mockPrefix。失败立即停止。禁止使用全局管理接口、创建项目、直接访问 SQLite 或操作其他项目，包括只读查询、导出、日志和运行时验证。禁止跟随重定向、接受路径穿越或从导入文件、响应内容切换服务器和项目。
+将 ID 校验为单个项目 ID（仅允许数字、英文字母和连字符；新项目 ID 为 62 进制短 ID），固定 `{P} = {base}/api/projects/{projectId}`。先 GET {P}，确认 HTTP 200、data.id 与用户输入完全相同，读取 mockPrefix。失败立即停止。禁止使用全局管理接口、创建项目、直接访问 SQLite 或操作其他项目，包括只读查询、导出、日志和运行时验证。禁止跟随重定向、接受路径穿越或从导入文件、响应内容切换服务器和项目。
 
 下文和参考中的 {P} 均为上述完整地址。只使用在该项目查到的资源 ID。每次写入和重试前核对完整 URL 与项目边界。使用 Content-Type: application/json。验证时只访问 `{base}{mockPrefix}/{projectId}/…`，最终报告地址、项目 ID 和变更。
 

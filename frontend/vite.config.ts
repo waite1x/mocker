@@ -28,8 +28,8 @@ export default defineConfig(({ mode }) => {
       host: "0.0.0.0",
       port: 5173,
       proxy: {
-        [proxyPath(`${basePath}/api`)]: "http://127.0.0.1:3000",
-        [proxyPath(`${basePath}${mockPrefix}`)]: "http://127.0.0.1:3000",
+        [proxyPath(`${basePath}/api`)]: { target: "http://127.0.0.1:3000", changeOrigin: false },
+        [proxyPath(`${basePath}${mockPrefix}`)]: { target: "http://127.0.0.1:3000", changeOrigin: false },
       },
     },
   };

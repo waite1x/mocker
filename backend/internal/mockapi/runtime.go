@@ -7,24 +7,46 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 )
 
-var runtimeCORS = map[string]string{
-	"Access-Control-Allow-Origin":  "*",
-	"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
-	"Access-Control-Allow-Headers": "*",
-	"Access-Control-Max-Age":       "86400",
+const (
+	runtimeCORSAllowMethods = "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS"
+	runtimeCORSAllowHeaders = "Accept, Authorization, Content-Type, X-Requested-With"
+)
+
+func runtimeCORSMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		origin := c.GetHeader("Origin")
+		if origin == "" {
+			c.Header("Access-Control-Allow-Origin", "*")
+		} else {
+			c.Header("Access-Control-Allow-Origin", origin)
+			c.Header("Access-Control-Allow-Credentials", "true")
+		}
+		c.Header("Access-Control-Allow-Methods", runtimeCORSAllowMethods)
+		allowHeaders := strings.TrimSpace(c.GetHeader("Access-Control-Request-Headers"))
+		if allowHeaders == "" {
+			allowHeaders = runtimeCORSAllowHeaders
+		}
+		c.Header("Access-Control-Allow-Headers", allowHeaders)
+		c.Header("Access-Control-Max-Age", "86400")
+
+		vary := "Origin"
+		if c.Request.Method == http.MethodOptions {
+			vary += ", Access-Control-Request-Method, Access-Control-Request-Headers"
+		}
+		c.Writer.Header().Add("Vary", vary)
+		c.Next()
+	}
 }
 
 func (s *Server) runtime(c *gin.Context) {
 	started := time.Now()
-	for key, value := range runtimeCORS {
-		c.Header(key, value)
-	}
 	method := strings.ToUpper(c.Request.Method)
 	mockPath := c.Param("path")
 	if mockPath == "" {
@@ -77,6 +99,8 @@ func (s *Server) runtime(c *gin.Context) {
 		for key, value := range variant.ResponseHeaders {
 			c.Header(key, value)
 		}
+		normalizeRuntimeCORS(c)
+		exposeRuntimeResponseHeaders(c, variant.ResponseHeaders)
 		if c.Writer.Header().Get("Content-Type") == "" {
 			c.Header("Content-Type", responseContentType(variant))
 		}
@@ -112,6 +136,35 @@ func (s *Server) runtime(c *gin.Context) {
 	}
 	log := RequestLog{Method: method, Path: mockPath + queryString(c), Status: status, MatchedRuleID: matchedID, MatchedRuleName: matchedName, DurationMs: int(time.Since(started).Milliseconds())}
 	_ = s.store.AddRequestLog(log)
+}
+
+func normalizeRuntimeCORS(c *gin.Context) {
+	if c.Writer.Header().Get("Access-Control-Allow-Origin") == "*" {
+		c.Writer.Header().Del("Access-Control-Allow-Credentials")
+	}
+}
+
+func exposeRuntimeResponseHeaders(c *gin.Context, responseHeaders map[string]string) {
+	if c.Writer.Header().Get("Access-Control-Expose-Headers") != "" {
+		return
+	}
+
+	seen := map[string]struct{}{"content-disposition": {}}
+	exposed := []string{"Content-Disposition"}
+	for name := range responseHeaders {
+		canonical := http.CanonicalHeaderKey(strings.TrimSpace(name))
+		key := strings.ToLower(canonical)
+		if canonical == "" || strings.HasPrefix(key, "access-control-") {
+			continue
+		}
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = struct{}{}
+		exposed = append(exposed, canonical)
+	}
+	sort.Strings(exposed)
+	c.Header("Access-Control-Expose-Headers", strings.Join(exposed, ", "))
 }
 
 func responseContentType(variant *Variant) string {
