@@ -157,11 +157,15 @@ func TestNativeWorkspace(t *testing.T) {
 	click("添加字段")
 	window.Resize(900, 600)
 	previewWindow(t, window, "variables")
-	click("保存")
+	previewWindow(t, window, "unsaved-environment")
 	click("Development")
 	var activeEnv string
 	if err := project.ReadWorkspace("active-environment", &activeEnv); err != nil || activeEnv == "" {
 		t.Fatalf("missing environment selection: %v", err)
+	}
+	var savedEnvironments []environment
+	if err := project.ReadWorkspace("environments", &savedEnvironments); err != nil || len(savedEnvironments) != 2 || len(savedEnvironments[1].Variables) != 1 {
+		t.Fatalf("unsaved environment changes were lost: %+v %v", savedEnvironments, err)
 	}
 	window.Resize(1220, 820)
 	click("帮助")

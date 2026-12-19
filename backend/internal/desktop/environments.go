@@ -160,30 +160,38 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 		return
 	}
 	revision := ui.NewSignal(0)
-	persist := func(next []environment, selected string) {
+	persist := func(next []environment, selected string) bool {
 		if err := store.WriteWorkspace("environments", next); err != nil {
 			message.Set(err.Error())
-			return
+			return false
 		}
 		list = next
 		active = selected
 		if err := store.WriteWorkspace("active-environment", active); err != nil {
 			message.Set(err.Error())
-			return
+			return false
 		}
 		message.Set(tr("环境已保存"))
 		revision.Update(func(value int) int { return value + 1 })
+		return true
 	}
+	saveCurrent := func() bool { return true }
 	ui.DynamicOn(revision.Get, func(int) {
 		selected := ui.NewSignal(active)
 		ui.Toolbar(func() {
 			ui.Text(tr("环境")).Style(layout.FontSize(20))
 			ui.Spacer()
 			ui.Button(tr("新增环境")).OnClick(func() {
+				if !saveCurrent() {
+					return
+				}
 				item := environment{uuid.NewString(), tr("新环境"), []pair{}, "server"}
 				persist(append(list, item), item.ID)
 			})
 			ui.Button(tr("导入环境")).OnClick(func() {
+				if !saveCurrent() {
+					return
+				}
 				importEnvironment(message, func(item environment) { persist(append(list, item), item.ID) })
 			})
 		}).Style(layout.Width(layout.Fill))
@@ -193,6 +201,10 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 					ui.SidebarItem(item.ID, settingsIcon, item.Name).Children(func() { ui.Badge(fmt.Sprint(len(item.Variables))) })
 				}
 			}).OnChange(func() {
+				if !saveCurrent() {
+					selected.Set(active)
+					return
+				}
 				active = selected.Peek()
 				if err := store.WriteWorkspace("active-environment", active); err != nil {
 					message.Set(err.Error())
@@ -209,9 +221,40 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 						if item.SendLocation == "" {
 							location.Set("server")
 						}
+						saved := item
+						saved.SendLocation = location.Peek()
+						current := func() environment { return environment{id, name.Get(), variables.Get(), location.Get()} }
+						save := func() bool {
+							nextItem := current()
+							if reflect.DeepEqual(saved, nextItem) {
+								return true
+							}
+							if strings.TrimSpace(nextItem.Name) == "" {
+								message.Set(tr("请输入环境名称"))
+								return false
+							}
+							next := append([]environment{}, list...)
+							next[index] = nextItem
+							if !persist(next, id) {
+								return false
+							}
+							saved = nextItem
+							return true
+						}
+						saveCurrent = save
 						ui.Toolbar(func() {
 							ui.Text(tr("环境变量")).Style(layout.FontSize(18))
 							ui.Spacer()
+							ui.Dynamic(func() {
+								current := current()
+								dirty := !reflect.DeepEqual(saved, current)
+								if dirty {
+									ui.Badge(tr("未保存更改"))
+								} else {
+									ui.Badge(tr("已保存"))
+								}
+								ui.PrimaryButton(tr("保存")).Disabled(!dirty).OnClick(func() { save() })
+							})
 							ui.Button(tr("导出 Postman 环境")).OnClick(func() {
 								saveJSON(message, "environment.postman_environment.json", map[string]any{"name": name.Get(), "sendLocation": location.Get(), "values": variables.Get(), "_postman_variable_scope": "environment"})
 							})
@@ -221,15 +264,6 @@ func environments(store *mockapi.Store, message *ui.Signal[string]) {
 							ui.Text(tr("Web 发送位置"))
 							ui.SelectNamed(location, []string{"server", "browser"}, func(value string) string {
 								return map[string]string{"server": tr("服务端"), "browser": tr("浏览器")}[value]
-							})
-							ui.PrimaryButton(tr("保存")).OnClick(func() {
-								if strings.TrimSpace(name.Get()) == "" {
-									message.Set(tr("请输入环境名称"))
-									return
-								}
-								next := append([]environment{}, list...)
-								next[index] = environment{id, name.Get(), variables.Get(), location.Get()}
-								persist(next, id)
 							})
 						})
 						ui.Divider()
