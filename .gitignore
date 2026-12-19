@@ -22,6 +22,9 @@
 
 # production
 /build
+/release
+/backend/dist/
+.mygo/
 
 # misc
 .DS_Store

@@ -1,0 +1,15 @@
+{
+  "name": "Mock API Studio",
+  "slug": "mock-api-studio",
+  "identifier": "com.waite1x.mocker",
+  "version": "0.1.0",
+  "copyright": "Copyright © 2026 waite1x",
+  "publisher": "waite1x",
+  "main": "./cmd/desktop",
+  "out": "dist",
+  "linux": {
+    "maintainer": "waite1x",
+    "comment": "Mock API Studio desktop application",
+    "categories": ["Development", "Utility"]
+  }
+}

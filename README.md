@@ -44,6 +44,24 @@ docker compose up --build -d
 
 Open `http://localhost:3000`. Compose stores the SQLite database in the persistent `mock-api-data` volume. To stop the service while keeping its data, run `docker compose down`. To change the host port, set `PORT` in `.env`. `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH` are build-time settings; set them in `.env` and rebuild with `docker compose up --build -d` after changing either value.
 
+## Release builds
+
+Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.github/workflows/release.yml`. The workflow builds the MyGo native desktop app from `backend/mygo.json` with the CLI version pinned by `backend/go.mod`, passes the tag version with `mygo build -version`, uploads the release assets to a GitHub Release, and pushes a multi-architecture Docker image to Docker Hub.
+
+| Platform | Architectures | Installers | Portable archive |
+| --- | --- | --- | --- |
+| macOS | `arm64`, `amd64` | `.dmg` | `mock-api-studio-<version>-macos-<arch>.zip` |
+| Windows | `amd64`, `arm64` | NSIS `mock-api-studio-setup-<version>-<arch>.exe` | `mock-api-studio-<version>-windows-<arch>.zip` |
+| Linux | `amd64`, `arm64` | `.deb`, `.rpm`, and MyGo `.tar.gz` | `mock-api-studio-<version>-linux-<arch>.zip` |
+
+The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile` and pushes version, `major.minor`, and `latest` tags for stable releases, plus `sha-<short>` tags. Configure these repository settings before the first tag push:
+
+- Secret `DOCKERHUB_USERNAME`: Docker Hub account name.
+- Secret `DOCKERHUB_TOKEN`: Docker Hub access token with read and write permission.
+- Optional variable `DOCKERHUB_REPOSITORY`: image name without the registry, for example `waite1x/mock-api-studio`. It defaults to `<DOCKERHUB_USERNAME>/mock-api-studio`.
+
+Desktop builds use MyGo's ad-hoc macOS signing and unsigned Windows defaults until code-signing settings and certificates are added.
+
 ## Configuration
 
 | Variable | Default | Notes |
