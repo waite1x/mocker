@@ -27,7 +27,9 @@ case "$goos" in
     archive="$release_dir/reqmocker-$version-macos-$goarch.tar.gz"
     tar -C "$dist_dir" -czf "$archive" "$binary"
     pkg_root="$stage/pkg-root"
-    install -D -m 0755 "$dist_dir/$binary" "$pkg_root/usr/local/bin/reqmocker"
+    mkdir -p "$pkg_root/usr/local/bin"
+    cp "$dist_dir/$binary" "$pkg_root/usr/local/bin/reqmocker"
+    chmod 0755 "$pkg_root/usr/local/bin/reqmocker"
     pkgbuild --root "$pkg_root" --identifier com.waite1x.mocker.server \
       --version "$version" --install-location / \
       "$release_dir/reqmocker-$version-macos-$goarch.pkg"
