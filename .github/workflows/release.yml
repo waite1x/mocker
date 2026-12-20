@@ -53,11 +53,13 @@ jobs:
               --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
           fi
 
-  desktop:
+  server:
     needs:
       - prepare
       - draft-release
-    name: Desktop ${{ matrix.target }}
+    name: Server ${{ matrix.target }}
+    env:
+      APP_SLUG: reqmocker
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -75,29 +77,40 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Install packaging tools
-        if: runner.os == 'Linux'
-        shell: bash
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Build web frontend
+        run: pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
+      - name: Install server packaging tools
+        if: matrix.goos != 'darwin'
         run: |
           sudo apt-get update
           packages=(zip)
-          if [[ "${{ matrix.goos }}" == "windows" ]]; then
-            packages+=(nsis)
-          fi
+          if [[ "${{ matrix.goos }}" == "windows" ]]; then packages+=(nsis); fi
           sudo apt-get install -y "${packages[@]}"
-      - name: Build with MyGo
+      - name: Build server
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          go -C backend tool mygo build \
-            -platform "${{ matrix.goos }}/${{ matrix.goarch }}" \
-            -version "$VERSION"
-      - name: Package installers and zip
-        run: bash scripts/package-release.sh "${{ matrix.goos }}" "${{ matrix.goarch }}" "${{ needs.prepare.outputs.version }}"
+          mkdir -p backend/web/dist backend/dist
+          cp -R frontend/dist/. backend/web/dist/
+          extension=""
+          if [[ "${{ matrix.goos }}" == "windows" ]]; then extension=".exe"; fi
+          CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
+            go -C backend build -trimpath -ldflags="-s -w" \
+            -o "dist/reqmocker$extension" ./cmd/server
+      - name: Package server archives and installers
+        run: bash scripts/package-server-release.sh "${{ matrix.goos }}" "${{ matrix.goarch }}" "${{ needs.prepare.outputs.version }}"
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ env.APP_SLUG }}-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          name: reqmocker-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
           path: release/*
           if-no-files-found: error
       - name: Upload to draft release
@@ -158,7 +171,7 @@ jobs:
   publish:
     needs:
       - prepare
-      - desktop
+      - server
       - docker
     runs-on: ubuntu-latest
     steps:

@@ -49,13 +49,13 @@ Open `http://localhost:3000`. Compose stores the SQLite database in the persiste
 
 ## Release builds
 
-Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.github/workflows/release.yml`. The workflow builds the MyGo native desktop app from `backend/mygo.json` with the CLI version pinned by `backend/go.mod`, passes the tag version with `mygo build -version`, uploads the release assets to a GitHub Release, and pushes a multi-architecture Docker image to Docker Hub.
+Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.github/workflows/release.yml`. The workflow builds the server and embedded web frontend for each supported platform, uploads server packages and archives to a GitHub Release, and pushes a multi-architecture Docker image to Docker Hub.
 
 | Platform | Architectures | Installers | Portable archive |
 | --- | --- | --- | --- |
-| macOS | `arm64`, `amd64` | `.dmg` | `reqmocker-<version>-macos-<arch>.zip` |
-| Windows | `amd64`, `arm64` | NSIS `reqmocker-setup-<version>-<arch>.exe` | `reqmocker-<version>-windows-<arch>.zip` |
-| Linux | `amd64`, `arm64` | `.deb`, `.rpm`, and MyGo `.tar.gz` | `reqmocker-<version>-linux-<arch>.zip` |
+| macOS | `amd64`, `arm64` | `.pkg` | `reqmocker-<version>-macos-<arch>.tar.gz` |
+| Windows | `amd64`, `arm64` | `-setup.exe` | `reqmocker-<version>-windows-<arch>.zip` |
+| Linux | `amd64`, `arm64` | — | `reqmocker-<version>-linux-<arch>.tar.gz` |
 
 The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile` and pushes version, `major.minor`, and `latest` tags for stable releases, plus `sha-<short>` tags. Configure these repository settings before the first tag push:
 
@@ -63,7 +63,6 @@ The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile`
 - Secret `DOCKERHUB_TOKEN`: Docker Hub access token with read and write permission.
 - Optional variable `DOCKERHUB_REPOSITORY`: image name without the registry, for example `waite1x/reqmocker`. It defaults to `<DOCKERHUB_USERNAME>/reqmocker`.
 
-Desktop builds use MyGo's ad-hoc macOS signing and unsigned Windows defaults until code-signing settings and certificates are added.
 
 ## Configuration
 
