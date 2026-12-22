@@ -67,7 +67,7 @@ import { extractPathParameterNames, resolvePathParameters } from "@/lib/http-pat
 import { httpMethodBadge } from "@/lib/http-method-badge";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
-import { bundleOpenApi, type OpenApiImportSource } from "@/lib/openapi-import";
+import type { OpenApiImportSource } from "@/lib/openapi-import";
 
 type Pair = {
   id: string;
@@ -129,6 +129,7 @@ type ImportSummary = {
   added: number;
   updated: number;
   removed: number;
+  baseUrl?: string;
   changes: Record<"added" | "updated" | "removed", string[]>;
 };
 type ImportResult = ImportSummary & {
@@ -142,6 +143,11 @@ type ImportPreview = ImportSummary & {
   document: unknown;
   sourceUrl: string;
   auth?: OpenApiImportSource["basicAuth"];
+};
+
+type OpenAPIParseResult = {
+  document?: unknown;
+  missingReferences?: string[];
 };
 
 function importSnapshot(collection: Collection, folderId: string, sourceUrl: string, document: unknown) {
@@ -2046,7 +2052,33 @@ function ProjectRequestWorkspace() {
     if (source?.url)
       setOpenApiDialog({ collectionId: collection.id, folderId, url: source.url, basicAuth: source.basicAuth });
   }
-  function applyOpenApiImport(collection: Collection, result: ImportResult) {
+  function applyOpenApiImport(collection: Collection, result: ImportResult, baseUrl?: string) {
+    const currentEnvironment =
+      environments.find((environment) => environment.id === activeEnvironmentId) ?? environments[0];
+    if (!currentEnvironment?.variables.some((variable) => variable.key.trim() === "baseUrl")) {
+      const environment = currentEnvironment ?? {
+        id: makeId(),
+        name: "Development",
+        variables: [],
+        sendLocation: "server" as const,
+      };
+      const updatedEnvironment = {
+        ...environment,
+        variables: [
+          ...environment.variables,
+          { id: makeId(), enabled: true, key: "baseUrl", value: baseUrl ?? "", description: "" },
+        ],
+      };
+      const nextEnvironments = currentEnvironment
+        ? environments.map((item) => (item.id === currentEnvironment.id ? updatedEnvironment : item))
+        : [...environments, updatedEnvironment];
+      setEnvironments(nextEnvironments);
+      projectData.write("environments", nextEnvironments);
+      if (!currentEnvironment) {
+        setActiveEnvironmentId(updatedEnvironment.id);
+        projectData.write("active-environment", updatedEnvironment.id);
+      }
+    }
     const next = collections.some((item) => item.id === collection.id)
       ? collections.map((item) => (item.id === collection.id ? collection : item))
       : [...collections, collection];
@@ -3207,7 +3239,7 @@ function OpenApiImportDialog({
   collections: Collection[];
   locale: string;
   onClose: () => void;
-  onApply: (collection: Collection, result: ImportResult) => void;
+  onApply: (collection: Collection, result: ImportResult, baseUrl?: string) => void;
 }) {
   const text = labels[(locale in labels ? locale : "zh-CN") as keyof typeof labels];
   const [collectionId, setCollectionId] = useState(initialCollectionId ?? collections[0]?.id ?? "");
@@ -3280,26 +3312,40 @@ function OpenApiImportDialog({
         sourceUrl = url.trim();
         source = await fetchOpenApiDocument(sourceUrl, sourceUrl);
       }
-      const referenceBaseUrl =
-        folderFiles.length && file
+      const documentBaseUrl = file
+        ? folderFiles.length
           ? new URL(file.webkitRelativePath || file.name, "https://openapi.local/").href
-          : sourceUrl;
-      const loadReference = async (referenceUrl: string) => {
-        if (folderFiles.length) {
+          : ""
+        : sourceUrl;
+      const referenceDocuments: Record<string, string> = {};
+      let document: unknown;
+      for (let attempts = 0; attempts <= 64; attempts++) {
+        const parsed = await api<OpenAPIParseResult>("/api/http/openapi/parse", {
+          method: "POST",
+          body: JSON.stringify({ sourceDocument: source, documentBaseUrl, referenceDocuments }),
+        });
+        if (parsed.document) {
+          document = parsed.document;
+          break;
+        }
+        const missing = parsed.missingReferences ?? [];
+        if (!missing.length) throw new Error(text.openApiInvalid);
+        await Promise.all(missing.map(async (referenceUrl) => {
           const parsedReference = new URL(referenceUrl);
-          if (parsedReference.origin === "https://openapi.local") {
+          if (file && folderFiles.length && parsedReference.origin === "https://openapi.local") {
             const relativePath = decodeURIComponent(parsedReference.pathname.slice(1));
             const referencedFile = folderFiles.find(
               (item) => (item.webkitRelativePath || item.name).replace(/\\/g, "/") === relativePath,
             );
             if (!referencedFile)
               throw new Error(`Referenced file was not included in the selected folder: ${relativePath}`);
-            return referencedFile.text();
+            referenceDocuments[referenceUrl] = await referencedFile.text();
+            return;
           }
-        }
-        return fetchOpenApiDocument(referenceUrl, sourceUrl);
-      };
-      const document = await bundleOpenApi(source, referenceBaseUrl, loadReference);
+          referenceDocuments[referenceUrl] = await fetchOpenApiDocument(referenceUrl, sourceUrl);
+        }));
+        if (attempts === 64) throw new Error("Too many external OpenAPI documents");
+      }
       const auth =
         sourceUrl && basicAuthEnabled ? { username: basicUsername, password: basicPassword } : undefined;
       const diff = await api<ImportSummary>("/api/http/openapi/import", {
@@ -3354,7 +3400,7 @@ function OpenApiImportDialog({
         body: JSON.stringify(importSnapshot(collection, folderId, preview.sourceUrl, preview.document)),
       });
       if (current !== buildPreviewId.current) return;
-      onApply(applyImportResult(collection, folderId, preview, result), result);
+      onApply(applyImportResult(collection, folderId, preview, result), result, result.baseUrl ?? preview.baseUrl);
     } catch (reason) {
       if (current === buildPreviewId.current)
         setError(reason instanceof Error ? reason.message : text.openApiInvalid);

@@ -28,6 +28,7 @@ type OpenAPIInput struct {
 
 type OpenAPIResult struct {
 	Requests       []apiObject         `json:"requests"`
+	BaseURL        string              `json:"baseUrl,omitempty"`
 	Folders        []OpenAPIFolder     `json:"folders"`
 	RemovedFolders []string            `json:"removedFolderIds"`
 	Managed        []string            `json:"managedFolderIds"`
@@ -147,11 +148,19 @@ func SyncOpenAPI(input OpenAPIInput) (*OpenAPIResult, error) {
 		key := method + " " + strings.TrimRight(address, "/")
 		byURL[key] = item
 		if str(item["openApiIdentity"]) == "" {
-			pathKey := method + " " + requestPath(address)
-			if _, exists := byPath[pathKey]; exists {
-				byPath[pathKey] = nil
-			} else {
-				byPath[pathKey] = item
+			path := requestPath(address)
+			for candidate := path; candidate != ""; {
+				pathKey := method + " " + candidate
+				if _, exists := byPath[pathKey]; exists {
+					byPath[pathKey] = nil
+				} else {
+					byPath[pathKey] = item
+				}
+				separator := strings.Index(candidate[1:], "/")
+				if separator < 0 {
+					break
+				}
+				candidate = candidate[separator+1:]
 			}
 		}
 		order, _ := item["order"].(float64)
@@ -184,7 +193,14 @@ func SyncOpenAPI(input OpenAPIInput) (*OpenAPIResult, error) {
 			if operation == nil || operation["$ref"] != nil {
 				return nil, errors.New("Invalid OpenAPI operation")
 			}
-			request, schema := operationTemplate(doc, path, operation, strings.ToUpper(verb), route, input.SourceURL)
+			request, schema, baseURL := operationTemplate(doc, path, operation, strings.ToUpper(verb), route, input.SourceURL)
+			if baseURL != "" && !baseURLVariable.MatchString(baseURL) {
+				if result.BaseURL == "" {
+					result.BaseURL = baseURL
+				} else if result.BaseURL != baseURL {
+					request["url"] = baseURL + route
+				}
+			}
 			tag := str(head(operation["tags"]))
 			folder := ensureFolder(tagParents[tag] + "/" + tag)
 			if folder != "" {

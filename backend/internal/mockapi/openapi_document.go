@@ -10,6 +10,7 @@ import (
 )
 
 var bracketParameter = regexp.MustCompile(`\{[^{}]+\}`)
+var baseURLVariable = regexp.MustCompile(`(?i)\{\{\s*baseurl\s*\}\}`)
 
 type apiObject = map[string]any
 
@@ -124,6 +125,12 @@ func serverBase(doc, path, operation apiObject, source string) string {
 	}
 	server := object(first(head(operation["servers"]), head(path["servers"]), head(doc["servers"])))
 	base := str(server["url"])
+	for name, rawVariable := range object(server["variables"]) {
+		defaultValue := str(object(rawVariable)["default"])
+		if defaultValue != "" {
+			base = strings.ReplaceAll(base, "{"+name+"}", defaultValue)
+		}
+	}
 	if base == "" {
 		return resolveBase("")
 	}
@@ -216,7 +223,7 @@ func apiPair(key string, definition apiObject, sample any) apiObject {
 	return apiObject{"key": key, "value": scalar(sample), "description": str(definition["description"]), "fieldType": "text", "required": definition["required"] == true, "valueType": str(schema["type"]), "enum": schema["enum"], "enabled": true}
 }
 
-func operationTemplate(doc, path, op apiObject, method, route, source string) (apiObject, apiObject) {
+func operationTemplate(doc, path, op apiObject, method, route, source string) (apiObject, apiObject, string) {
 	identity := method + " " + route
 	name := str(op["summary"])
 	if name == "" {
@@ -331,8 +338,13 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 			request["pathParams"] = append(list(request["pathParams"]), pair)
 		}
 	}
-	request["url"] = serverBase(doc, path, op, source) + route
-	return request, requestBody(request, content)
+	serverURL := serverBase(doc, path, op, source)
+	requestBase := serverURL
+	if !baseURLVariable.MatchString(requestBase) {
+		requestBase = "{{baseUrl}}"
+	}
+	request["url"] = requestBase + route
+	return request, requestBody(request, content), serverURL
 }
 
 func requestPath(address string) string {

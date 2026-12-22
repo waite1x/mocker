@@ -2,8 +2,6 @@ services:
   mock-api:
     build:
       context: .
-      args:
-        MOCK_API_PREFIX: ${MOCK_API_PREFIX:-/mock}
     ports:
       - "${PORT:-3000}:3000"
     environment:

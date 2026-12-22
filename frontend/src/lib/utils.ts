@@ -1,5 +1,8 @@
 export function mockPrefix() {
-  const segments = (import.meta.env.VITE_MOCK_API_PREFIX ?? "/mock").split("/").filter(Boolean);
+  const configuredPrefix = typeof document === "undefined"
+    ? undefined
+    : document.querySelector<HTMLMetaElement>("meta[data-mock-api-prefix]")?.content;
+  const segments = (configuredPrefix ?? "/mock").split("/").filter(Boolean);
   return segments.length ? `/${segments.join("/")}` : "/mock";
 }
 

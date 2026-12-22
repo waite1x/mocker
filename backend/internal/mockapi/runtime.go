@@ -219,7 +219,7 @@ func serveEmbedded(c *gin.Context, files http.FileSystem, requestPath string) {
 	c.DataFromReader(http.StatusOK, info.Size(), contentType, file, nil)
 }
 
-func serveIndex(c *gin.Context, files http.FileSystem, basePath string) {
+func serveIndex(c *gin.Context, files http.FileSystem, basePath, mockPrefix string) {
 	file, err := files.Open("index.html")
 	if err != nil {
 		c.String(http.StatusServiceUnavailable, "Frontend build is missing; run pnpm build:web first")
@@ -231,26 +231,41 @@ func serveIndex(c *gin.Context, files http.FileSystem, basePath string) {
 		c.String(http.StatusInternalServerError, "Could not read frontend index")
 		return
 	}
-	baseHref := html.EscapeString((&url.URL{Path: basePath + "/"}).EscapedPath())
 	index := string(content)
-	if marker := strings.Index(index, "data-web-sub-path"); marker >= 0 {
-		start := strings.LastIndex(index[:marker], "<base")
-		if start >= 0 {
-			if endOffset := strings.IndexByte(index[marker:], '>'); endOffset >= 0 {
-				end := marker + endOffset + 1
-				tag := index[start:end]
-				if hrefStart := strings.Index(tag, `href="`); hrefStart >= 0 {
-					hrefStart += len(`href="`)
-					if hrefEndOffset := strings.IndexByte(tag[hrefStart:], '"'); hrefEndOffset >= 0 {
-						hrefEnd := hrefStart + hrefEndOffset
-						tag = tag[:hrefStart] + baseHref + tag[hrefEnd:]
-						index = index[:start] + tag + index[end:]
-					}
-				}
-			}
-		}
-	}
+	baseHref := html.EscapeString((&url.URL{Path: basePath + "/"}).EscapedPath())
+	mockPrefix = html.EscapeString((&url.URL{Path: mockPrefix}).EscapedPath())
+	index = replaceIndexAttribute(index, "data-web-sub-path", "href", baseHref)
+	index = replaceIndexAttribute(index, "data-mock-api-prefix", "content", mockPrefix)
 	content = []byte(index)
 	c.Header("Cache-Control", "no-cache")
 	c.Data(http.StatusOK, "text/html; charset=utf-8", content)
+}
+
+func replaceIndexAttribute(index, marker, attribute, value string) string {
+	markerIndex := strings.Index(index, marker)
+	if markerIndex < 0 {
+		return index
+	}
+	tagStart := strings.LastIndex(index[:markerIndex], "<")
+	if tagStart < 0 {
+		return index
+	}
+	tagEndOffset := strings.IndexByte(index[markerIndex:], '>')
+	if tagEndOffset < 0 {
+		return index
+	}
+	tagEnd := markerIndex + tagEndOffset + 1
+	tag := index[tagStart:tagEnd]
+	attributeStart := strings.Index(tag, attribute+`="`)
+	if attributeStart < 0 {
+		return index
+	}
+	valueStart := attributeStart + len(attribute) + 2
+	valueEndOffset := strings.IndexByte(tag[valueStart:], '"')
+	if valueEndOffset < 0 {
+		return index
+	}
+	valueEnd := valueStart + valueEndOffset
+	tag = tag[:valueStart] + value + tag[valueEnd:]
+	return index[:tagStart] + tag + index[tagEnd:]
 }

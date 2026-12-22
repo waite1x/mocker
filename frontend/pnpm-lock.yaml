@@ -41,9 +41,6 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
-      yaml:
-        specifier: ^2.9.1
-        version: 2.9.1
     devDependencies:
       '@tailwindcss/vite':
         specifier: ^4.3.5

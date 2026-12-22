@@ -59,6 +59,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	api.PUT("/settings/:key", s.putAppSetting)
 	api.POST("/http/execute", s.executeHttpRequest)
 	api.POST("/http/openapi/import", s.importOpenAPI)
+	api.POST("/http/openapi/parse", s.parseOpenAPI)
 	api.GET("/projects", s.listProjects)
 	api.POST("/projects", s.saveProject)
 	api.DELETE("/projects/:projectId", s.deleteProject)
@@ -109,7 +110,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	if config.BasePath != "" {
 		router.GET(config.BasePath, func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, config.BasePath+"/") })
 	}
-	router.GET(config.BasePath+"/", func(c *gin.Context) { serveIndex(c, staticFS, config.BasePath) })
+	router.GET(config.BasePath+"/", func(c *gin.Context) { serveIndex(c, staticFS, config.BasePath, config.MockPrefix) })
 	router.NoRoute(func(c *gin.Context) {
 		requestPath := c.Request.URL.Path
 		base := config.BasePath
@@ -124,7 +125,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 			return
 		}
-		serveIndex(c, staticFS, config.BasePath)
+		serveIndex(c, staticFS, config.BasePath, config.MockPrefix)
 	})
 	return router
 }

@@ -15,9 +15,6 @@ export default defineConfig(({ command, mode }) => {
   const mockPrefix = normalize(env.VITE_MOCK_API_PREFIX ?? env.MOCK_API_PREFIX ?? "/mock") || "/mock";
   return {
     base: command === "serve" ? (webSubPath ? `${webSubPath}/` : "/") : "./",
-    define: {
-      "import.meta.env.VITE_MOCK_API_PREFIX": JSON.stringify(mockPrefix),
-    },
     plugins: [
       react(),
       tailwindcss(),
@@ -28,6 +25,9 @@ export default defineConfig(({ command, mode }) => {
           return html.replace(
             /(<base\b[^>]*\bhref=")[^"]*("[^>]*\bdata-web-sub-path\b[^>]*>)/,
             (_match, prefix: string, suffix: string) => `${prefix}${href}${suffix}`,
+          ).replace(
+            /<meta\b[^>]*\bdata-mock-api-prefix\b[^>]*>/,
+            (tag) => tag.replace(/\bcontent="[^"]*"/, `content="${mockPrefix}"`),
           );
         },
       },

@@ -45,7 +45,7 @@ Build and start the production container with Docker Compose:
 docker compose up --build -d
 ```
 
-Open `http://localhost:3000`. Compose stores the SQLite database in the persistent `mock-api-data` volume. To stop the service while keeping its data, run `docker compose down`. To change the host port, set `PORT` in `.env`. `MOCK_API_PREFIX` is a build-time setting; set it in `.env` and rebuild with `docker compose up --build -d` after changing it. Set `WEB_SUB_PATH` in `.env` to serve the app under a path such as `/tools/mock`; this value is read when the container starts, so changing it does not require a rebuild.
+Open `http://localhost:3000`. Compose stores the SQLite database in the persistent `mock-api-data` volume. To stop the service while keeping its data, run `docker compose down`. To change the host port, set `PORT` in `.env`. Set `MOCK_API_PREFIX` and `WEB_SUB_PATH` in `.env` to configure the mock route and serve the app under a path such as `/tools/mock`; both values are read when the container starts, so changing either does not require a rebuild.
 
 ## Release builds
 
@@ -71,13 +71,13 @@ The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile`
 | `PORT` | `3000` | Listening port used by the Go server. |
 | `HOSTNAME` | `0.0.0.0` | Listening address. |
 | `REQMOCKER_HOST` | empty | Listening address override. The tray build defaults to `127.0.0.1` for local access. |
-| `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. Set it before building the frontend bundle. |
+| `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. Read at server startup; copied API URLs use the runtime value. |
 | `WEB_SUB_PATH` | empty | Optional application subpath, for example `/tools/mock`. Read at server startup; no rebuild is needed. |
 | `DATABASE_PATH` | `data/mock-api.sqlite` | SQLite database file; relative paths are resolved from the working directory. Keep this file on persistent storage. |
 
 The application uses this single SQLite file for all projects, mock APIs, request logs, HTTP Request collections, environments, history, tabs, and application preferences. Projects are logical scopes within the database; HTTP Request sends traffic from the browser or server according to the selected environment. Existing browser-local HTTP Request data is not imported.
 
-For a subpath deployment, set `MOCK_API_PREFIX` before `pnpm build` and set `WEB_SUB_PATH` when starting the server. The web app and mock endpoint then use `<origin><base path>` and `<origin><base path><mock prefix>/{projectId}` respectively.
+For a subpath deployment, set `WEB_SUB_PATH` and `MOCK_API_PREFIX` when starting the server. The web app and mock endpoint then use `<origin><base path>` and `<origin><base path><mock prefix>/{projectId}` respectively.
 
 ## Features
 
@@ -96,7 +96,7 @@ For a subpath deployment, set `MOCK_API_PREFIX` before `pnpm build` and set `WEB
 
 In HTTP Request, open Collection actions → Import OpenAPI. Select a collection and target folder, then preview the changes before applying them. The browser downloads JSON or YAML and external references directly, regardless of the request execution setting. Remote servers must allow browser access through CORS. Local files and folders are also supported.
 
-OpenAPI path and server variables keep their `{name}` syntax instead of environment-variable syntax. Path variables are listed under Params → Path parameters, where their values can be edited and are substituted into the URL when a request is sent.
+Imported request URLs use the `{{baseUrl}}` environment variable. On the first import, its value is initialized from the first applicable OpenAPI server URL, including server-variable defaults. If the active environment already has `baseUrl`, its value is kept. Operations with a different server override keep their absolute URL. OpenAPI path variables keep their `{name}` syntax and are listed under Params → Path parameters.
 
 The browser sends the resolved JSON definition and the target request snapshot to `POST /api/http/openapi/import` for preview and application. The Go service returns the merge and change counts. Collections, environments, request history, and tabs are stored in the configured SQLite database. Request parameters, headers and bodies in the selected scope may contain sensitive values, so use a trusted backend.
 
@@ -125,7 +125,7 @@ Update legacy management URLs as shown below. Runtime URLs now include the proje
 - `GET /api/projects/:projectId/requests`: filters `search`, `method`, `status=success|error`, `page`, `limit`.
 - `DELETE /api/projects/:projectId/requests`: clear request history.
 - `GET /api/projects/:projectId/dashboard`, `GET /api/health`.
-- Runtime mocks are served under `MOCK_API_PREFIX/:projectId` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS`. Responses support cross-origin browser requests, including credentialed requests and preflight responses; custom mock response headers are exposed to browser clients.
+- Runtime mocks are served under `<WEB_SUB_PATH><MOCK_API_PREFIX>/:projectId` for `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD`, and `OPTIONS`. Responses support cross-origin browser requests, including credentialed requests and preflight responses; custom mock response headers are exposed to browser clients.
 
 ## Storage and deployment
 

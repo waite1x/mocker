@@ -7,8 +7,6 @@ RUN pnpm install --frozen-lockfile
 COPY frontend/ ./
 COPY backend/help/ /src/backend/help/
 
-ARG MOCK_API_PREFIX=/mock
-ENV MOCK_API_PREFIX=${MOCK_API_PREFIX}
 RUN pnpm build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend

@@ -2,7 +2,6 @@ package mockapi
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 )
 
@@ -42,7 +41,7 @@ func TestImportFolderSync(t *testing.T) {
 		t.Fatal(result.Folders)
 	}
 	user := result.Requests[1]
-	if user["id"] != "manual" || user["url"] != "https://new.test/users" {
+	if user["id"] != "manual" || user["url"] != "{{baseUrl}}/users" || result.BaseURL != "https://new.test" {
 		t.Fatal(user)
 	}
 	params := pairIndex(user["params"], false)
@@ -95,7 +94,7 @@ func TestImportSwaggerManualAndDefaults(t *testing.T) {
 	}
 }
 
-func TestImportPreservesOpenApiVariablesAndPathParams(t *testing.T) {
+func TestImportAddsBaseURLVariableAndPathParams(t *testing.T) {
 	var input OpenAPIInput
 	if err := json.Unmarshal([]byte(`{
 		"document": {
@@ -129,8 +128,8 @@ func TestImportPreservesOpenApiVariablesAndPathParams(t *testing.T) {
 	}
 	request := result.Requests[0]
 	address := str(request["url"])
-	if address != "https://{region}.example.com/{version}/users/{id}/orders/{orderId}" || strings.Contains(address, "{{") {
-		t.Fatalf("OpenAPI variables changed: %q", address)
+	if address != "{{baseUrl}}/users/{id}/orders/{orderId}" || result.BaseURL != "https://us.example.com/v1" {
+		t.Fatalf("base URL variable was not set: %q, base %q", address, result.BaseURL)
 	}
 	if request["description"] != "Order details" {
 		t.Fatalf("description lost: %q", request["description"])
@@ -168,7 +167,7 @@ func TestImportWithoutServerKeepsRelativeOpenApiPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	address := str(result.Requests[0]["url"])
-	if address != "/users/{id}" || strings.Contains(address, "{{") {
+	if address != "{{baseUrl}}/users/{id}" || result.BaseURL != "" {
 		t.Fatalf("unexpected fallback URL: %q", address)
 	}
 	params := pairIndex(result.Requests[0]["pathParams"], false)
@@ -196,12 +195,44 @@ func TestImportSwaggerKeepsPathVariable(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := result.Requests[0]
-	if str(request["url"]) != "https://api.example.org/v1/users/{id}" {
+	if str(request["url"]) != "{{baseUrl}}/users/{id}" || result.BaseURL != "https://api.example.org/v1" {
 		t.Fatalf("unexpected Swagger URL: %q", request["url"])
 	}
 	params := pairIndex(request["pathParams"], false)
 	if len(params) != 1 || params["id"]["value"] != "42" {
 		t.Fatalf("Swagger path parameter missing: %+v", params)
+	}
+}
+
+func TestImportDoesNotDuplicateExistingBaseURLVariable(t *testing.T) {
+	var input OpenAPIInput
+	if err := json.Unmarshal([]byte(`{"document":{"openapi":"3.0.3","servers":[{"url":"{{baseUrl}}/v1"}],"paths":{"/users":{"get":{}}}}}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	result, err := SyncOpenAPI(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Requests) != 1 || str(result.Requests[0]["url"]) != "{{baseUrl}}/v1/users" || result.BaseURL != "" {
+		t.Fatalf("existing baseUrl variable was duplicated: %+v", result)
+	}
+}
+
+func TestImportKeepsOperationServerOverrides(t *testing.T) {
+	var input OpenAPIInput
+	if err := json.Unmarshal([]byte(`{"document":{"openapi":"3.0.3","servers":[{"url":"https://default.test/v1"}],"paths":{"/one":{"get":{}},"/two":{"servers":[{"url":"https://special.test/api"}],"get":{}}}}}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	result, err := SyncOpenAPI(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := map[string]string{}
+	for _, request := range result.Requests {
+		requests[str(request["openApiIdentity"])] = str(request["url"])
+	}
+	if result.BaseURL != "https://default.test/v1" || requests["GET /one"] != "{{baseUrl}}/one" || requests["GET /two"] != "https://special.test/api/two" {
+		t.Fatalf("server URLs were not preserved: base=%q requests=%+v", result.BaseURL, requests)
 	}
 }
 
