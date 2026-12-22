@@ -186,7 +186,7 @@
   "settings": {
     "addConditional": "给接口添加一条独立的条件响应和 Header。",
     "apiTree": "管理 API 的文件夹、接口和响应条件树节点。",
-    "basePath": "应用部署子路径。前端打包时配置。",
+    "basePath": "应用部署子路径，通过服务启动时的 WEB_SUB_PATH 配置。",
     "checkService": "服务与 SQLite 可用性检查。",
     "currentValue": "当前值",
     "dashboardStats": "总览统计和最近请求。",

@@ -4,20 +4,19 @@ services:
       context: .
       args:
         MOCK_API_PREFIX: ${MOCK_API_PREFIX:-/mock}
-        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-}
     ports:
       - "${PORT:-3000}:3000"
     environment:
       HOSTNAME: 0.0.0.0
       PORT: 3000
       MOCK_API_PREFIX: ${MOCK_API_PREFIX:-/mock}
-      NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-}
+      WEB_SUB_PATH: ${WEB_SUB_PATH:-}
       DATABASE_PATH: /app/data/mock-api.sqlite
     volumes:
       - mock-api-data:/app/data
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider \"http://127.0.0.1:3000$${NEXT_PUBLIC_BASE_PATH}/api/health\" || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider \"http://127.0.0.1:3000$${WEB_SUB_PATH}/api/health\" || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

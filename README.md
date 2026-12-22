@@ -45,7 +45,7 @@ Build and start the production container with Docker Compose:
 docker compose up --build -d
 ```
 
-Open `http://localhost:3000`. Compose stores the SQLite database in the persistent `mock-api-data` volume. To stop the service while keeping its data, run `docker compose down`. To change the host port, set `PORT` in `.env`. `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH` are build-time settings; set them in `.env` and rebuild with `docker compose up --build -d` after changing either value.
+Open `http://localhost:3000`. Compose stores the SQLite database in the persistent `mock-api-data` volume. To stop the service while keeping its data, run `docker compose down`. To change the host port, set `PORT` in `.env`. `MOCK_API_PREFIX` is a build-time setting; set it in `.env` and rebuild with `docker compose up --build -d` after changing it. Set `WEB_SUB_PATH` in `.env` to serve the app under a path such as `/tools/mock`; this value is read when the container starts, so changing it does not require a rebuild.
 
 ## Release builds
 
@@ -72,12 +72,12 @@ The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile`
 | `HOSTNAME` | `0.0.0.0` | Listening address. |
 | `REQMOCKER_HOST` | empty | Listening address override. The tray build defaults to `127.0.0.1` for local access. |
 | `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. Set it before building the frontend bundle. |
-| `NEXT_PUBLIC_BASE_PATH` | empty | Optional application subpath, for example `/tools/mock`. Must be set before building. |
+| `WEB_SUB_PATH` | empty | Optional application subpath, for example `/tools/mock`. Read at server startup; no rebuild is needed. |
 | `DATABASE_PATH` | `data/mock-api.sqlite` | SQLite database file; relative paths are resolved from the working directory. Keep this file on persistent storage. |
 
 The application uses this single SQLite file for all projects, mock APIs, request logs, HTTP Request collections, environments, history, tabs, and application preferences. Projects are logical scopes within the database; HTTP Request sends traffic from the browser or server according to the selected environment. Existing browser-local HTTP Request data is not imported.
 
-For a subpath deployment, set both `MOCK_API_PREFIX` and `NEXT_PUBLIC_BASE_PATH` before `pnpm build`. The mock endpoint is then `<origin><base path><mock prefix>/{projectId}`.
+For a subpath deployment, set `MOCK_API_PREFIX` before `pnpm build` and set `WEB_SUB_PATH` when starting the server. The web app and mock endpoint then use `<origin><base path>` and `<origin><base path><mock prefix>/{projectId}` respectively.
 
 ## Features
 

@@ -109,7 +109,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	if config.BasePath != "" {
 		router.GET(config.BasePath, func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, config.BasePath+"/") })
 	}
-	router.GET(config.BasePath+"/", func(c *gin.Context) { serveIndex(c, staticFS) })
+	router.GET(config.BasePath+"/", func(c *gin.Context) { serveIndex(c, staticFS, config.BasePath) })
 	router.NoRoute(func(c *gin.Context) {
 		requestPath := c.Request.URL.Path
 		base := config.BasePath
@@ -124,7 +124,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 			c.JSON(http.StatusNotFound, gin.H{"error": "Not found"})
 			return
 		}
-		serveIndex(c, staticFS)
+		serveIndex(c, staticFS, config.BasePath)
 	})
 	return router
 }
@@ -139,7 +139,7 @@ func (s *Server) health(c *gin.Context) {
 }
 
 func (s *Server) getConfig(c *gin.Context) {
-	c.JSON(http.StatusOK, gin.H{"PORT": s.config.Port, "HOSTNAME": s.config.Hostname, "MOCK_API_PREFIX": s.config.MockPrefix, "NEXT_PUBLIC_BASE_PATH": s.config.BasePath, "DATABASE_PATH": s.config.DatabasePath})
+	c.JSON(http.StatusOK, gin.H{"PORT": s.config.Port, "HOSTNAME": s.config.Hostname, "MOCK_API_PREFIX": s.config.MockPrefix, "WEB_SUB_PATH": s.config.BasePath, "DATABASE_PATH": s.config.DatabasePath})
 }
 
 func (s *Server) dashboard(c *gin.Context) {

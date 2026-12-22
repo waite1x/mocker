@@ -3,9 +3,11 @@ package mockapi
 import (
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"path"
 	"sort"
 	"strings"
@@ -217,13 +219,38 @@ func serveEmbedded(c *gin.Context, files http.FileSystem, requestPath string) {
 	c.DataFromReader(http.StatusOK, info.Size(), contentType, file, nil)
 }
 
-func serveIndex(c *gin.Context, files http.FileSystem) {
+func serveIndex(c *gin.Context, files http.FileSystem, basePath string) {
 	file, err := files.Open("index.html")
 	if err != nil {
 		c.String(http.StatusServiceUnavailable, "Frontend build is missing; run pnpm build:web first")
 		return
 	}
 	defer file.Close()
+	content, err := io.ReadAll(file)
+	if err != nil {
+		c.String(http.StatusInternalServerError, "Could not read frontend index")
+		return
+	}
+	baseHref := html.EscapeString((&url.URL{Path: basePath + "/"}).EscapedPath())
+	index := string(content)
+	if marker := strings.Index(index, "data-web-sub-path"); marker >= 0 {
+		start := strings.LastIndex(index[:marker], "<base")
+		if start >= 0 {
+			if endOffset := strings.IndexByte(index[marker:], '>'); endOffset >= 0 {
+				end := marker + endOffset + 1
+				tag := index[start:end]
+				if hrefStart := strings.Index(tag, `href="`); hrefStart >= 0 {
+					hrefStart += len(`href="`)
+					if hrefEndOffset := strings.IndexByte(tag[hrefStart:], '"'); hrefEndOffset >= 0 {
+						hrefEnd := hrefStart + hrefEndOffset
+						tag = tag[:hrefStart] + baseHref + tag[hrefEnd:]
+						index = index[:start] + tag + index[end:]
+					}
+				}
+			}
+		}
+	}
+	content = []byte(index)
 	c.Header("Cache-Control", "no-cache")
-	c.DataFromReader(http.StatusOK, -1, "text/html; charset=utf-8", file, nil)
+	c.Data(http.StatusOK, "text/html; charset=utf-8", content)
 }

@@ -14,7 +14,7 @@ import (
 func TestSharedRuntime(t *testing.T) {
 	t.Setenv("HOSTNAME", "127.0.0.1")
 	t.Setenv("PORT", "0")
-	t.Setenv("VITE_BASE_PATH", "/studio")
+	t.Setenv("WEB_SUB_PATH", "/studio")
 	t.Setenv("MOCK_API_PREFIX", "/mock")
 	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "shared.sqlite"))
 	app, err := Start(nil)

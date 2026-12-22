@@ -8,9 +8,7 @@ COPY frontend/ ./
 COPY backend/help/ /src/backend/help/
 
 ARG MOCK_API_PREFIX=/mock
-ARG NEXT_PUBLIC_BASE_PATH=
 ENV MOCK_API_PREFIX=${MOCK_API_PREFIX}
-ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 RUN pnpm build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS backend
@@ -33,6 +31,7 @@ WORKDIR /app
 ENV PORT=3000 \
     HOSTNAME=0.0.0.0 \
     MOCK_API_PREFIX=/mock \
+    WEB_SUB_PATH= \
     DATABASE_PATH=/app/data/mock-api.sqlite
 
 COPY --from=backend --chown=app:app /out/mock-api /app/mock-api

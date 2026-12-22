@@ -192,7 +192,7 @@ export default interface Resources {
     "settings": {
       "addConditional": "Add a conditional response and headers to an endpoint.",
       "apiTree": "Folder, endpoint, and response condition nodes for API management.",
-      "basePath": "Application subpath, configured when building the frontend.",
+      "basePath": "Application subpath, configured when the server starts with WEB_SUB_PATH.",
       "checkService": "Check service and SQLite availability.",
       "currentValue": "Current value",
       "dashboardStats": "Dashboard statistics and recent requests.",

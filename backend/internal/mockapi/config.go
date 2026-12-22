@@ -7,7 +7,7 @@ func LoadConfig() Config {
 		Port:         envOr("PORT", "3000"),
 		Hostname:     envOr("REQMOCKER_HOST", envOr("HOSTNAME", "0.0.0.0")),
 		MockPrefix:   envOr("MOCK_API_PREFIX", "/mock"),
-		BasePath:     envOr("VITE_BASE_PATH", os.Getenv("NEXT_PUBLIC_BASE_PATH")),
+		BasePath:     envOr("WEB_SUB_PATH", ""),
 		DatabasePath: envOr("DATABASE_PATH", "data/mock-api.sqlite"),
 	}
 }

@@ -186,7 +186,7 @@
   "settings": {
     "addConditional": "給介面新增一條獨立的條件響應和 Header。",
     "apiTree": "管理 API 的資料夾、介面和回應條件樹狀節點。",
-    "basePath": "應用部署子路徑。前端打包時配置。",
+    "basePath": "應用部署子路徑，透過服務啟動時的 WEB_SUB_PATH 配置。",
     "checkService": "服務與 SQLite 可用性檢查。",
     "currentValue": "當前值",
     "dashboardStats": "總覽統計和最近請求。",

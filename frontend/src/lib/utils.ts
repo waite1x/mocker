@@ -4,7 +4,10 @@ export function mockPrefix() {
 }
 
 export function appBasePath() {
-  const segments = (import.meta.env.VITE_BASE_PATH ?? "").split("/").filter(Boolean);
+  const configuredPath = typeof document === "undefined"
+    ? ""
+    : document.querySelector<HTMLBaseElement>("base[data-web-sub-path]")?.getAttribute("href") ?? "";
+  const segments = configuredPath.split(/[?#]/, 1)[0].split("/").filter(Boolean);
   return segments.length ? `/${segments.join("/")}` : "";
 }
 
