@@ -83,6 +83,16 @@ type Pair = {
   fileContentType?: string;
 };
 type AuthType = "none" | "bearer" | "basic" | "api-key";
+type RequestAuthType = AuthType | "inherit";
+type CollectionAuth = {
+  type: AuthType;
+  authValue: string;
+  authPassword: string;
+  apiKeyName: string;
+  apiKeyValue: string;
+  apiKeyLocation: "header" | "query";
+};
+type CollectionSettings = { headers: Pair[]; auth: CollectionAuth };
 type Draft = {
   name: string;
   method: string;
@@ -91,7 +101,7 @@ type Draft = {
   pathParams: Pair[];
   params: Pair[];
   headers: Pair[];
-  auth: AuthType;
+  auth: RequestAuthType;
   authValue: string;
   authPassword: string;
   apiKeyName: string;
@@ -123,6 +133,7 @@ type Collection = {
   requests: SavedRequest[];
   folders?: RequestFolder[];
   openApiSource?: OpenApiImportSource;
+  settings?: CollectionSettings;
 };
 type ImportSummary = {
   total: number;
@@ -293,6 +304,7 @@ type ImportedItem = {
   };
   item?: ImportedItem[];
 };
+type PostmanAuth = NonNullable<NonNullable<ImportedItem["request"]>["auth"]>;
 type PostmanNode = { name: string; item?: PostmanNode[]; request?: unknown };
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"];
@@ -484,6 +496,10 @@ const labels = {
     newRequest: "New request",
     noActiveRequest: "Create a request or select an existing request to get started.",
     collectionActions: "Collection actions",
+    collectionSettings: "Collection settings",
+    collectionSettingsHint: "These headers and authorization apply to requests in this collection.",
+    inheritParent: "Inherit from collection",
+    inheritedAuthHint: "Uses the authorization configured for this request’s collection.",
     newCollection: "New collection",
     emptyCollections: "Save requests into collections to keep them organized.",
     emptyHistory: "Sent requests will appear here.",
@@ -594,6 +610,10 @@ const labels = {
     newRequest: "新建请求",
     noActiveRequest: "新建请求，或选择一个已有请求。",
     collectionActions: "集合操作",
+    collectionSettings: "集合配置",
+    collectionSettingsHint: "这些请求头和认证设置会应用于此集合中的请求。",
+    inheritParent: "继承集合配置",
+    inheritedAuthHint: "使用此请求所属集合中配置的认证方式。",
     newCollection: "新建集合",
     emptyCollections: "将请求保存到集合中，方便整理和复用。",
     emptyHistory: "发送过的请求会显示在这里。",
@@ -703,6 +723,10 @@ const labels = {
     newRequest: "新增請求",
     noActiveRequest: "新增請求，或選擇一個現有請求。",
     collectionActions: "集合操作",
+    collectionSettings: "集合設定",
+    collectionSettingsHint: "這些請求標頭和驗證設定會套用至此集合中的請求。",
+    inheritParent: "繼承集合設定",
+    inheritedAuthHint: "使用此請求所屬集合中設定的驗證方式。",
     newCollection: "新增集合",
     emptyCollections: "將請求儲存至集合，方便整理和重複使用。",
     emptyHistory: "已傳送的請求會顯示在這裡。",
@@ -837,6 +861,35 @@ function validFormValue(row: Pair, variables: Record<string, string>) {
 function emptyPair(): Pair {
   return { id: makeId(), enabled: true, key: "", value: "", description: "" };
 }
+function emptyCollectionSettings(): CollectionSettings {
+  return {
+    headers: [],
+    auth: {
+      type: "none",
+      authValue: "",
+      authPassword: "",
+      apiKeyName: "",
+      apiKeyValue: "",
+      apiKeyLocation: "header",
+    },
+  };
+}
+function normalizeCollectionSettings(
+  settings?: { headers?: Pair[]; auth?: Partial<CollectionAuth> },
+): CollectionSettings {
+  const defaults = emptyCollectionSettings();
+  return {
+    headers: settings?.headers ?? defaults.headers,
+    auth: {
+      type: settings?.auth?.type ?? defaults.auth.type,
+      authValue: settings?.auth?.authValue ?? defaults.auth.authValue,
+      authPassword: settings?.auth?.authPassword ?? defaults.auth.authPassword,
+      apiKeyName: settings?.auth?.apiKeyName ?? defaults.auth.apiKeyName,
+      apiKeyValue: settings?.auth?.apiKeyValue ?? defaults.auth.apiKeyValue,
+      apiKeyLocation: settings?.auth?.apiKeyLocation ?? defaults.auth.apiKeyLocation,
+    },
+  };
+}
 function newDraft(name = "New Request"): Draft {
   return {
     name,
@@ -846,7 +899,7 @@ function newDraft(name = "New Request"): Draft {
     pathParams: [],
     params: [],
     headers: [],
-    auth: "none",
+    auth: "inherit",
     authValue: "",
     authPassword: "",
     apiKeyName: "",
@@ -880,7 +933,7 @@ function normalizeDraft<T extends Partial<Draft>>(request: T): T & Draft {
     pathParams: request.pathParams ?? [],
     params: request.params ?? [],
     headers: request.headers ?? [],
-    auth: request.auth ?? "none",
+    auth: request.auth ?? "inherit",
     authValue: request.authValue ?? "",
     authPassword: request.authPassword ?? "",
     apiKeyName: request.apiKeyName ?? "",
@@ -1012,6 +1065,76 @@ function ProjectDataProvider({ projectId, children }: { projectId: string; child
 function interpolate(value: string, variables: Record<string, string>) {
   return value.replace(/\{\{\s*([^}]+?)\s*\}\}/g, (match, key: string) => variables[key] ?? match);
 }
+function setHeaderValue(headers: Record<string, string>, key: string, value: string) {
+  const existingKey = Object.keys(headers).find((item) => item.toLowerCase() === key.toLowerCase());
+  if (existingKey) delete headers[existingKey];
+  headers[key] = value;
+}
+function applyAuthConfig(
+  auth: CollectionAuth,
+  headers: Record<string, string>,
+  url: URL,
+  variables: Record<string, string>,
+  skipExistingQueryKey = false,
+) {
+  const authValue = interpolate(auth.authValue, variables);
+  if (auth.type === "bearer" && authValue) setHeaderValue(headers, "Authorization", `Bearer ${authValue}`);
+  if (auth.type === "basic")
+    setHeaderValue(
+      headers,
+      "Authorization",
+      `Basic ${btoa(unescape(encodeURIComponent(`${authValue}:${interpolate(auth.authPassword, variables)}`)))}`,
+    );
+  if (auth.type === "api-key" && auth.apiKeyName) {
+    const key = interpolate(auth.apiKeyName, variables);
+    const value = interpolate(auth.apiKeyValue, variables);
+    if (auth.apiKeyLocation === "header") setHeaderValue(headers, key, value);
+    else if (!skipExistingQueryKey) url.searchParams.set(key, value);
+  }
+}
+function buildRequestConfiguration(
+  request: Draft,
+  collection: Collection | undefined,
+  variables: Record<string, string>,
+  url: URL,
+  params: Pair[],
+) {
+  const headers: Record<string, string> = {};
+  const settings = normalizeCollectionSettings(collection?.settings);
+  for (const header of settings.headers.filter((item) => item.enabled && item.key))
+    setHeaderValue(headers, interpolate(header.key, variables), interpolate(header.value, variables));
+
+  const inheritsAuth = request.auth === "inherit";
+  const auth: CollectionAuth = inheritsAuth
+    ? settings.auth
+    : {
+        type: request.auth === "inherit" ? "none" : request.auth,
+        authValue: request.authValue,
+        authPassword: request.authPassword,
+        apiKeyName: request.apiKeyName,
+        apiKeyValue: request.apiKeyValue,
+        apiKeyLocation: request.apiKeyLocation,
+      };
+  if (inheritsAuth) {
+    const requestHasAuthQueryKey =
+      auth.type === "api-key" &&
+      auth.apiKeyLocation === "query" &&
+      (url.searchParams.has(interpolate(auth.apiKeyName, variables)) ||
+        params.some(
+          (item) =>
+            item.enabled &&
+            interpolate(item.key, variables) === interpolate(auth.apiKeyName, variables),
+        ));
+    applyAuthConfig(auth, headers, url, variables, requestHasAuthQueryKey);
+  }
+
+  for (const param of params.filter((item) => item.enabled && item.key))
+    url.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables));
+  for (const header of request.headers.filter((item) => item.enabled && item.key))
+    setHeaderValue(headers, interpolate(header.key, variables), interpolate(header.value, variables));
+  if (!inheritsAuth) applyAuthConfig(auth, headers, url, variables);
+  return headers;
+}
 function variableFieldHint(value: string, variables: Record<string, string>, missingLabel: string) {
   const matches = [...value.matchAll(/\{\{\s*([^}]+?)\s*\}\}/g)];
   if (!matches.length) return { title: undefined, missing: false };
@@ -1123,26 +1246,16 @@ function flattenImported(
 }
 function toPostmanItem(request: SavedRequest) {
   const auth =
-    request.auth === "bearer"
-      ? { type: "bearer", bearer: [{ key: "token", value: request.authValue, type: "string" }] }
-      : request.auth === "basic"
-        ? {
-            type: "basic",
-            basic: [
-              { key: "username", value: request.authValue, type: "string" },
-              { key: "password", value: request.authPassword, type: "string" },
-            ],
-          }
-        : request.auth === "api-key"
-          ? {
-              type: "apikey",
-              apikey: [
-                { key: "key", value: request.apiKeyName, type: "string" },
-                { key: "value", value: request.apiKeyValue, type: "string" },
-                { key: "in", value: request.apiKeyLocation, type: "string" },
-              ],
-            }
-          : { type: "noauth" };
+    request.auth === "inherit"
+      ? undefined
+      : toPostmanAuth({
+          type: request.auth,
+          authValue: request.authValue,
+          authPassword: request.authPassword,
+          apiKeyName: request.apiKeyName,
+          apiKeyValue: request.apiKeyValue,
+          apiKeyLocation: request.apiKeyLocation,
+        });
   const body =
     request.bodyMode === "none"
       ? undefined
@@ -1199,10 +1312,57 @@ function toPostmanItem(request: SavedRequest) {
           disabled: !item.enabled,
         })),
       },
-      auth,
+      ...(auth ? { auth } : {}),
       ...(body ? { body } : {}),
     },
   };
+}
+function toPostmanAuth(auth: CollectionAuth) {
+  if (auth.type === "bearer")
+    return { type: "bearer", bearer: [{ key: "token", value: auth.authValue, type: "string" }] };
+  if (auth.type === "basic")
+    return {
+      type: "basic",
+      basic: [
+        { key: "username", value: auth.authValue, type: "string" },
+        { key: "password", value: auth.authPassword, type: "string" },
+      ],
+    };
+  if (auth.type === "api-key")
+    return {
+      type: "apikey",
+      apikey: [
+        { key: "key", value: auth.apiKeyName, type: "string" },
+        { key: "value", value: auth.apiKeyValue, type: "string" },
+        { key: "in", value: auth.apiKeyLocation, type: "string" },
+      ],
+    };
+  return { type: "noauth" };
+}
+function fromPostmanAuth(auth?: PostmanAuth): CollectionAuth {
+  const settings = emptyCollectionSettings().auth;
+  if (auth?.type === "bearer")
+    return {
+      ...settings,
+      type: "bearer",
+      authValue: auth.bearer?.find((item) => item.key === "token")?.value || "",
+    };
+  if (auth?.type === "basic")
+    return {
+      ...settings,
+      type: "basic",
+      authValue: auth.basic?.find((item) => item.key === "username")?.value || "",
+      authPassword: auth.basic?.find((item) => item.key === "password")?.value || "",
+    };
+  if (auth?.type === "apikey")
+    return {
+      ...settings,
+      type: "api-key",
+      apiKeyName: auth.apikey?.find((item) => item.key === "key")?.value || "",
+      apiKeyValue: auth.apikey?.find((item) => item.key === "value")?.value || "",
+      apiKeyLocation: auth.apikey?.find((item) => item.key === "in")?.value === "query" ? "query" : "header",
+    };
+  return settings;
 }
 function normalizeCollections(collections: Collection[]): Collection[] {
   return collections.map((collection) => {
@@ -1239,6 +1399,7 @@ function normalizeCollections(collections: Collection[]): Collection[] {
     return {
       ...collection,
       folders,
+      settings: normalizeCollectionSettings(collection.settings),
       requests: collection.requests.map((request, index) =>
         normalizeDraft({ ...request, order: request.order ?? index }),
       ),
@@ -1424,6 +1585,9 @@ function ProjectRequestWorkspace() {
 
   const tabStrip = useRef<HTMLDivElement>(null);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const selectedCollection = selectedContainer && !selectedContainer.folderId
+    ? collections.find((collection) => collection.id === selectedContainer.collectionId)
+    : undefined;
   const selectedRequest = selectedContainer ? undefined : activeTab?.savedRef;
   useEffect(() => {
     const strip = tabStrip.current;
@@ -1781,6 +1945,7 @@ function ProjectRequestWorkspace() {
         id: makeId(),
         name: locale === "zh-CN" ? "请求" : locale === "zh-TW" ? "請求" : "Requests",
         requests: [],
+        settings: emptyCollectionSettings(),
       };
     const existing = collection.requests.find((request) => request.id === activeTab?.savedRef?.requestId);
     const requestId = existing?.id ?? makeId();
@@ -1824,7 +1989,12 @@ function ProjectRequestWorkspace() {
   function submitName(value: string) {
     if (!namePrompt || !value.trim()) return;
     if (namePrompt.mode === "collection") {
-      const collection = { id: makeId(), name: value.trim(), requests: [] };
+      const collection = {
+        id: makeId(),
+        name: value.trim(),
+        requests: [],
+        settings: emptyCollectionSettings(),
+      };
       persistCollections([...collections, collection]);
       setSelectedCollectionId(collection.id);
       setSelectedContainer({ collectionId: collection.id });
@@ -1896,6 +2066,7 @@ function ProjectRequestWorkspace() {
               name: collection.name,
               schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
             },
+            auth: toPostmanAuth(normalizeCollectionSettings(collection.settings).auth),
             item: toPostmanTree(collection),
           },
           null,
@@ -1915,7 +2086,7 @@ function ProjectRequestWorkspace() {
     void file
       .text()
       .then((raw) => {
-        const data = JSON.parse(raw) as { info?: { name?: string }; item?: ImportedItem[] };
+        const data = JSON.parse(raw) as { info?: { name?: string }; item?: ImportedItem[]; auth?: PostmanAuth };
         if (!Array.isArray(data.item)) throw new Error(text.loadFailed);
         const importedFolders: RequestFolder[] = [];
         const importedFolderIds = new Map<string, string>();
@@ -1923,6 +2094,7 @@ function ProjectRequestWorkspace() {
           id: makeId(),
           name: data.info?.name || file.name.replace(/\.json$/i, ""),
           folders: importedFolders,
+          settings: { ...emptyCollectionSettings(), auth: fromPostmanAuth(data.auth) },
           requests: flattenImported(data.item).map(({ name, folderPath, request }) => {
             const draft = newDraft();
             const importedUrl = typeof request.url === "string" ? undefined : request.url;
@@ -2000,6 +2172,7 @@ function ProjectRequestWorkspace() {
               draft.apiKeyLocation =
                 request.auth.apikey?.find((item) => item.key === "in")?.value === "query" ? "query" : "header";
             }
+            if (request.auth?.type === "noauth") draft.auth = "none";
             let parentId: string | undefined;
             let path = "";
             for (const folderName of folderPath
@@ -2041,7 +2214,12 @@ function ProjectRequestWorkspace() {
       setOpenApiDialog({ collectionId: targetCollection.id });
       return;
     }
-    const pendingCollection = { id: makeId(), name: "OpenAPI", requests: [] };
+    const pendingCollection = {
+      id: makeId(),
+      name: "OpenAPI",
+      requests: [],
+      settings: emptyCollectionSettings(),
+    };
     setOpenApiDialog({ collectionId: pendingCollection.id, pendingCollection });
   }
 
@@ -2168,26 +2346,10 @@ function ProjectRequestWorkspace() {
       toast.error(text.urlInvalid);
       return;
     }
-    params
-      .filter((param) => param.enabled && param.key)
-      .forEach((param) =>
-        url.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables)),
-      );
-    const headers: Record<string, string> = Object.fromEntries(
-      draft.headers
-        .filter((header) => header.enabled && header.key)
-        .map((header) => [interpolate(header.key, variables), interpolate(header.value, variables)]),
+    const requestCollection = collections.find(
+      (collection) => collection.id === activeTab?.savedRef?.collectionId,
     );
-    const authValue = interpolate(draft.authValue, variables);
-    if (draft.auth === "bearer" && authValue) headers.Authorization = `Bearer ${authValue}`;
-    if (draft.auth === "basic")
-      headers.Authorization = `Basic ${btoa(unescape(encodeURIComponent(`${interpolate(draft.authValue, variables)}:${interpolate(draft.authPassword, variables)}`)))}`;
-    if (draft.auth === "api-key" && draft.apiKeyName) {
-      if (draft.apiKeyLocation === "header")
-        headers[interpolate(draft.apiKeyName, variables)] = interpolate(draft.apiKeyValue, variables);
-      else
-        url.searchParams.set(interpolate(draft.apiKeyName, variables), interpolate(draft.apiKeyValue, variables));
-    }
+    const headers = buildRequestConfiguration(draft, requestCollection, variables, url, params);
     let requestBody = "";
     if (draft.bodyMode === "json" && draft.body) {
       requestBody = interpolate(draft.body, variables);
@@ -2339,40 +2501,20 @@ function ProjectRequestWorkspace() {
     const prepared = prepareRequestUrl(draft, variables);
     const { params } = prepared;
     let url = prepared.url;
+    let requestHeaders: Record<string, string> = {};
     try {
       const parsed = new URL(url);
-      params
-        .filter((param) => param.enabled && param.key)
-        .forEach((param) =>
-          parsed.searchParams.append(interpolate(param.key, variables), interpolate(param.value, variables)),
-        );
-      if (draft.auth === "api-key" && draft.apiKeyLocation === "query" && draft.apiKeyName)
-        parsed.searchParams.set(
-          interpolate(draft.apiKeyName, variables),
-          interpolate(draft.apiKeyValue, variables),
-        );
+      const requestCollection = collections.find(
+        (collection) => collection.id === activeTab?.savedRef?.collectionId,
+      );
+      requestHeaders = buildRequestConfiguration(draft, requestCollection, variables, parsed, params);
       url = parsed.toString();
     } catch {
       toast.error(text.urlInvalid);
       return;
     }
-    const headers = draft.headers
-      .filter((header) => header.enabled && header.key)
-      .map(
-        (header) =>
-          `-H ${quote(`${interpolate(header.key, variables)}: ${interpolate(header.value, variables)}`)}`,
-      );
-    if (draft.auth === "bearer" && draft.authValue)
-      headers.push(`-H ${quote(`Authorization: Bearer ${interpolate(draft.authValue, variables)}`)}`);
-    if (draft.auth === "basic")
-      headers.push(
-        `-H ${quote(`Authorization: Basic ${btoa(unescape(encodeURIComponent(`${interpolate(draft.authValue, variables)}:${interpolate(draft.authPassword, variables)}`)))}`)}`,
-      );
-    if (draft.auth === "api-key" && draft.apiKeyLocation === "header" && draft.apiKeyName)
-      headers.push(
-        `-H ${quote(`${interpolate(draft.apiKeyName, variables)}: ${interpolate(draft.apiKeyValue, variables)}`)}`,
-      );
-    const hasContentType = draft.headers.some((item) => item.enabled && item.key.toLowerCase() === "content-type");
+    const headers = Object.entries(requestHeaders).map(([key, value]) => `-H ${quote(`${key}: ${value}`)}`);
+    const hasContentType = Object.keys(requestHeaders).some((key) => key.toLowerCase() === "content-type");
     if (draft.bodyMode === "json" && draft.body && !hasContentType)
       headers.push(`-H ${quote("Content-Type: application/json")}`);
     if (draft.bodyMode === "xml" && !hasContentType)
@@ -2736,7 +2878,17 @@ function ProjectRequestWorkspace() {
             </ActionIcon>
           </div>
         </Card>
-        {!activeTab ? (
+        {selectedCollection ? (
+          <CollectionSettingsPanel
+            collection={selectedCollection}
+            text={text}
+            variables={variables}
+            missingVariableLabel={missingVariableLabel}
+            onChange={(settings) =>
+              updateCollection(selectedCollection.id, (collection) => ({ ...collection, settings }))
+            }
+          />
+        ) : !activeTab ? (
           <Card withBorder flex={1} className="items-center justify-center">
             <Stack align="center" gap="sm">
               <Send size={32} color="var(--mantine-color-dimmed)" />
@@ -2911,15 +3063,21 @@ function ProjectRequestWorkspace() {
                           className="w-full max-w-sm"
                           value={draft.auth}
                           onChange={(optionValue) => {
-                            if (optionValue) updateDraft({ auth: optionValue as AuthType });
+                            if (optionValue) updateDraft({ auth: optionValue as RequestAuthType });
                           }}
                           data={[
+                            { value: "inherit", label: text.inheritParent },
                             { value: "none", label: text.none },
                             { value: "bearer", label: text.bearer },
                             { value: "basic", label: text.basic },
                             { value: "api-key", label: text.apiKey },
                           ]}
                         />
+                        {draft.auth === "inherit" && (
+                          <Text size="xs" c="dimmed">
+                            {text.inheritedAuthHint}
+                          </Text>
+                        )}
                         {draft.auth === "bearer" && (
                           <VariableInput
                             type="password"
@@ -4213,6 +4371,158 @@ function PairEditor({
         )}
       </Card>
     </div>
+  );
+}
+
+function CollectionSettingsPanel({
+  collection,
+  text,
+  variables,
+  missingVariableLabel,
+  onChange,
+}: {
+  collection: Collection;
+  text: Labels;
+  variables: Record<string, string>;
+  missingVariableLabel: string;
+  onChange: (settings: CollectionSettings) => void;
+}) {
+  const [section, setSection] = useState<"headers" | "auth">("headers");
+  const settings = normalizeCollectionSettings(collection.settings);
+  const updateAuth = (update: Partial<CollectionAuth>) =>
+    onChange({
+      ...settings,
+      auth: {
+        type: update.type ?? settings.auth.type,
+        authValue: update.authValue ?? settings.auth.authValue,
+        authPassword: update.authPassword ?? settings.auth.authPassword,
+        apiKeyName: update.apiKeyName ?? settings.auth.apiKeyName,
+        apiKeyValue: update.apiKeyValue ?? settings.auth.apiKeyValue,
+        apiKeyLocation: update.apiKeyLocation ?? settings.auth.apiKeyLocation,
+      },
+    });
+  return (
+    <Card withBorder flex={1} className="min-h-0 min-w-0 overflow-y-auto!">
+      <Stack className="mx-auto w-full max-w-5xl" gap="md">
+        <div>
+          <Text size="sm" c="dimmed">
+            {text.collectionSettings}
+          </Text>
+          <Text size="lg" fw={600}>
+            {collection.name}
+          </Text>
+          <Text size="sm" c="dimmed">
+            {text.collectionSettingsHint}
+          </Text>
+        </div>
+        <Tabs value={section} onChange={(value) => value && setSection(value as typeof section)}>
+          <Tabs.List>
+            <Tabs.Tab value="headers">
+              {text.headers}
+              {settings.headers.filter((header) => header.enabled && header.key).length
+                ? ` (${settings.headers.filter((header) => header.enabled && header.key).length})`
+                : ""}
+            </Tabs.Tab>
+            <Tabs.Tab value="auth">{text.auth}</Tabs.Tab>
+          </Tabs.List>
+        </Tabs>
+        {section === "headers" ? (
+          <PairEditor
+            rows={settings.headers}
+            label={text.headers}
+            addLabel={text.addHeader}
+            text={text}
+            variables={variables}
+            missingVariableLabel={missingVariableLabel}
+            keySuggestions={commonHeaders}
+            valueSuggestionsByKey={commonHeaderValues}
+            onChange={(headers) => onChange({ ...settings, headers })}
+          />
+        ) : (
+          <div className="max-w-2xl space-y-3">
+            <label className="block text-xs font-medium">{text.auth}</label>
+            <Select
+              allowDeselect={false}
+              className="w-full max-w-sm"
+              value={settings.auth.type}
+              onChange={(value) => {
+                if (value) updateAuth({ type: value as AuthType });
+              }}
+              data={[
+                { value: "none", label: text.none },
+                { value: "bearer", label: text.bearer },
+                { value: "basic", label: text.basic },
+                { value: "api-key", label: text.apiKey },
+              ]}
+            />
+            {settings.auth.type === "bearer" && (
+              <VariableInput
+                type="password"
+                className="min-w-0"
+                variables={variables}
+                missingVariableLabel={missingVariableLabel}
+                placeholder={text.token}
+                value={settings.auth.authValue}
+                onChange={(event) => updateAuth({ authValue: event.target.value })}
+              />
+            )}
+            {settings.auth.type === "basic" && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <VariableInput
+                  className="min-w-0"
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  placeholder={text.username}
+                  value={settings.auth.authValue}
+                  onChange={(event) => updateAuth({ authValue: event.target.value })}
+                />
+                <VariableInput
+                  type="password"
+                  className="min-w-0"
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  placeholder={text.password}
+                  value={settings.auth.authPassword}
+                  onChange={(event) => updateAuth({ authPassword: event.target.value })}
+                />
+              </div>
+            )}
+            {settings.auth.type === "api-key" && (
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <VariableInput
+                  className="min-w-0"
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  placeholder={text.key}
+                  value={settings.auth.apiKeyName}
+                  onChange={(event) => updateAuth({ apiKeyName: event.target.value })}
+                />
+                <VariableInput
+                  className="min-w-0"
+                  variables={variables}
+                  missingVariableLabel={missingVariableLabel}
+                  placeholder={text.value}
+                  value={settings.auth.apiKeyValue}
+                  onChange={(event) => updateAuth({ apiKeyValue: event.target.value })}
+                />
+                <Select
+                  allowDeselect={false}
+                  className="w-32 shrink-0"
+                  value={settings.auth.apiKeyLocation}
+                  onChange={(value) => {
+                    if (value === "header" || value === "query") updateAuth({ apiKeyLocation: value });
+                  }}
+                  data={[
+                    { value: "header", label: text.headers },
+                    { value: "query", label: text.params },
+                  ]}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </Stack>
+    </Card>
   );
 }
 
