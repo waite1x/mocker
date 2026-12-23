@@ -1,4 +1,13 @@
 {
+  "downloads": {
+    "title": "下载本地版",
+    "system": "操作系统",
+    "architecture": "处理器架构",
+    "download": "下载",
+    "empty": "当前服务未提供本地版安装包。",
+    "error": "无法加载下载列表。",
+    "retry": "重试"
+  },
   "app": {
     "dark": "深色",
     "editMock": "编辑 Mock API",

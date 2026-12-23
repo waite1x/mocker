@@ -33,6 +33,7 @@ ENV PORT=3000 \
     DATABASE_PATH=/app/data/mock-api.sqlite
 
 COPY --from=backend --chown=app:app /out/mock-api /app/mock-api
+COPY downloads/ /app/downloads/
 
 USER app
 EXPOSE 3000

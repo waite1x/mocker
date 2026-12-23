@@ -23,6 +23,8 @@
 # production
 /build
 /release
+/downloads/*
+!/downloads/.gitkeep
 /backend/dist/
 .mygo/
 *.exe
@@ -55,3 +57,4 @@ yarn-error.log*
 /mock-api.exe
 /mock-desktop.exe
 /mock-desktop
+debug.log

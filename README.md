@@ -57,6 +57,10 @@ Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.gith
 | Windows | `amd64`, `arm64` | `-setup.exe` | `reqmocker-<version>-windows-<arch>.zip` |
 | Linux | `amd64`, `arm64` | — | `reqmocker-<version>-linux-<arch>.tar.gz` |
 
+Each release image includes all ten packages in `/app/downloads`. Choose **Download local version** in the header to select an operating system, architecture, and package. For local builds, put the packaged files in the repository's `downloads/` directory before building the image, or mount a read-only package directory at `/app/downloads` at runtime.
+
+Use `GET <WEB_SUB_PATH>/api/downloads` to list packages. Each entry in `data` contains `os`, `arch`, `version`, `format`, and `filename`. Download a listed file with `GET <WEB_SUB_PATH>/api/downloads/<filename>`. An empty or missing directory returns an empty list.
+
 The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile` and pushes version, `major.minor`, and `latest` tags for stable releases, plus `sha-<short>` tags. Configure these repository settings before the first tag push:
 
 - Secret `DOCKERHUB_USERNAME`: Docker Hub account name.
@@ -73,6 +77,7 @@ The Docker job builds `linux/amd64` and `linux/arm64` from the root `Dockerfile`
 | `REQMOCKER_HOST` | empty | Listening address override. The tray build defaults to `127.0.0.1` for local access. |
 | `MOCK_API_PREFIX` | `/mock` | Public mock route prefix. Read at server startup; copied API URLs use the runtime value. |
 | `WEB_SUB_PATH` | empty | Optional application subpath, for example `/tools/mock`. Read at server startup; no rebuild is needed. |
+| `DOWNLOADS_DIR` | `downloads` | Directory containing public release packages, relative to the server working directory or an absolute path. |
 | `DATABASE_PATH` | `data/mock-api.sqlite` | SQLite database file; relative paths are resolved from the working directory. Keep this file on persistent storage. |
 
 The application uses this single SQLite file for all projects, mock APIs, request logs, HTTP Request collections, environments, history, tabs, and application preferences. Projects are logical scopes within the database; HTTP Request sends traffic from the browser or server according to the selected environment. Existing browser-local HTTP Request data is not imported.

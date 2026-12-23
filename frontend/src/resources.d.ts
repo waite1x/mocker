@@ -86,6 +86,15 @@ export default interface Resources {
       "viewAll": "View all",
       "viewMock": "View mock service status and recent requests."
     },
+    "downloads": {
+      "architecture": "Architecture",
+      "download": "Download",
+      "empty": "No packages are available on this server.",
+      "error": "Could not load downloads.",
+      "retry": "Retry",
+      "system": "Operating system",
+      "title": "Download local version"
+    },
     "endpoint": {
       "addFirst": "Add first response",
       "addResponse": "Add a response so this endpoint can return mock data.",
@@ -153,17 +162,17 @@ export default interface Resources {
       "title": "Folders"
     },
     "mocks": {
-      "filterEndpoints": "Filter endpoints",
-      "noResults": "No matching endpoints",
-      "resetFilters": "Reset filters",
-      "searchEndpoints": "Search by name or path",
       "createUnique": "Create a unique method and path, then add conditional responses to the endpoint.",
       "export": "Export",
+      "filterEndpoints": "Filter endpoints",
       "import": "Import",
       "importFailed": "Import failed",
       "importFile": "Import file must be 25 MB or smaller",
       "importedCount_one": "Imported {{count}} endpoint",
-      "importedCount_other": "Imported {{count}} endpoints"
+      "importedCount_other": "Imported {{count}} endpoints",
+      "noResults": "No matching endpoints",
+      "resetFilters": "Reset filters",
+      "searchEndpoints": "Search by name or path"
     },
     "requests": {
       "adjustFilters": "Adjust the filters or send a request to a mock endpoint.",

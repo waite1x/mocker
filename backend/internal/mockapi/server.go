@@ -27,6 +27,7 @@ type Config struct {
 	MockPrefix   string
 	BasePath     string
 	DatabasePath string
+	DownloadsDir string
 }
 
 type Server struct {
@@ -54,6 +55,8 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	router.Use(gin.Logger(), gin.Recovery())
 	api := router.Group(config.BasePath + "/api")
 	api.GET("/health", s.health)
+	api.GET("/downloads", s.listDownloads)
+	api.GET("/downloads/:filename", s.download)
 	api.GET("/config", s.getConfig)
 	api.GET("/settings", s.getAppSettings)
 	api.PUT("/settings/:key", s.putAppSetting)

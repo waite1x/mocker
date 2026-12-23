@@ -9,6 +9,7 @@ func LoadConfig() Config {
 		MockPrefix:   envOr("MOCK_API_PREFIX", "/mock"),
 		BasePath:     envOr("WEB_SUB_PATH", ""),
 		DatabasePath: envOr("DATABASE_PATH", "data/mock-api.sqlite"),
+		DownloadsDir: envOr("DOWNLOADS_DIR", "downloads"),
 	}
 }
 

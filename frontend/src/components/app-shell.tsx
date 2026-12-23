@@ -1,6 +1,7 @@
 import { Flexbox, ActionIcon, Text } from "@lobehub/ui";
 import { Button, Block, Drawer, DropdownMenu, Collapsible } from "@lobehub/ui";
 import { RouteButton } from "@/components/route-button";
+import { LocalDownloads } from "@/components/local-downloads";
 import { SingleSelect as Select } from "@/components/single-select";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
@@ -123,6 +124,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {t("app.name")}
         </RouteButton>
         <Flexbox horizontal align="center" gap={4}>
+          <LocalDownloads />
           <Select
             size="small"
             className="w-[110px] sm:w-[180px]"
