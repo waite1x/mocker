@@ -1,29 +1,20 @@
-import { Alert, Center, Code, FileButton, Loader } from "@mantine/core";
-import { useElementSize } from "@mantine/hooks";
-import { Branch, BranchList } from "./branch";
+import { DropdownMenu } from "@lobehub/ui";
+import { DraggablePanelRoot, DraggablePanelHandle, DraggablePanelContent } from "@lobehub/ui";
+import { Upload as FileUpload } from "@lobehub/ui";
+import { TabsRoot, TabsList, TabsTab, TabsIndicator } from "@lobehub/ui";
+import { Alert, Center, Spin, Block, Flexbox, Text, Modal, ActionIcon } from "@lobehub/ui";
+import { Button, Tag as Badge } from "@lobehub/ui";
+import { SingleSelect as Select } from "@/components/single-select";
 import {
-  Button,
-  List,
-  NavLink,
-  Card,
-  Group,
-  Text,
-  Select,
-  TextInput,
-  Badge,
-  Textarea,
-  Menu,
-  Tabs,
+  Input as TextInput,
+  TextArea as Textarea,
   Checkbox,
-  HoverCard,
-  Autocomplete,
-  Modal,
-  Stack,
-  Splitter,
-  Box,
-  ActionIcon,
-  Input,
-} from "@mantine/core";
+  AutoComplete as Autocomplete,
+} from "@lobehub/ui";
+import { Highlighter } from "@lobehub/ui";
+
+import { RequestTree, type BranchNode } from "./branch";
+import { Tooltip } from "@lobehub/ui";
 import { toast } from "@/components/toast";
 import {
   useEffect,
@@ -58,13 +49,10 @@ import {
   Send,
   Settings2,
   Trash2,
-  Library,
-  Folder,
   X,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { extractPathParameterNames, resolvePathParameters } from "@/lib/http-path-params";
-import { httpMethodBadge } from "@/lib/http-method-badge";
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
 import type { OpenApiImportSource } from "@/lib/openapi-import";
@@ -119,7 +107,8 @@ type SavedRequest = Draft & {
   folderPath?: string;
   order?: number;
 };
-type SavedDropTarget = { kind: "root" } | { kind: "folder"; folderId: string } | { kind: "request"; requestId: string };
+type SavedDropTarget =
+  { kind: "root" } | { kind: "folder"; folderId: string } | { kind: "request"; requestId: string };
 type RequestFolder = {
   id: string;
   name: string;
@@ -163,7 +152,9 @@ type OpenAPIParseResult = {
 
 function importSnapshot(collection: Collection, folderId: string, sourceUrl: string, document: unknown) {
   const folders = collection.folders ?? [];
-  const source = folderId ? folders.find((item) => item.id === folderId)?.openApiSource : collection.openApiSource;
+  const source = folderId
+    ? folders.find((item) => item.id === folderId)?.openApiSource
+    : collection.openApiSource;
   const children = new Map<string, string[]>();
   for (const folder of folders) {
     if (folder.openApiSource) continue;
@@ -242,7 +233,6 @@ function applyImportResult(
 }
 
 type Environment = { id: string; name: string; variables: Pair[]; sendLocation?: "browser" | "server" };
-type Project = { id: string; name: string };
 type ResponseData = {
   status: number;
   statusText: string;
@@ -308,33 +298,6 @@ type PostmanAuth = NonNullable<NonNullable<ImportedItem["request"]>["auth"]>;
 type PostmanNode = { name: string; item?: PostmanNode[]; request?: unknown };
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"];
-function methodBadge(method: string) {
-  const badge = httpMethodBadge(method);
-  return (
-    <span
-      aria-label={badge.fullLabel}
-      title={badge.fullLabel}
-      style={{
-        width: 36,
-        height: 20,
-        flex: "0 0 36px",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        textAlign: "center",
-        color: badge.color,
-        fontFamily: "inherit",
-        fontSize: "var(--mantine-font-size-xs)",
-        fontWeight: 700,
-        lineHeight: 1,
-        whiteSpace: "nowrap",
-        boxSizing: "border-box",
-      }}
-    >
-      {badge.label}
-    </span>
-  );
-}
 const commonHeaders = [
   "Accept",
   "Accept-CH",
@@ -874,9 +837,10 @@ function emptyCollectionSettings(): CollectionSettings {
     },
   };
 }
-function normalizeCollectionSettings(
-  settings?: { headers?: Pair[]; auth?: Partial<CollectionAuth> },
-): CollectionSettings {
+function normalizeCollectionSettings(settings?: {
+  headers?: Pair[];
+  auth?: Partial<CollectionAuth>;
+}): CollectionSettings {
   const defaults = emptyCollectionSettings();
   return {
     headers: settings?.headers ?? defaults.headers,
@@ -976,7 +940,7 @@ function arrayBufferToBase64(buffer: ArrayBuffer) {
   return btoa(binary);
 }
 type ProjectData = {
-  read: <T,>(key: string, fallback: T) => T;
+  read: <T>(key: string, fallback: T) => T;
   write: (key: string, value: unknown) => void;
 };
 
@@ -995,29 +959,37 @@ function ProjectDataProvider({ projectId, children }: { projectId: string; child
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const writeQueues = useRef(new Map<string, Promise<void>>());
 
-  const send = useCallback((key: string, value: string, keepalive = false) => {
-    const previous = writeQueues.current.get(key) ?? Promise.resolve();
-    const next = previous
-      .catch((reason) => console.error("Previous HTTP project data write failed", reason))
-      .then(() => api(`/api/projects/${encodeURIComponent(projectId)}/http-data/${encodeURIComponent(key)}`, {
-        method: "PUT",
-        body: JSON.stringify({ value }),
-        keepalive,
-      }))
-      .then(() => undefined);
-    writeQueues.current.set(key, next);
-    void next.catch((reason) => console.error("Could not save HTTP project data", reason));
-  }, [projectId]);
+  const send = useCallback(
+    (key: string, value: string, keepalive = false) => {
+      const previous = writeQueues.current.get(key) ?? Promise.resolve();
+      const next = previous
+        .catch((reason) => console.error("Previous HTTP project data write failed", reason))
+        .then(() =>
+          api(`/api/projects/${encodeURIComponent(projectId)}/http-data/${encodeURIComponent(key)}`, {
+            method: "PUT",
+            body: JSON.stringify({ value }),
+            keepalive,
+          }),
+        )
+        .then(() => undefined);
+      writeQueues.current.set(key, next);
+      void next.catch((reason) => console.error("Could not save HTTP project data", reason));
+    },
+    [projectId],
+  );
 
-  const flush = useCallback((key: string, keepalive = false) => {
-    const timer = timers.current.get(key);
-    if (timer) clearTimeout(timer);
-    timers.current.delete(key);
-    const value = pendingWrites.current.get(key);
-    if (value === undefined) return;
-    pendingWrites.current.delete(key);
-    send(key, value, keepalive);
-  }, [send]);
+  const flush = useCallback(
+    (key: string, keepalive = false) => {
+      const timer = timers.current.get(key);
+      if (timer) clearTimeout(timer);
+      timers.current.delete(key);
+      const value = pendingWrites.current.get(key);
+      if (value === undefined) return;
+      pendingWrites.current.delete(key);
+      send(key, value, keepalive);
+    },
+    [send],
+  );
 
   useEffect(() => {
     let active = true;
@@ -1036,30 +1008,44 @@ function ProjectDataProvider({ projectId, children }: { projectId: string; child
     };
   }, [projectId, flush]);
 
-  const read = useCallback(<T,>(key: string, fallback: T): T => {
-    const value = values?.[key];
-    if (value === undefined) return fallback;
-    try {
-      return JSON.parse(value) as T;
-    } catch {
-      return fallback;
-    }
-  }, [values]);
+  const read = useCallback(
+    <T,>(key: string, fallback: T): T => {
+      const value = values?.[key];
+      if (value === undefined) return fallback;
+      try {
+        return JSON.parse(value) as T;
+      } catch {
+        return fallback;
+      }
+    },
+    [values],
+  );
 
-  const write = useCallback((key: string, value: unknown) => {
-    const encoded = JSON.stringify(value);
-    if (encoded === undefined) return;
-    setValues((current) => ({ ...(current ?? {}), [key]: encoded }));
-    pendingWrites.current.set(key, encoded);
-    const timer = timers.current.get(key);
-    if (timer) clearTimeout(timer);
-    timers.current.set(key, setTimeout(() => flush(key), 250));
-  }, [flush]);
+  const write = useCallback(
+    (key: string, value: unknown) => {
+      const encoded = JSON.stringify(value);
+      if (encoded === undefined) return;
+      setValues((current) => ({ ...(current ?? {}), [key]: encoded }));
+      pendingWrites.current.set(key, encoded);
+      const timer = timers.current.get(key);
+      if (timer) clearTimeout(timer);
+      timers.current.set(
+        key,
+        setTimeout(() => flush(key), 250),
+      );
+    },
+    [flush],
+  );
 
   const contextValue = useMemo(() => ({ read, write }), [read, write]);
 
-  if (error) return <Alert color="red">{error}</Alert>;
-  if (!values) return <Center flex={1}><Loader /></Center>;
+  if (error) return <Alert type="error" title={error} />;
+  if (!values)
+    return (
+      <Center flex={1}>
+        <Spin />
+      </Center>
+    );
   return <ProjectDataContext.Provider value={contextValue}>{children}</ProjectDataContext.Provider>;
 }
 function interpolate(value: string, variables: Record<string, string>) {
@@ -1122,8 +1108,7 @@ function buildRequestConfiguration(
       (url.searchParams.has(interpolate(auth.apiKeyName, variables)) ||
         params.some(
           (item) =>
-            item.enabled &&
-            interpolate(item.key, variables) === interpolate(auth.apiKeyName, variables),
+            item.enabled && interpolate(item.key, variables) === interpolate(auth.apiKeyName, variables),
         ));
     applyAuthConfig(auth, headers, url, variables, requestHasAuthQueryKey);
   }
@@ -1148,14 +1133,9 @@ function variableFieldHint(value: string, variables: Record<string, string>, mis
 }
 function VariableHint({ content, children }: { content?: string; children: React.ReactElement }) {
   return content ? (
-    <HoverCard withArrow position="top" openDelay={400}>
-      <HoverCard.Target>{children}</HoverCard.Target>
-      <HoverCard.Dropdown p="xs">
-        <Text size="xs" className="whitespace-pre-wrap break-all">
-          {content}
-        </Text>
-      </HoverCard.Dropdown>
-    </HoverCard>
+    <Tooltip openDelay={400} title={<Text className="whitespace-pre-wrap break-all">{content}</Text>}>
+      {children}
+    </Tooltip>
   ) : (
     children
   );
@@ -1179,7 +1159,7 @@ function VariableTextarea({
 }: ComponentProps<typeof Textarea> & Variables) {
   return (
     <VariableHint content={variableFieldHint(props.value, variables, missingVariableLabel).title}>
-      <Textarea resize="vertical" {...props} />
+      <Textarea resize {...props} />
     </VariableHint>
   );
 }
@@ -1288,7 +1268,8 @@ function toPostmanItem(request: SavedRequest) {
                 raw: request.body,
                 options: {
                   raw: {
-                    language: request.bodyMode === "json" ? "json" : request.bodyMode === "xml" ? "xml" : "text",
+                    language:
+                      request.bodyMode === "json" ? "json" : request.bodyMode === "xml" ? "xml" : "text",
                   },
                 },
               };
@@ -1469,24 +1450,40 @@ function formatBytes(size: number) {
 function ProjectLayout({ children }: { children: (projectId: string) => React.ReactNode }) {
   const { projects, activeProjectId } = usePreferences();
   const activeProject = projects.find((project) => project.id === activeProjectId) ?? projects[0];
-  if (!activeProject) return <Center flex={1}><Loader /></Center>;
+  if (!activeProject)
+    return (
+      <Center flex={1}>
+        <Spin />
+      </Center>
+    );
   return (
-    <Stack flex={1} miw={0} p="sm" gap="sm">
-      <Box display="flex" flex={1} mih={0}>
+    <Flexbox flex={1} allowShrink padding={12} gap={12}>
+      <Flexbox horizontal flex={1} className="min-h-0">
         <ProjectDataProvider key={activeProject.id} projectId={activeProject.id}>
           {children(activeProject.id)}
         </ProjectDataProvider>
-      </Box>
-    </Stack>
+      </Flexbox>
+    </Flexbox>
   );
 }
 
 export function HttpRequestPage() {
-  return (
-    <ProjectLayout>
-      {(projectId) => <ProjectRequestWorkspace key={projectId} />}
-    </ProjectLayout>
-  );
+  return <ProjectLayout>{(projectId) => <ProjectRequestWorkspace key={projectId} />}</ProjectLayout>;
+}
+
+function useElementSize<T extends HTMLElement>() {
+  const [element, ref] = useState<T | null>(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    if (!element) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setSize({ width, height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return { ...size, ref };
 }
 
 function ProjectRequestWorkspace() {
@@ -1540,10 +1537,14 @@ function ProjectRequestWorkspace() {
         .map((tab) => ({ ...tab, request: normalizeDraft(tab.request) })),
     ),
   );
-  const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLDivElement>();
+  const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLElement>();
   const sideBySide = workspaceWidth >= 760;
+  const { ref: splitRef, width: splitWidth, height: splitHeight } = useElementSize<HTMLElement>();
+  const extent = sideBySide ? splitWidth : splitHeight;
+  const [splitRatio, setSplitRatio] = useState(0.56);
   const [binaryFiles, setBinaryFiles] = useState<Record<string, File>>({});
   const [formFiles, setFormFiles] = useState<Record<string, File[]>>({});
+  const importTrigger = useRef<HTMLSpanElement>(null);
   const requestControllerRef = useRef<AbortController | null>(null);
   const [activeTabId, setActiveTabId] = useState(() => projectData.read("active-tab", ""));
   const [section, setSection] = useState<"params" | "headers" | "auth" | "body">("params");
@@ -1555,9 +1556,19 @@ function ProjectRequestWorkspace() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState("");
   const [selectedCollectionId, setSelectedCollectionId] = useState("");
-  const [selectedContainer, setSelectedContainer] = useState<{ collectionId: string; folderId?: string } | null>(null);
-  const [draggedTreeNode, setDraggedTreeNode] = useState<{ kind: "folder" | "request"; id: string; collectionId: string } | null>(null);
-  const [treeDropIndicator, setTreeDropIndicator] = useState<{ key: string; position: "before" | "inside" | "after" } | null>(null);
+  const [selectedContainer, setSelectedContainer] = useState<{
+    collectionId: string;
+    folderId?: string;
+  } | null>(null);
+  const [draggedTreeNode, setDraggedTreeNode] = useState<{
+    kind: "folder" | "request";
+    id: string;
+    collectionId: string;
+  } | null>(null);
+  const [treeDropIndicator, setTreeDropIndicator] = useState<{
+    key: string;
+    position: "before" | "inside" | "after";
+  } | null>(null);
   const [openApiDialog, setOpenApiDialog] = useState<{
     pendingCollection?: Collection;
     collectionId?: string;
@@ -1578,16 +1589,20 @@ function ProjectRequestWorkspace() {
     requestId: string;
   } | null>(null);
 
+  const previousCollections = useRef(collections);
   useEffect(() => {
-    const collectionItems = collections.map((collection) => `collection:${collection.id}`);
-    setOpenCollectionItems((current) => new Set([...current, ...collectionItems]));
+    const known = new Set(previousCollections.current.map((item) => item.id));
+    previousCollections.current = collections;
+    const added = collections.filter((item) => !known.has(item.id)).map((item) => "collection:" + item.id);
+    if (added.length) setOpenCollectionItems((current) => new Set([...current, ...added]));
   }, [collections]);
 
   const tabStrip = useRef<HTMLDivElement>(null);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
-  const selectedCollection = selectedContainer && !selectedContainer.folderId
-    ? collections.find((collection) => collection.id === selectedContainer.collectionId)
-    : undefined;
+  const selectedCollection =
+    selectedContainer && !selectedContainer.folderId
+      ? collections.find((collection) => collection.id === selectedContainer.collectionId)
+      : undefined;
   const selectedRequest = selectedContainer ? undefined : activeTab?.savedRef;
   useEffect(() => {
     const strip = tabStrip.current;
@@ -1607,7 +1622,12 @@ function ProjectRequestWorkspace() {
     environments.find((environment) => environment.id === activeEnvironmentId) ?? environments[0];
   useEffect(() => {
     if (!environments.length) {
-      const environment: Environment = { id: makeId(), name: "Development", variables: [], sendLocation: "server" };
+      const environment: Environment = {
+        id: makeId(),
+        name: "Development",
+        variables: [],
+        sendLocation: "server",
+      };
       setEnvironments([environment]);
       setActiveEnvironmentId(environment.id);
       projectData.write("environments", [environment]);
@@ -1682,7 +1702,8 @@ function ProjectRequestWorkspace() {
     const existing = savedRef
       ? tabs.find(
           (tab) =>
-            tab.savedRef?.collectionId === savedRef.collectionId && tab.savedRef.requestId === savedRef.requestId,
+            tab.savedRef?.collectionId === savedRef.collectionId &&
+            tab.savedRef.requestId === savedRef.requestId,
         )
       : sourceHistoryId
         ? tabs.find((tab) => tab.sourceHistoryId === sourceHistoryId)
@@ -1755,7 +1776,9 @@ function ProjectRequestWorkspace() {
       return;
     }
     event.preventDefault();
-    setTreeDropIndicator((current) => current?.key === key && current.position === position ? current : { key, position });
+    setTreeDropIndicator((current) =>
+      current?.key === key && current.position === position ? current : { key, position },
+    );
   }
   function handleTreeDrop(event: React.DragEvent, collection: Collection, target: SavedDropTarget) {
     event.preventDefault();
@@ -1809,9 +1832,10 @@ function ProjectRequestWorkspace() {
     const siblings = folders
       .filter((item) => item.id !== folder.id && item.parentId === parentId)
       .sort((a, b) => a.order - b.order);
-    const insertion = position === "inside"
-      ? siblings.length
-      : siblings.findIndex((item) => item.id === anchor?.id) + (position === "after" ? 1 : 0);
+    const insertion =
+      position === "inside"
+        ? siblings.length
+        : siblings.findIndex((item) => item.id === anchor?.id) + (position === "after" ? 1 : 0);
     siblings.splice(Math.max(0, insertion), 0, { ...folder, parentId });
     const reordered = new Map(siblings.map((item, order) => [item.id, { ...item, order }]));
     updateCollection(collection.id, (current) =>
@@ -1824,113 +1848,112 @@ function ProjectRequestWorkspace() {
   const addFolderLabel = locale === "zh-CN" ? "新建文件夹" : locale === "zh-TW" ? "新增資料夾" : "New folder";
   const renameFolderLabel =
     locale === "zh-CN" ? "重命名文件夹" : locale === "zh-TW" ? "重新命名資料夾" : "Rename folder";
-  function toggleCollectionItem(key: string) {
-    setOpenCollectionItems((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  function renderSavedRequest(collection: Collection, request: SavedRequest): BranchNode {
+    return {
+      key: "request:" + request.id,
+      label: request.method + " \u00b7 " + request.name,
+      dropPosition:
+        treeDropIndicator?.key === `request:${request.id}` ? treeDropIndicator.position : undefined,
+      title: `${request.method} ${request.url}`,
+      active: selectedRequest?.collectionId === collection.id && selectedRequest.requestId === request.id,
+      actions: [
+        {
+          onClick: () => setDeleteRequestTarget({ collectionId: collection.id, requestId: request.id }),
+          icon: Trash2,
+          label: <>{text.remove}</>,
+        },
+      ],
+      onDragStart: (transfer) => {
+        setDraggedTreeNode({ kind: "request", id: request.id, collectionId: collection.id });
+        transfer.effectAllowed = "move";
+        transfer.setData(
+          "application/x-http-tree-node",
+          JSON.stringify({ kind: "request", id: request.id, collectionId: collection.id }),
+        );
+      },
+      onDragEnd: () => {
+        setDraggedTreeNode(null);
+        setTreeDropIndicator(null);
+      },
+      onDragOver: (event) =>
+        handleSavedTreeDragOver(
+          event,
+          collection,
+          { kind: "request", requestId: request.id },
+          `request:${request.id}`,
+        ),
+      onDragLeave: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
+      },
+      onDrop: (event) => handleTreeDrop(event, collection, { kind: "request", requestId: request.id }),
+      onSelect: () => openSaved(collection.id, request),
+    };
   }
-  function renderSavedRequest(collection: Collection, request: SavedRequest) {
-    return (
-      <Branch
-        key={request.id}
-        label={request.name}
-        icon={methodBadge(request.method)}
-        iconGap={2}
-        dropPosition={treeDropIndicator?.key === `request:${request.id}` ? treeDropIndicator.position : undefined}
-        title={`${request.method} ${request.url}`}
-        active={selectedRequest?.collectionId === collection.id && selectedRequest.requestId === request.id}
-        actions={
-          <>
-            <Menu.Item
-              onClick={() => setDeleteRequestTarget({ collectionId: collection.id, requestId: request.id })}
-              leftSection={<Trash2 size={16} />}
-            >
-              {text.remove}
-            </Menu.Item>
-          </>
-        }
-        draggable
-        onDragStart={(event) => {
-          setDraggedTreeNode({ kind: "request", id: request.id, collectionId: collection.id });
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData(
-            "application/x-http-tree-node",
-            JSON.stringify({ kind: "request", id: request.id, collectionId: collection.id }),
-          );
-        }}
-        onDragEnd={() => { setDraggedTreeNode(null); setTreeDropIndicator(null); }}
-        onDragOver={(event) => handleSavedTreeDragOver(event, collection, { kind: "request", requestId: request.id }, `request:${request.id}`)}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
-        }}
-        onDrop={(event) => handleTreeDrop(event, collection, { kind: "request", requestId: request.id })}
-        onSelect={() => openSaved(collection.id, request)}
-      ></Branch>
-    );
-  }
-  function renderFolder(collection: Collection, folder: RequestFolder): React.ReactNode {
+  function renderFolder(collection: Collection, folder: RequestFolder): BranchNode {
     const folders = collection.folders ?? [];
     const children = folders.filter((item) => item.parentId === folder.id).sort((a, b) => a.order - b.order);
     const requests = collection.requests
       .filter((request) => request.folderId === folder.id)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-    return (
-      <Branch
-        key={folder.id}
-        label={folder.name}
-        icon={<Folder size={16} />}
-        active={selectedContainer?.collectionId === collection.id && selectedContainer.folderId === folder.id}
-        expanded={openCollectionItems.has(`folder:${folder.id}`)}
-        onToggleExpanded={() => toggleCollectionItem(`folder:${folder.id}`)}
-        dropPosition={treeDropIndicator?.key === `folder:${folder.id}` ? treeDropIndicator.position : undefined}
-        actions={
-          <>
-            {folder.openApiSource?.url && (
-              <Menu.Item
-                onClick={() => startOpenApiSync(collection, folder.id)}
-                leftSection={<Download size={16} />}
-              >
-                {text.syncOpenApi}
-              </Menu.Item>
-            )}
-            <Menu.Item
-              onClick={() => createFolder(collection.id, folder.id)}
-              leftSection={<FolderPlus size={16} />}
-            >
-              {addFolderLabel}
-            </Menu.Item>
-            <Menu.Item onClick={() => renameFolder(collection.id, folder)} leftSection={<Pencil size={16} />}>
-              {renameFolderLabel}
-            </Menu.Item>
-          </>
-        }
-        draggable
-        onDragStart={(event) => {
-          setDraggedTreeNode({ kind: "folder", id: folder.id, collectionId: collection.id });
-          event.dataTransfer.effectAllowed = "move";
-          event.dataTransfer.setData(
-            "application/x-http-tree-node",
-            JSON.stringify({ kind: "folder", id: folder.id, collectionId: collection.id }),
-          );
-        }}
-        onDragEnd={() => { setDraggedTreeNode(null); setTreeDropIndicator(null); }}
-        onDragOver={(event) => handleSavedTreeDragOver(event, collection, { kind: "folder", folderId: folder.id }, `folder:${folder.id}`)}
-        onDrop={(event) => handleTreeDrop(event, collection, { kind: "folder", folderId: folder.id })}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
-        }}
-        onSelect={() => {
-          setSelectedCollectionId(collection.id);
-          setSelectedContainer({ collectionId: collection.id, folderId: folder.id });
-        }}
-      >
-        {children.map((child) => renderFolder(collection, child))}
-        {requests.map((request) => renderSavedRequest(collection, request))}
-      </Branch>
-    );
+    return {
+      key: "folder:" + folder.id,
+      label: folder.name,
+
+      active: selectedContainer?.collectionId === collection.id && selectedContainer.folderId === folder.id,
+      dropPosition: treeDropIndicator?.key === `folder:${folder.id}` ? treeDropIndicator.position : undefined,
+      actions: [
+        ...(folder.openApiSource?.url
+          ? [
+              {
+                onClick: () => startOpenApiSync(collection, folder.id),
+                icon: Download,
+                label: <>{text.syncOpenApi}</>,
+              },
+            ]
+          : []),
+        {
+          onClick: () => createFolder(collection.id, folder.id),
+          icon: FolderPlus,
+          label: <>{addFolderLabel}</>,
+        },
+        {
+          onClick: () => renameFolder(collection.id, folder),
+          icon: Pencil,
+          label: <>{renameFolderLabel}</>,
+        },
+      ],
+      onDragStart: (transfer) => {
+        setDraggedTreeNode({ kind: "folder", id: folder.id, collectionId: collection.id });
+        transfer.effectAllowed = "move";
+        transfer.setData(
+          "application/x-http-tree-node",
+          JSON.stringify({ kind: "folder", id: folder.id, collectionId: collection.id }),
+        );
+      },
+      onDragEnd: () => {
+        setDraggedTreeNode(null);
+        setTreeDropIndicator(null);
+      },
+      onDragOver: (event) =>
+        handleSavedTreeDragOver(
+          event,
+          collection,
+          { kind: "folder", folderId: folder.id },
+          `folder:${folder.id}`,
+        ),
+      onDrop: (event) => handleTreeDrop(event, collection, { kind: "folder", folderId: folder.id }),
+      onDragLeave: (event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
+      },
+      onSelect: () => {
+        setSelectedCollectionId(collection.id);
+        setSelectedContainer({ collectionId: collection.id, folderId: folder.id });
+      },
+      children: [
+        ...(children.map((child) => renderFolder(collection, child)) || []),
+        ...(requests.map((request) => renderSavedRequest(collection, request)) || []),
+      ],
+    };
   }
   function saveRequest() {
     const name = draft.name.trim();
@@ -1938,7 +1961,9 @@ function ProjectRequestWorkspace() {
       toast.error(requestNameRequired);
       return;
     }
-    const savedCollection = collections.find((collection) => collection.id === activeTab?.savedRef?.collectionId);
+    const savedCollection = collections.find(
+      (collection) => collection.id === activeTab?.savedRef?.collectionId,
+    );
     const collection = savedCollection ??
       collections.find((item) => item.id === selectedCollectionId) ??
       collections[0] ?? {
@@ -1975,7 +2000,11 @@ function ProjectRequestWorkspace() {
       setTabs((current) =>
         current.map((tab) =>
           tab.id === activeTab.id
-            ? { ...tab, request: { ...tab.request, name }, savedRef: { collectionId: collection.id, requestId } }
+            ? {
+                ...tab,
+                request: { ...tab.request, name },
+                savedRef: { collectionId: collection.id, requestId },
+              }
             : tab,
         ),
       );
@@ -2086,7 +2115,11 @@ function ProjectRequestWorkspace() {
     void file
       .text()
       .then((raw) => {
-        const data = JSON.parse(raw) as { info?: { name?: string }; item?: ImportedItem[]; auth?: PostmanAuth };
+        const data = JSON.parse(raw) as {
+          info?: { name?: string };
+          item?: ImportedItem[];
+          auth?: PostmanAuth;
+        };
         if (!Array.isArray(data.item)) throw new Error(text.loadFailed);
         const importedFolders: RequestFolder[] = [];
         const importedFolderIds = new Map<string, string>();
@@ -2132,7 +2165,9 @@ function ProjectRequestWorkspace() {
                           : "text"
                       : "none";
             const importedFields =
-              request.body?.mode === "formdata" ? request.body.formdata || [] : request.body?.urlencoded || [];
+              request.body?.mode === "formdata"
+                ? request.body.formdata || []
+                : request.body?.urlencoded || [];
             draft.formParams = importedFields.map((param) => ({
               ...emptyPair(),
               key: param.key || "",
@@ -2170,7 +2205,9 @@ function ProjectRequestWorkspace() {
               draft.apiKeyName = request.auth.apikey?.find((item) => item.key === "key")?.value || "";
               draft.apiKeyValue = request.auth.apikey?.find((item) => item.key === "value")?.value || "";
               draft.apiKeyLocation =
-                request.auth.apikey?.find((item) => item.key === "in")?.value === "query" ? "query" : "header";
+                request.auth.apikey?.find((item) => item.key === "in")?.value === "query"
+                  ? "query"
+                  : "header";
             }
             if (request.auth?.type === "noauth") draft.auth = "none";
             let parentId: string | undefined;
@@ -2228,7 +2265,12 @@ function ProjectRequestWorkspace() {
       ? collection.folders?.find((folder) => folder.id === folderId)?.openApiSource
       : collection.openApiSource;
     if (source?.url)
-      setOpenApiDialog({ collectionId: collection.id, folderId, url: source.url, basicAuth: source.basicAuth });
+      setOpenApiDialog({
+        collectionId: collection.id,
+        folderId,
+        url: source.url,
+        basicAuth: source.basicAuth,
+      });
   }
   function applyOpenApiImport(collection: Collection, result: ImportResult, baseUrl?: string) {
     const currentEnvironment =
@@ -2318,7 +2360,8 @@ function ProjectRequestWorkspace() {
     if (
       draft.bodyMode === "form-data" &&
       draft.formParams.some(
-        (param) => param.enabled && param.fieldType === "file" && param.required && !formFiles[param.id]?.length,
+        (param) =>
+          param.enabled && param.fieldType === "file" && param.required && !formFiles[param.id]?.length,
       )
     ) {
       toast.error(text.fileRequired);
@@ -2364,7 +2407,9 @@ function ProjectRequestWorkspace() {
       const form = new URLSearchParams();
       draft.formParams
         .filter((param) => param.enabled && param.key && param.fieldType !== "file")
-        .forEach((param) => form.append(interpolate(param.key, variables), interpolate(param.value, variables)));
+        .forEach((param) =>
+          form.append(interpolate(param.key, variables), interpolate(param.value, variables)),
+        );
       requestBody = form.toString();
       if (!Object.keys(headers).some((key) => key.toLowerCase() === "content-type"))
         headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -2411,7 +2456,9 @@ function ProjectRequestWorkspace() {
         }
       }
       const bodyBase64 =
-        draft.bodyMode === "binary" && requestFile ? arrayBufferToBase64(await requestFile.arrayBuffer()) : "";
+        draft.bodyMode === "binary" && requestFile
+          ? arrayBufferToBase64(await requestFile.arrayBuffer())
+          : "";
       const executionInput = {
         method: draft.method.toUpperCase(),
         url: url.toString(),
@@ -2468,7 +2515,9 @@ function ProjectRequestWorkspace() {
         createdAt: new Date().toISOString(),
       };
       persistHistory([entry, ...history].slice(0, 100));
-      setTabs((current) => current.map((tab) => (tab.id === activeTab?.id ? { ...tab, response: result } : tab)));
+      setTabs((current) =>
+        current.map((tab) => (tab.id === activeTab?.id ? { ...tab, response: result } : tab)),
+      );
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError"))
         toast.error(error instanceof Error ? error.message : text.requestFailed);
@@ -2565,91 +2614,88 @@ function ProjectRequestWorkspace() {
       className="relative flex min-h-0 flex-1 gap-0 overflow-hidden"
       style={{ "--http-sidebar-width": `${sidebarWidth}px` } as CSSProperties}
     >
-      <Card
-        withBorder
+      <Block
+        variant="outlined"
         className={`absolute! md:static! inset-y-0 left-0 z-20 w-72 shrink-0 flex-col p-0 md:static md:flex md:w-[var(--http-sidebar-width)] ${mobileSidebarOpen ? "flex" : "hidden"}`}
       >
         <div className="flex flex-wrap items-center justify-between px-2 py-2">
           <ActionIcon
-            hiddenFrom="md"
+            className="md:hidden!"
             aria-label={text.close}
-            variant="subtle"
             onClick={() => setMobileSidebarOpen(false)}
-          >
-            <X size={16} />
-          </ActionIcon>
-          <Tabs
+            icon={<X size={16} />}
+          />
+          <TabsRoot
             value={sidebarMode}
-            onChange={(value) => value && setSidebarMode(value as "collections" | "history")}
+            onValueChange={(value) => value && setSidebarMode(value as "collections" | "history")}
           >
-            <Tabs.List>
-              <Tabs.Tab value="collections" leftSection={<Braces size={16} />}>
+            <TabsList>
+              <TabsTab value="collections">
+                <Braces size={16} />
                 {text.collections}
-              </Tabs.Tab>
-              <Tabs.Tab value="history" leftSection={<History size={16} />}>
+              </TabsTab>
+              <TabsTab value="history">
+                <History size={16} />
                 {text.history}
-              </Tabs.Tab>
-            </Tabs.List>
-          </Tabs>
+              </TabsTab>
+              <TabsIndicator />
+            </TabsList>
+          </TabsRoot>
           {sidebarMode === "collections" ? (
-            <FileButton
-              accept="application/json,.json"
-              inputProps={{
-                onClick: (event) => {
-                  event.currentTarget.value = "";
-                },
-              }}
-              onChange={(file) => importCollection(file ?? undefined)}
-            >
-              {(props) => (
-                <Menu position="bottom-end" width={210}>
-                  <Menu.Target>
-                    <ActionIcon
-                      variant="subtle"
-                      aria-label={text.collectionActions}
-                      title={text.collectionActions}
-                    >
-                      <Ellipsis size={18} />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Item leftSection={<Plus size={16} />} onClick={createCollection}>
-                      {text.newCollection}
-                    </Menu.Item>
-                    <Menu.Item
-                      leftSection={<FolderPlus size={16} />}
-                      disabled={!targetCollection}
-                      onClick={() => targetCollection && createFolder(targetCollection.id)}
-                    >
-                      {addFolderLabel}
-                      <Text size="xs" c="dimmed" truncate maw={150}>
-                        {targetCollection?.name ?? text.noCollections}
-                      </Text>
-                    </Menu.Item>
-                    <Menu.Divider />
-                    <Menu.Item leftSection={<FilePlus2 size={16} />} onClick={props.onClick}>
-                      {text.import}
-                    </Menu.Item>
-                    <Menu.Item leftSection={<Download size={16} />} onClick={startOpenApiImport}>
-                      {text.importOpenApi}
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
-              )}
-            </FileButton>
+            <>
+              <FileUpload
+                className="hidden!"
+                ref={importTrigger}
+                accept="application/json,.json"
+                onFiles={([file]) => importCollection(file ?? undefined)}
+              >
+                <span />
+              </FileUpload>
+
+              <DropdownMenu
+                placement="bottomRight"
+                items={[
+                  { icon: Plus, onClick: createCollection, label: <>{text.newCollection}</> },
+                  {
+                    icon: FolderPlus,
+                    disabled: !targetCollection,
+                    onClick: () => targetCollection && createFolder(targetCollection.id),
+                    label: (
+                      <>
+                        {addFolderLabel}
+                        <Text fontSize={12} type="secondary" ellipsis style={{ maxWidth: 150 }}>
+                          {targetCollection?.name ?? text.noCollections}
+                        </Text>
+                      </>
+                    ),
+                  },
+                  { type: "divider" as const },
+                  {
+                    icon: FilePlus2,
+                    onClick: () => importTrigger.current?.click(),
+                    label: <>{text.import}</>,
+                  },
+                  { icon: Download, onClick: startOpenApiImport, label: <>{text.importOpenApi}</> },
+                ]}
+              >
+                <ActionIcon
+                  aria-label={text.collectionActions}
+                  title={text.collectionActions}
+                  icon={<Ellipsis size={18} />}
+                />
+              </DropdownMenu>
+            </>
           ) : (
             <ActionIcon
-              size="xs"
-              variant="subtle"
+              size="small"
               aria-label={text.remove}
               title={text.remove}
               onClick={() => {
                 persistHistory([]);
               }}
               disabled={!history.length}
-            >
-              <Trash2 size={16} />
-            </ActionIcon>
+              icon={<Trash2 size={16} />}
+            />
           )}
         </div>
         {sidebarMode === "collections" ? (
@@ -2660,9 +2706,12 @@ function ProjectRequestWorkspace() {
               value={filter}
               onChange={(event) => setFilter(event.target.value)}
             />
-            <BranchList>
-              <Stack gap={0} mt="xs">
-                {collections
+            <Flexbox gap={0} style={{ marginTop: 8 }}>
+              <RequestTree
+                dragging={Boolean(draggedTreeNode)}
+                expanded={openCollectionItems}
+                onExpand={setOpenCollectionItems}
+                nodes={collections
                   .filter((collection) => collection.name.toLowerCase().includes(filter.toLowerCase()))
                   .map((collection) => {
                     const folders = collection.folders ?? [];
@@ -2672,68 +2721,69 @@ function ProjectRequestWorkspace() {
                     const rootFolders = folders
                       .filter((folder) => !folder.parentId)
                       .sort((a, b) => a.order - b.order);
-                    return (
-                      <Branch
-                        key={collection.id}
-                        label={collection.name}
-                        icon={<Library size={16} />}
-                        active={selectedContainer?.collectionId === collection.id && !selectedContainer.folderId}
-                        expanded={openCollectionItems.has(`collection:${collection.id}`)}
-                        onToggleExpanded={() => toggleCollectionItem(`collection:${collection.id}`)}
-                        dropPosition={treeDropIndicator?.key === `collection:${collection.id}` ? "inside" : undefined}
-                        actions={
-                          <>
-                            {collection.openApiSource?.url && (
-                              <Menu.Item
-                                onClick={() => startOpenApiSync(collection)}
-                                leftSection={<Download size={16} />}
-                              >
-                                {text.syncOpenApi}
-                              </Menu.Item>
-                            )}
-                            <Menu.Item
-                              onClick={() => createFolder(collection.id)}
-                              leftSection={<FolderPlus size={16} />}
-                            >
-                              {addFolderLabel}
-                            </Menu.Item>
-                            <Menu.Item
-                              onClick={() => renameCollection(collection)}
-                              leftSection={<Pencil size={16} />}
-                            >
-                              {renameCollectionLabel}
-                            </Menu.Item>
-                            <Menu.Item
-                              onClick={() => exportCollection(collection)}
-                              leftSection={<Download size={16} />}
-                            >
-                              {text.export}
-                            </Menu.Item>
-                            <Menu.Item
-                              onClick={() => deleteCollection(collection)}
-                              leftSection={<Trash2 size={16} />}
-                            >
-                              {text.deleteCollection}
-                            </Menu.Item>
-                          </>
-                        }
-                        onSelect={() => {
-                          setSelectedCollectionId(collection.id);
-                          setSelectedContainer({ collectionId: collection.id });
-                        }}
-                        onDragOver={(event) => handleSavedTreeDragOver(event, collection, { kind: "root" }, `collection:${collection.id}`)}
-                        onDragLeave={(event) => {
-                          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setTreeDropIndicator(null);
-                        }}
-                        onDrop={(event) => handleTreeDrop(event, collection, { kind: "root" })}
-                      >
-                        {rootRequests.map((request) => renderSavedRequest(collection, request))}
-                        {rootFolders.map((folder) => renderFolder(collection, folder))}
-                      </Branch>
-                    );
+                    return {
+                      key: "collection:" + collection.id,
+                      label: collection.name,
+
+                      active:
+                        selectedContainer?.collectionId === collection.id && !selectedContainer.folderId,
+                      dropPosition:
+                        treeDropIndicator?.key === `collection:${collection.id}` ? "inside" : undefined,
+                      actions: [
+                        ...(collection.openApiSource?.url
+                          ? [
+                              {
+                                onClick: () => startOpenApiSync(collection),
+                                icon: Download,
+                                label: <>{text.syncOpenApi}</>,
+                              },
+                            ]
+                          : []),
+                        {
+                          onClick: () => createFolder(collection.id),
+                          icon: FolderPlus,
+                          label: <>{addFolderLabel}</>,
+                        },
+                        {
+                          onClick: () => renameCollection(collection),
+                          icon: Pencil,
+                          label: <>{renameCollectionLabel}</>,
+                        },
+                        {
+                          onClick: () => exportCollection(collection),
+                          icon: Download,
+                          label: <>{text.export}</>,
+                        },
+                        {
+                          onClick: () => deleteCollection(collection),
+                          icon: Trash2,
+                          label: <>{text.deleteCollection}</>,
+                        },
+                      ],
+                      onSelect: () => {
+                        setSelectedCollectionId(collection.id);
+                        setSelectedContainer({ collectionId: collection.id });
+                      },
+                      onDragOver: (event) =>
+                        handleSavedTreeDragOver(
+                          event,
+                          collection,
+                          { kind: "root" },
+                          `collection:${collection.id}`,
+                        ),
+                      onDragLeave: (event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                          setTreeDropIndicator(null);
+                      },
+                      onDrop: (event) => handleTreeDrop(event, collection, { kind: "root" }),
+                      children: [
+                        ...(rootRequests.map((request) => renderSavedRequest(collection, request)) || []),
+                        ...(rootFolders.map((folder) => renderFolder(collection, folder)) || []),
+                      ],
+                    };
                   })}
-              </Stack>
-            </BranchList>
+              />
+            </Flexbox>
             {!collections.length && <p className="px-2 py-4 text-xs ">{text.emptyCollections}</p>}
           </div>
         ) : (
@@ -2741,7 +2791,7 @@ function ProjectRequestWorkspace() {
             {history.map((entry) => (
               <Button
                 key={entry.id}
-                variant="subtle"
+                variant="ghost"
                 className="mb-1 flex w-full items-start justify-start gap-2"
                 onClick={() => openHistory(entry)}
               >
@@ -2757,7 +2807,7 @@ function ProjectRequestWorkspace() {
             {!history.length && <p className="px-2 py-4 text-xs">{text.emptyHistory}</p>}
           </div>
         )}
-      </Card>
+      </Block>
       <div
         role="separator"
         aria-orientation="vertical"
@@ -2781,79 +2831,85 @@ function ProjectRequestWorkspace() {
       >
         <GripVertical size={16} />
       </div>
-      <Stack ref={workspaceRef} miw={0} flex={1} gap="xs" className="overflow-hidden">
-        <Card withBorder p="xs" className="flex flex-row! flex-wrap items-center gap-2 shrink-0">
+      <Flexbox ref={workspaceRef} allowShrink flex={1} gap={8} className="overflow-hidden">
+        <Block
+          variant="outlined"
+          padding={8}
+          className="flex flex-row! flex-wrap items-center gap-2 shrink-0"
+        >
           <ActionIcon
-            size="xs"
-            variant="subtle"
-            hiddenFrom="md"
+            size="small"
+            className="md:hidden!"
             aria-label={text.collections}
             title={text.collections}
             onClick={() => setMobileSidebarOpen(true)}
+            icon={<PanelLeft size={16} />}
+          />
+          <Flexbox
+            horizontal
+            align="center"
+            ref={tabStrip}
+            gap={4}
+            wrap="nowrap"
+            className="min-w-32 flex-1 overflow-x-auto"
           >
-            <PanelLeft size={16} />
-          </ActionIcon>
-          <Group ref={tabStrip} gap={4} wrap="nowrap" className="min-w-32 flex-1 overflow-x-auto">
-            <Tabs
-              miw="max-content"
-              value={activeTab?.id ?? null}
-              onChange={(value) => {
+            <TabsRoot
+              className="min-w-max"
+              value={selectedCollection ? null : (activeTab?.id ?? null)}
+              onValueChange={(value) => {
                 if (!value) return;
                 setSelectedContainer(null);
                 setActiveTabId(value as string);
               }}
             >
-              <Tabs.List className="flex-nowrap!">
+              <TabsList className="flex-nowrap!">
                 {tabs.map((tab) => {
                   const label = tab.request.name || text.requestTab;
                   return (
-                    <Tabs.Tab key={tab.id} value={tab.id} title={label}>
-                      <span className="inline-flex max-w-44 items-center gap-1">
-                        <Text component="span" size="sm" truncate maw={150}>
-                          {label}
-                        </Text>
-                        <ActionIcon
-                          component="span"
-                          variant="subtle"
-                          size="xs"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${text.close}: ${label}`}
-                          title={text.close}
-                          onClick={(event) => {
+                    <Flexbox horizontal align="center" key={tab.id}>
+                      <TabsTab value={tab.id} title={label}>
+                        <span className="inline-flex max-w-44 items-center gap-1">
+                          <Text as="span" fontSize={14} ellipsis style={{ maxWidth: 150 }}>
+                            {label}
+                          </Text>
+                        </span>
+                      </TabsTab>
+                      <ActionIcon
+                        size="small"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`${text.close}: ${label}`}
+                        title={text.close}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          closeTab(tab.id);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
                             event.stopPropagation();
                             closeTab(tab.id);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              closeTab(tab.id);
-                            }
-                          }}
-                        >
-                          <X size={12} />
-                        </ActionIcon>
-                      </span>
-                    </Tabs.Tab>
+                          }
+                        }}
+                        icon={<X size={12} />}
+                      />
+                    </Flexbox>
                   );
                 })}
-              </Tabs.List>
-            </Tabs>
+                <TabsIndicator />
+              </TabsList>
+            </TabsRoot>
             <ActionIcon
-              size="xs"
-              variant="subtle"
+              size="small"
               className="shrink-0"
               aria-label={text.newRequest}
               title={text.newRequest}
               onClick={() => addTab()}
-            >
-              <Plus size={16} />
-            </ActionIcon>
-          </Group>
+              icon={<Plus size={16} />}
+            />
+          </Flexbox>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Select
-              allowDeselect={false}
               className="w-40 shrink-0"
               aria-label={environmentLabel}
               value={activeEnvironment?.id ?? null}
@@ -2863,21 +2919,24 @@ function ProjectRequestWorkspace() {
                   projectData.write("active-environment", optionValue);
                 }
               }}
-              data={environments.map((environment) => ({ value: environment.id, label: environment.name }))}
+              options={environments.map((environment) => ({
+                value: environment.id,
+                label: environment.name,
+              }))}
             />
             <ActionIcon
-              size="sm"
-              variant="subtle"
+              size="middle"
               aria-label={
                 locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"
               }
-              title={locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"}
+              title={
+                locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"
+              }
               onClick={() => navigate("/http/environments")}
-            >
-              <Settings2 size={16} />
-            </ActionIcon>
+              icon={<Settings2 size={16} />}
+            />
           </div>
-        </Card>
+        </Block>
         {selectedCollection ? (
           <CollectionSettingsPanel
             collection={selectedCollection}
@@ -2889,358 +2948,359 @@ function ProjectRequestWorkspace() {
             }
           />
         ) : !activeTab ? (
-          <Card withBorder flex={1} className="items-center justify-center">
-            <Stack align="center" gap="sm">
-              <Send size={32} color="var(--mantine-color-dimmed)" />
-              <Text size="sm" c="dimmed" ta="center">{text.noActiveRequest}</Text>
-              <Button leftSection={<Plus size={16} />} onClick={() => addTab()}>
+          <Block padding={16} variant="outlined" flex={1} className="items-center justify-center">
+            <Flexbox align="center" gap={12}>
+              <Send size={32} />
+              <Text fontSize={14} type="secondary" align="center">
+                {text.noActiveRequest}
+              </Text>
+              <Button icon={<Plus size={16} />} onClick={() => addTab()}>
                 {text.newRequest}
               </Button>
-            </Stack>
-          </Card>
+            </Flexbox>
+          </Block>
         ) : (
-          <Splitter
-            flex={1}
-            mih={0}
-            miw={0}
-            orientation={sideBySide ? "horizontal" : "vertical"}
-            lineSize={12}
-            getHandleProps={() => ({ "aria-label": `${text.requestTab} / ${text.response}` })}
-          >
-            <Splitter.Pane defaultSize={56} min={30} miw={0} mih={0}>
-              <Card withBorder h="100%" className="min-h-0 min-w-0 overflow-y-auto!">
-                <div className="pb-1">
-                  <div className="mb-3 flex items-center gap-2">
-                    <label htmlFor="request-name" className="shrink-0 text-xs font-medium ">
-                      {requestNameLabel}
-                    </label>
-                    <TextInput
-                      id="request-name"
-                      className="min-w-0 flex-1"
-                      value={draft.name}
-                      onChange={(event) => updateDraft({ name: event.target.value })}
-                    />
-                    <ActionIcon
-                      size="sm"
-                      variant="subtle"
-                      aria-label={text.copyCurl}
-                      title={text.copyCurl}
-                      onClick={() => void copyCurl()}
-                    >
-                      <Copy size={16} />
-                    </ActionIcon>
-                  </div>
-                  <div className="mb-3 flex items-start gap-2">
-                    <label htmlFor="request-description" className="mt-1.5 shrink-0 text-xs font-medium">
-                      {text.requestDescription}
-                    </label>
-                    <Textarea
-                      id="request-description"
-                      className="min-w-0 flex-1"
-                      autosize
-                      minRows={1}
-                      maxRows={4}
-                      placeholder={text.requestDescriptionPlaceholder}
-                      value={draft.description ?? ""}
-                      onChange={(event) => updateDraft({ description: event.target.value })}
-                    />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {!methods.includes(draft.method) && (
+          <Flexbox ref={splitRef} horizontal={sideBySide} flex={1} className="min-h-0 min-w-0" gap={12}>
+            <DraggablePanelRoot
+              placement={sideBySide ? "left" : "top"}
+              expandable={false}
+              showBorder={false}
+              min={extent * 0.3}
+              max={extent * 0.7}
+              size={extent * splitRatio}
+              onSizeChange={(size) => {
+                if (extent) setSplitRatio(size / extent);
+              }}
+            >
+              <DraggablePanelContent className="min-h-0 min-w-0">
+                <Block
+                  padding={16}
+                  variant="outlined"
+                  height="100%"
+                  className="min-h-0 min-w-0 overflow-y-auto!"
+                >
+                  <div className="pb-1">
+                    <div className="mb-3 flex items-center gap-2">
+                      <label htmlFor="request-name" className="shrink-0 text-xs font-medium ">
+                        {requestNameLabel}
+                      </label>
                       <TextInput
-                        className="w-28 shrink-0"
-                        aria-label={text.customMethod}
-                        placeholder={text.customMethod}
-                        value={draft.method}
-                        onChange={(event) => updateDraft({ method: event.target.value })}
+                        id="request-name"
+                        className="min-w-0 flex-1"
+                        value={draft.name}
+                        onChange={(event) => updateDraft({ name: event.target.value })}
                       />
-                    )}
-                    <Select
-                      allowDeselect={false}
-                      className="w-full sm:w-32"
-                      value={methods.includes(draft.method) ? draft.method : "CUSTOM"}
-                      onChange={(optionValue) => {
-                        if (optionValue === "CUSTOM") updateDraft({ method: "" });
-                        else if (optionValue) updateDraft({ method: optionValue });
-                      }}
-                      data={[...methods, { value: "CUSTOM", label: text.customMethod }]}
-                    />
-                    <VariableInput
-                      className="min-w-40 flex-1 font-mono"
-                      variables={variables}
-                      missingVariableLabel={missingVariableLabel}
-                      placeholder={text.url}
-                      value={draft.url}
-                      onChange={(event) => updateDraft({ url: event.target.value })}
-                      onBlur={syncUrlQuery}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          syncUrlQuery();
-                          void sendRequest();
-                        }
-                      }}
-                    />
-                    <Button
-                      onClick={() => (busy ? requestControllerRef.current?.abort() : void sendRequest())}
-                      leftSection={<Send size={16} />}
-                      disabled={!busy && !draft.url.trim()}
-                    >
-                      {busy ? stopLabel : text.send}
-                    </Button>
-                    <Button variant="outline" onClick={saveRequest} leftSection={<Save size={16} />}>
-                      {text.save}
-                    </Button>
-                  </div>
-                  <Tabs
-                    className="mt-4"
-                    value={section}
-                    onChange={(value) => value && setSection(value as typeof section)}
-                  >
-                    <Tabs.List>
-                      {(
-                        [
-                          { id: "params", label: text.params },
-                          { id: "headers", label: text.headers },
-                          { id: "auth", label: text.auth },
-                          { id: "body", label: text.body },
-                        ] as const
-                      ).map((item) => (
-                        <Tabs.Tab key={item.id} value={item.id}>
-                          {item.label}
-                          {item.id === "params" && paramCount ? ` (${paramCount})` : ""}
-                          {item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length
-                            ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})`
-                            : ""}
-                        </Tabs.Tab>
-                      ))}
-                    </Tabs.List>
-                  </Tabs>
-                  <div className="min-h-44 pt-3">
-                    {section === "params" && (
-                      <div className="space-y-4">
-                        <PairEditor
-                          rows={draft.pathParams}
-                          label={text.pathParams}
-                          addLabel={text.addParam}
-                          text={text}
-                          variables={variables}
-                          missingVariableLabel={missingVariableLabel}
-                          keyReadOnly
-                          allowAdd={false}
-                          allowRemove={false}
-                          emptyLabel={text.noPathParams}
-                          onChange={(rows) => updateDraft({ pathParams: rows })}
+                      <ActionIcon
+                        size="middle"
+                        aria-label={text.copyCurl}
+                        title={text.copyCurl}
+                        onClick={() => void copyCurl()}
+                        icon={<Copy size={16} />}
+                      />
+                    </div>
+                    <div className="mb-3 flex items-start gap-2">
+                      <label htmlFor="request-description" className="mt-1.5 shrink-0 text-xs font-medium">
+                        {text.requestDescription}
+                      </label>
+                      <Textarea
+                        id="request-description"
+                        className="min-w-0 flex-1"
+                        autoSize={{ minRows: 1, maxRows: 4 }}
+                        placeholder={text.requestDescriptionPlaceholder}
+                        value={draft.description ?? ""}
+                        onChange={(event) => updateDraft({ description: event.target.value })}
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {!methods.includes(draft.method) && (
+                        <TextInput
+                          className="w-28 shrink-0"
+                          aria-label={text.customMethod}
+                          placeholder={text.customMethod}
+                          value={draft.method}
+                          onChange={(event) => updateDraft({ method: event.target.value })}
                         />
-                        <PairEditor
-                          rows={draft.params}
-                          label={text.query}
-                          addLabel={text.addParam}
-                          text={text}
-                          variables={variables}
-                          missingVariableLabel={missingVariableLabel}
-                          onChange={(rows) => updateDraft({ params: rows })}
-                        />
-                      </div>
-                    )}
-                    {section === "headers" && (
-                      <PairEditor
-                        rows={draft.headers}
-                        label={text.headers}
-                        addLabel={text.addHeader}
-                        text={text}
+                      )}
+                      <Select
+                        className="w-full sm:w-32"
+                        value={methods.includes(draft.method) ? draft.method : "CUSTOM"}
+                        onChange={(optionValue) => {
+                          if (optionValue === "CUSTOM") updateDraft({ method: "" });
+                          else if (optionValue) updateDraft({ method: optionValue });
+                        }}
+                        options={[...methods, { value: "CUSTOM", label: text.customMethod }]}
+                      />
+                      <VariableInput
+                        className="min-w-40 flex-1 font-mono"
                         variables={variables}
                         missingVariableLabel={missingVariableLabel}
-                        keySuggestions={commonHeaders}
-                        valueSuggestionsByKey={commonHeaderValues}
-                        onChange={(rows) => updateDraft({ headers: rows })}
+                        placeholder={text.url}
+                        value={draft.url}
+                        onChange={(event) => updateDraft({ url: event.target.value })}
+                        onBlur={syncUrlQuery}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            syncUrlQuery();
+                            void sendRequest();
+                          }
+                        }}
                       />
-                    )}
-                    {section === "auth" && (
-                      <div className="max-w-2xl space-y-3">
-                        <label className="block text-xs font-medium">{text.auth}</label>
-                        <Select
-                          allowDeselect={false}
-                          className="w-full max-w-sm"
-                          value={draft.auth}
-                          onChange={(optionValue) => {
-                            if (optionValue) updateDraft({ auth: optionValue as RequestAuthType });
-                          }}
-                          data={[
-                            { value: "inherit", label: text.inheritParent },
-                            { value: "none", label: text.none },
-                            { value: "bearer", label: text.bearer },
-                            { value: "basic", label: text.basic },
-                            { value: "api-key", label: text.apiKey },
-                          ]}
-                        />
-                        {draft.auth === "inherit" && (
-                          <Text size="xs" c="dimmed">
-                            {text.inheritedAuthHint}
-                          </Text>
-                        )}
-                        {draft.auth === "bearer" && (
-                          <VariableInput
-                            type="password"
-                            className="min-w-0"
+                      <Button
+                        onClick={() => (busy ? requestControllerRef.current?.abort() : void sendRequest())}
+                        icon={<Send size={16} />}
+                        disabled={!busy && !draft.url.trim()}
+                      >
+                        {busy ? stopLabel : text.send}
+                      </Button>
+                      <Button variant="outline" onClick={saveRequest} icon={<Save size={16} />}>
+                        {text.save}
+                      </Button>
+                    </div>
+                    <TabsRoot
+                      className="mt-4"
+                      value={section}
+                      onValueChange={(value) => value && setSection(value as typeof section)}
+                    >
+                      <TabsList>
+                        {(
+                          [
+                            { id: "params", label: text.params },
+                            { id: "headers", label: text.headers },
+                            { id: "auth", label: text.auth },
+                            { id: "body", label: text.body },
+                          ] as const
+                        ).map((item) => (
+                          <TabsTab key={item.id} value={item.id}>
+                            {item.label}
+                            {item.id === "params" && paramCount ? ` (${paramCount})` : ""}
+                            {item.id === "headers" &&
+                            draft.headers.filter((pair) => pair.enabled && pair.key).length
+                              ? ` (${draft.headers.filter((pair) => pair.enabled && pair.key).length})`
+                              : ""}
+                          </TabsTab>
+                        ))}
+                        <TabsIndicator />
+                      </TabsList>
+                    </TabsRoot>
+                    <div className="min-h-44 pt-3">
+                      {section === "params" && (
+                        <div className="space-y-4">
+                          <PairEditor
+                            rows={draft.pathParams}
+                            label={text.pathParams}
+                            addLabel={text.addParam}
+                            text={text}
                             variables={variables}
                             missingVariableLabel={missingVariableLabel}
-                            placeholder={text.token}
-                            value={draft.authValue}
-                            onChange={(event) => updateDraft({ authValue: event.target.value })}
+                            keyReadOnly
+                            allowAdd={false}
+                            allowRemove={false}
+                            emptyLabel={text.noPathParams}
+                            onChange={(rows) => updateDraft({ pathParams: rows })}
                           />
-                        )}
-                        {draft.auth === "basic" && (
-                          <div className="grid gap-2 sm:grid-cols-2">
-                            <VariableInput
-                              className="min-w-0"
-                              variables={variables}
-                              missingVariableLabel={missingVariableLabel}
-                              placeholder={text.username}
-                              value={draft.authValue}
-                              onChange={(event) => updateDraft({ authValue: event.target.value })}
-                            />
+                          <PairEditor
+                            rows={draft.params}
+                            label={text.query}
+                            addLabel={text.addParam}
+                            text={text}
+                            variables={variables}
+                            missingVariableLabel={missingVariableLabel}
+                            onChange={(rows) => updateDraft({ params: rows })}
+                          />
+                        </div>
+                      )}
+                      {section === "headers" && (
+                        <PairEditor
+                          rows={draft.headers}
+                          label={text.headers}
+                          addLabel={text.addHeader}
+                          text={text}
+                          variables={variables}
+                          missingVariableLabel={missingVariableLabel}
+                          keySuggestions={commonHeaders}
+                          valueSuggestionsByKey={commonHeaderValues}
+                          onChange={(rows) => updateDraft({ headers: rows })}
+                        />
+                      )}
+                      {section === "auth" && (
+                        <div className="max-w-2xl space-y-3">
+                          <label className="block text-xs font-medium">{text.auth}</label>
+                          <Select
+                            className="w-full max-w-sm"
+                            value={draft.auth}
+                            onChange={(optionValue) => {
+                              if (optionValue) updateDraft({ auth: optionValue as RequestAuthType });
+                            }}
+                            options={[
+                              { value: "inherit", label: text.inheritParent },
+                              { value: "none", label: text.none },
+                              { value: "bearer", label: text.bearer },
+                              { value: "basic", label: text.basic },
+                              { value: "api-key", label: text.apiKey },
+                            ]}
+                          />
+                          {draft.auth === "inherit" && (
+                            <Text fontSize={12} type="secondary">
+                              {text.inheritedAuthHint}
+                            </Text>
+                          )}
+                          {draft.auth === "bearer" && (
                             <VariableInput
                               type="password"
                               className="min-w-0"
                               variables={variables}
                               missingVariableLabel={missingVariableLabel}
-                              placeholder={text.password}
-                              value={draft.authPassword}
-                              onChange={(event) => updateDraft({ authPassword: event.target.value })}
+                              placeholder={text.token}
+                              value={draft.authValue}
+                              onChange={(event) => updateDraft({ authValue: event.target.value })}
                             />
-                          </div>
-                        )}
-                        {draft.auth === "api-key" && (
-                          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
-                            <VariableInput
-                              className="min-w-0"
+                          )}
+                          {draft.auth === "basic" && (
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              <VariableInput
+                                className="min-w-0"
+                                variables={variables}
+                                missingVariableLabel={missingVariableLabel}
+                                placeholder={text.username}
+                                value={draft.authValue}
+                                onChange={(event) => updateDraft({ authValue: event.target.value })}
+                              />
+                              <VariableInput
+                                type="password"
+                                className="min-w-0"
+                                variables={variables}
+                                missingVariableLabel={missingVariableLabel}
+                                placeholder={text.password}
+                                value={draft.authPassword}
+                                onChange={(event) => updateDraft({ authPassword: event.target.value })}
+                              />
+                            </div>
+                          )}
+                          {draft.auth === "api-key" && (
+                            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                              <VariableInput
+                                className="min-w-0"
+                                variables={variables}
+                                missingVariableLabel={missingVariableLabel}
+                                placeholder={text.key}
+                                value={draft.apiKeyName}
+                                onChange={(event) => updateDraft({ apiKeyName: event.target.value })}
+                              />
+                              <VariableInput
+                                className="min-w-0"
+                                variables={variables}
+                                missingVariableLabel={missingVariableLabel}
+                                placeholder={text.value}
+                                value={draft.apiKeyValue}
+                                onChange={(event) => updateDraft({ apiKeyValue: event.target.value })}
+                              />
+                              <Select
+                                className="w-32 shrink-0"
+                                value={draft.apiKeyLocation}
+                                onChange={(optionValue) => {
+                                  if (optionValue === "header" || optionValue === "query")
+                                    updateDraft({ apiKeyLocation: optionValue });
+                                }}
+                                options={[
+                                  { value: "header", label: text.headers },
+                                  { value: "query", label: text.params },
+                                ]}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      )}
+                      {section === "body" && (
+                        <div className="space-y-2">
+                          <Select
+                            className="w-full max-w-sm"
+                            value={draft.bodyMode}
+                            onChange={(optionValue) => {
+                              if (optionValue) updateDraft({ bodyMode: optionValue as Draft["bodyMode"] });
+                            }}
+                            options={[
+                              { value: "none", label: text.none },
+                              { value: "json", label: text.rawJson },
+                              { value: "xml", label: text.rawXml },
+                              { value: "text", label: text.rawText },
+                              { value: "form-urlencoded", label: "x-www-form-urlencoded" },
+                              "form-data",
+                              { value: "binary", label: text.binary },
+                            ]}
+                          />
+                          {draft.bodyMode === "none" ? (
+                            <p className="py-8 text-center text-xs">{text.noBody}</p>
+                          ) : draft.bodyMode === "binary" ? (
+                            <div className="flex flex-wrap items-center gap-3 p-4">
+                              <FileUpload onFiles={([file]) => selectBinaryFile(file ?? undefined)}>
+                                <Button variant="outline">{text.chooseFile}</Button>
+                              </FileUpload>
+                              <span className="break-all text-xs">{draft.bodyFileName || text.noFile}</span>
+                            </div>
+                          ) : draft.bodyMode === "form-urlencoded" || draft.bodyMode === "form-data" ? (
+                            <PairEditor
+                              rows={
+                                draft.bodyMode === "form-data"
+                                  ? draft.formParams
+                                  : draft.formParams.filter((row) => row.fieldType !== "file")
+                              }
+                              label={draft.bodyMode === "form-data" ? "form-data" : "x-www-form-urlencoded"}
+                              addLabel={text.addParam}
+                              text={text}
                               variables={variables}
                               missingVariableLabel={missingVariableLabel}
-                              placeholder={text.key}
-                              value={draft.apiKeyName}
-                              onChange={(event) => updateDraft({ apiKeyName: event.target.value })}
+                              files={draft.bodyMode === "form-data" ? formFiles : undefined}
+                              onFilesChange={selectFormFiles}
+                              onChange={(rows) =>
+                                updateDraft({
+                                  formParams:
+                                    draft.bodyMode === "form-data"
+                                      ? rows
+                                      : [
+                                          ...rows,
+                                          ...draft.formParams.filter((row) => row.fieldType === "file"),
+                                        ],
+                                })
+                              }
                             />
-                            <VariableInput
-                              className="min-w-0"
+                          ) : (
+                            <VariableTextarea
+                              rows={12}
+                              className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs"
                               variables={variables}
                               missingVariableLabel={missingVariableLabel}
-                              placeholder={text.value}
-                              value={draft.apiKeyValue}
-                              onChange={(event) => updateDraft({ apiKeyValue: event.target.value })}
+                              value={draft.body}
+                              onChange={(event) => updateDraft({ body: event.target.value })}
+                              placeholder={
+                                draft.bodyMode === "json"
+                                  ? '{\n  "name": "example"\n}'
+                                  : draft.bodyMode === "xml"
+                                    ? "<root>\n  <name>example</name>\n</root>"
+                                    : ""
+                              }
                             />
-                            <Select
-                              allowDeselect={false}
-                              className="w-32 shrink-0"
-                              value={draft.apiKeyLocation}
-                              onChange={(optionValue) => {
-                                if (optionValue === "header" || optionValue === "query")
-                                  updateDraft({ apiKeyLocation: optionValue });
-                              }}
-                              data={[
-                                { value: "header", label: text.headers },
-                                { value: "query", label: text.params },
-                              ]}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {section === "body" && (
-                      <div className="space-y-2">
-                        <Select
-                          allowDeselect={false}
-                          className="w-full max-w-sm"
-                          value={draft.bodyMode}
-                          onChange={(optionValue) => {
-                            if (optionValue) updateDraft({ bodyMode: optionValue as Draft["bodyMode"] });
-                          }}
-                          data={[
-                            { value: "none", label: text.none },
-                            { value: "json", label: text.rawJson },
-                            { value: "xml", label: text.rawXml },
-                            { value: "text", label: text.rawText },
-                            { value: "form-urlencoded", label: "x-www-form-urlencoded" },
-                            "form-data",
-                            { value: "binary", label: text.binary },
-                          ]}
-                        />
-                        {draft.bodyMode === "none" ? (
-                          <p className="py-8 text-center text-xs">{text.noBody}</p>
-                        ) : draft.bodyMode === "binary" ? (
-                          <div className="flex flex-wrap items-center gap-3 p-4">
-                            <FileButton
-                              inputProps={{
-                                onClick: (event) => {
-                                  event.currentTarget.value = "";
-                                },
-                              }}
-                              onChange={(file) => selectBinaryFile(file ?? undefined)}
-                            >
-                              {(props) => (
-                                <Button {...props} variant="outline">
-                                  {text.chooseFile}
-                                </Button>
-                              )}
-                            </FileButton>
-                            <span className="break-all text-xs">{draft.bodyFileName || text.noFile}</span>
-                          </div>
-                        ) : draft.bodyMode === "form-urlencoded" || draft.bodyMode === "form-data" ? (
-                          <PairEditor
-                            rows={
-                              draft.bodyMode === "form-data"
-                                ? draft.formParams
-                                : draft.formParams.filter((row) => row.fieldType !== "file")
-                            }
-                            label={draft.bodyMode === "form-data" ? "form-data" : "x-www-form-urlencoded"}
-                            addLabel={text.addParam}
-                            text={text}
-                            variables={variables}
-                            missingVariableLabel={missingVariableLabel}
-                            files={draft.bodyMode === "form-data" ? formFiles : undefined}
-                            onFilesChange={selectFormFiles}
-                            onChange={(rows) =>
-                              updateDraft({
-                                formParams:
-                                  draft.bodyMode === "form-data"
-                                    ? rows
-                                    : [...rows, ...draft.formParams.filter((row) => row.fieldType === "file")],
-                              })
-                            }
-                          />
-                        ) : (
-                          <VariableTextarea
-                            rows={12}
-                            className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs"
-                            variables={variables}
-                            missingVariableLabel={missingVariableLabel}
-                            value={draft.body}
-                            onChange={(event) => updateDraft({ body: event.target.value })}
-                            placeholder={
-                              draft.bodyMode === "json"
-                                ? '{\n  "name": "example"\n}'
-                                : draft.bodyMode === "xml"
-                                  ? "<root>\n  <name>example</name>\n</root>"
-                                  : ""
-                            }
-                          />
-                        )}
-                      </div>
-                    )}
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              </Card>
-            </Splitter.Pane>
-            <Splitter.Pane defaultSize={44} min={30} miw={0} mih={0}>
-              <Card withBorder h="100%" className="flex min-h-0 min-w-0 flex-col overflow-y-auto!">
+                </Block>
+              </DraggablePanelContent>
+              <DraggablePanelHandle wideArea aria-label={`${text.requestTab} / ${text.response}`} />
+            </DraggablePanelRoot>
+            <Flexbox flex={1} className="min-h-0 min-w-0">
+              <Block
+                padding={16}
+                variant="outlined"
+                height="100%"
+                className="flex min-h-0 min-w-0 flex-col overflow-y-auto!"
+              >
                 <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-3">
                     <h2 className="text-sm font-semibold">{text.response}</h2>
                     {response && (
                       <div className="flex items-center gap-2">
-                        <Badge
-                          variant={response.status >= 400 ? "filled" : "light"}
-                          color={response.status >= 400 ? "red" : "teal"}
-                        >
+                        <Badge>
                           {response.status} {response.statusText}
                         </Badge>
                         <span className="text-xs">{response.durationMs} ms</span>
@@ -3251,16 +3311,16 @@ function ProjectRequestWorkspace() {
                   {response && (
                     <div className="flex items-center gap-2">
                       <Button
-                        size="xs"
-                        variant="subtle"
+                        size="small"
+                        variant="ghost"
                         onClick={() => void copyResponse()}
-                        leftSection={<Copy size={16} />}
+                        icon={<Copy size={16} />}
                       >
                         {text.copy}
                       </Button>
                       <Button
-                        size="xs"
-                        variant="subtle"
+                        size="small"
+                        variant="ghost"
                         onClick={() => setResponseMode((mode) => (mode === "pretty" ? "raw" : "pretty"))}
                       >
                         {responseMode === "pretty" ? text.raw : text.pretty}
@@ -3270,57 +3330,58 @@ function ProjectRequestWorkspace() {
                 </div>
                 {response ? (
                   <>
-                    <Tabs
+                    <TabsRoot
                       value={responseSection}
-                      onChange={(value) => value && setResponseSection(value as typeof responseSection)}
+                      onValueChange={(value) => value && setResponseSection(value as typeof responseSection)}
                     >
-                      <Tabs.List>
+                      <TabsList>
                         {(
                           [
                             { id: "body", label: text.responseBody },
                             { id: "headers", label: text.responseHeaders },
                           ] as const
                         ).map((item) => (
-                          <Tabs.Tab key={item.id} value={item.id}>
+                          <TabsTab key={item.id} value={item.id}>
                             {item.label}
-                          </Tabs.Tab>
+                          </TabsTab>
                         ))}
-                      </Tabs.List>
-                    </Tabs>
+                        <TabsIndicator />
+                      </TabsList>
+                    </TabsRoot>
                     <div className="min-h-32 flex-1 overflow-auto pt-3">
                       {responseSection === "body" ? (
                         response.body ? (
-                          <Code block>
+                          <Highlighter language="text" copyable={false}>
                             {responseMode === "pretty"
                               ? prettyBody(
                                   response.body,
                                   response.headers["Content-Type"] || response.headers["content-type"] || "",
                                 )
                               : response.body}
-                          </Code>
+                          </Highlighter>
                         ) : (
                           <p className="text-xs">{text.responseEmpty}</p>
                         )
                       ) : (
-                        <Code block>{JSON.stringify(response.headers, null, 2)}</Code>
+                        <Highlighter language="json">{JSON.stringify(response.headers, null, 2)}</Highlighter>
                       )}
                       {response.truncated && <p className="mt-4">{text.truncated}</p>}
                       {response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}
                     </div>
                   </>
                 ) : (
-                  <Stack flex={1} align="center" justify="center" gap="xs" c="dimmed">
+                  <Flexbox flex={1} align="center" justify="center" gap={8}>
                     <Activity size={32} />
-                    <Text size="sm" ta="center">
+                    <Text fontSize={14} align="center">
                       {text.noResponse}
                     </Text>
-                  </Stack>
+                  </Flexbox>
                 )}
-              </Card>
-            </Splitter.Pane>
-          </Splitter>
+              </Block>
+            </Flexbox>
+          </Flexbox>
         )}
-      </Stack>
+      </Flexbox>
       <PromptDialog
         open={Boolean(namePrompt)}
         onOpenChange={(open) => {
@@ -3337,7 +3398,9 @@ function ProjectRequestWorkspace() {
         }
         initialValue={namePrompt?.initialValue ?? ""}
         submitLabel={
-          namePrompt?.mode === "rename-collection" || namePrompt?.mode === "rename-folder" ? text.save : text.add
+          namePrompt?.mode === "rename-collection" || namePrompt?.mode === "rename-folder"
+            ? text.save
+            : text.add
         }
         onSubmit={submitName}
       />
@@ -3488,20 +3551,22 @@ function OpenApiImportDialog({
         }
         const missing = parsed.missingReferences ?? [];
         if (!missing.length) throw new Error(text.openApiInvalid);
-        await Promise.all(missing.map(async (referenceUrl) => {
-          const parsedReference = new URL(referenceUrl);
-          if (file && folderFiles.length && parsedReference.origin === "https://openapi.local") {
-            const relativePath = decodeURIComponent(parsedReference.pathname.slice(1));
-            const referencedFile = folderFiles.find(
-              (item) => (item.webkitRelativePath || item.name).replace(/\\/g, "/") === relativePath,
-            );
-            if (!referencedFile)
-              throw new Error(`Referenced file was not included in the selected folder: ${relativePath}`);
-            referenceDocuments[referenceUrl] = await referencedFile.text();
-            return;
-          }
-          referenceDocuments[referenceUrl] = await fetchOpenApiDocument(referenceUrl, sourceUrl);
-        }));
+        await Promise.all(
+          missing.map(async (referenceUrl) => {
+            const parsedReference = new URL(referenceUrl);
+            if (file && folderFiles.length && parsedReference.origin === "https://openapi.local") {
+              const relativePath = decodeURIComponent(parsedReference.pathname.slice(1));
+              const referencedFile = folderFiles.find(
+                (item) => (item.webkitRelativePath || item.name).replace(/\\/g, "/") === relativePath,
+              );
+              if (!referencedFile)
+                throw new Error(`Referenced file was not included in the selected folder: ${relativePath}`);
+              referenceDocuments[referenceUrl] = await referencedFile.text();
+              return;
+            }
+            referenceDocuments[referenceUrl] = await fetchOpenApiDocument(referenceUrl, sourceUrl);
+          }),
+        );
         if (attempts === 64) throw new Error("Too many external OpenAPI documents");
       }
       const auth =
@@ -3558,7 +3623,11 @@ function OpenApiImportDialog({
         body: JSON.stringify(importSnapshot(collection, folderId, preview.sourceUrl, preview.document)),
       });
       if (current !== buildPreviewId.current) return;
-      onApply(applyImportResult(collection, folderId, preview, result), result, result.baseUrl ?? preview.baseUrl);
+      onApply(
+        applyImportResult(collection, folderId, preview, result),
+        result,
+        result.baseUrl ?? preview.baseUrl,
+      );
     } catch (reason) {
       if (current === buildPreviewId.current)
         setError(reason instanceof Error ? reason.message : text.openApiInvalid);
@@ -3567,62 +3636,66 @@ function OpenApiImportDialog({
     }
   }
   return (
-    <Modal opened={open} onClose={onClose} size="lg" title={initialUrl ? text.syncOpenApi : text.importOpenApi}>
-      <Stack>
-        <Input.Wrapper label={text.openApiCollection}>
-          <Select
-            allowDeselect={false}
-            className="w-full"
-            disabled={loading}
-            value={collectionId || null}
-            onChange={(optionValue) => {
-              if (optionValue) {
-                setCollectionId(optionValue);
-                setFolderId("");
-                invalidatePreview();
-              }
-            }}
-            data={collections.map((item) => ({ value: item.id, label: item.name }))}
-          />
-        </Input.Wrapper>
-        <Input.Wrapper label={text.openApiFolder}>
-          <Select
-            allowDeselect={false}
-            className="w-full"
-            disabled={loading}
-            value={folderId || "root"}
-            onChange={(optionValue) => {
-              setFolderId(optionValue === "root" ? "" : (optionValue ?? ""));
+    <Modal
+      open={open}
+      footer={null}
+      onCancel={onClose}
+      width={640}
+      title={initialUrl ? text.syncOpenApi : text.importOpenApi}
+    >
+      <Flexbox gap={16}>
+        <Select
+          label={text.openApiCollection}
+          className="w-full"
+          disabled={loading}
+          value={collectionId || null}
+          onChange={(optionValue) => {
+            if (optionValue) {
+              setCollectionId(optionValue);
+              setFolderId("");
               invalidatePreview();
-            }}
-            data={[
-              { value: "root", label: text.rootFolder },
-              ...folderOptions.map((item) => ({ value: item.id, label: item.path })),
-            ]}
-          />
-        </Input.Wrapper>
-        <Input.Wrapper label={text.openApiUrl}>
-          <TextInput
-            className="w-full"
-            value={url}
-            disabled={Boolean(file) || loading}
-            onChange={(event) => {
-              setUrl(event.target.value);
-              invalidatePreview();
-            }}
-            placeholder="https://example.com/openapi.yaml"
-          />
-        </Input.Wrapper>
+            }
+          }}
+          options={collections.map((item) => ({ value: item.id, label: item.name }))}
+        />
+
+        <Select
+          label={text.openApiFolder}
+          className="w-full"
+          disabled={loading}
+          value={folderId || "root"}
+          onChange={(optionValue) => {
+            setFolderId(optionValue === "root" ? "" : (optionValue ?? ""));
+            invalidatePreview();
+          }}
+          options={[
+            { value: "root", label: text.rootFolder },
+            ...folderOptions.map((item) => ({ value: item.id, label: item.path })),
+          ]}
+        />
+
+        <TextInput
+          label={text.openApiUrl}
+          className="w-full"
+          value={url}
+          disabled={Boolean(file) || loading}
+          onChange={(event) => {
+            setUrl(event.target.value);
+            invalidatePreview();
+          }}
+          placeholder="https://example.com/openapi.yaml"
+        />
+
         {!file && (
           <div className="space-y-2">
             <Checkbox
               disabled={loading}
               checked={basicAuthEnabled}
-              onChange={(event) => {
-                setBasicAuthEnabled(event.currentTarget.checked);
+              onChange={(checked) => {
+                setBasicAuthEnabled(checked);
                 invalidatePreview();
               }}
-              label={text.basicAuth}
+              children={text.basicAuth}
             />
             {basicAuthEnabled && (
               <div className="grid gap-2 sm:grid-cols-2">
@@ -3654,15 +3727,10 @@ function OpenApiImportDialog({
           </div>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <FileButton
-            inputProps={{
-              onClick: (event) => {
-                event.currentTarget.value = "";
-              },
-            }}
+          <FileUpload
             accept=".json,.yaml,.yml,application/json,application/yaml,text/yaml"
             disabled={loading}
-            onChange={(selected) => {
+            onFiles={([selected]) => {
               if (!selected) return;
               setFile(selected);
               setFolderFiles([]);
@@ -3670,30 +3738,23 @@ function OpenApiImportDialog({
               setUrl("");
             }}
           >
-            {(props) => (
-              <Button {...props} disabled={loading} variant="default" leftSection={<FilePlus2 size={16} />}>
-                {folderFiles.length && file
-                  ? file.webkitRelativePath || file.name
-                  : (file?.name ?? text.chooseOpenApiFile)}
-              </Button>
-            )}
-          </FileButton>
-          <FileButton
-            inputProps={{
-              onClick: (event) => {
-                event.currentTarget.value = "";
-              },
-            }}
+            <Button disabled={loading} variant="outline" icon={<FilePlus2 size={16} />}>
+              {folderFiles.length && file
+                ? file.webkitRelativePath || file.name
+                : (file?.name ?? text.chooseOpenApiFile)}
+            </Button>
+          </FileUpload>
+          <FileUpload
             multiple
             disabled={loading}
-            ref={(node) => {
-              node?.setAttribute("webkitdirectory", "");
-            }}
-            onChange={(selectedFiles) => {
+            directory
+            onFiles={(selectedFiles) => {
               const documents = selectedFiles.filter((item) => /\.(json|ya?ml)$/i.test(item.name));
               const preferred = [...documents].sort((left, right) => {
                 const rank = (item: File) =>
-                  /(^|\/)(openapi|swagger|api)\.(json|ya?ml)$/i.test(item.webkitRelativePath || item.name) ? 0 : 1;
+                  /(^|\/)(openapi|swagger|api)\.(json|ya?ml)$/i.test(item.webkitRelativePath || item.name)
+                    ? 0
+                    : 1;
                 return (
                   rank(left) - rank(right) ||
                   (left.webkitRelativePath || left.name).localeCompare(right.webkitRelativePath || right.name)
@@ -3705,38 +3766,37 @@ function OpenApiImportDialog({
               if (selectedFiles.length) setUrl("");
             }}
           >
-            {(props) => (
-              <Button {...props} variant="subtle" size="xs" disabled={loading}>
-                {locale === "zh-CN"
-                  ? "选择 OpenAPI 文件夹"
-                  : locale === "zh-TW"
-                    ? "選擇 OpenAPI 資料夾"
-                    : "Choose OpenAPI folder"}
-              </Button>
-            )}
-          </FileButton>
+            <Button variant="ghost" size="small" disabled={loading}>
+              {locale === "zh-CN"
+                ? "选择 OpenAPI 文件夹"
+                : locale === "zh-TW"
+                  ? "選擇 OpenAPI 資料夾"
+                  : "Choose OpenAPI folder"}
+            </Button>
+          </FileUpload>
           {folderFiles.length > 0 && (
             <Select
-              allowDeselect={false}
               className="w-full"
               disabled={loading}
               value={file ? file.webkitRelativePath || file.name : null}
               onChange={(optionValue) => {
-                const next = folderFiles.find((item) => (item.webkitRelativePath || item.name) === optionValue);
+                const next = folderFiles.find(
+                  (item) => (item.webkitRelativePath || item.name) === optionValue,
+                );
                 if (next) {
                   setFile(next);
                   invalidatePreview();
                 }
               }}
-              data={folderFiles
+              options={folderFiles
                 .filter((item) => /\.(json|ya?ml)$/i.test(item.name))
                 .map((item) => item.webkitRelativePath || item.name)}
             />
           )}
           {file && (
             <Button
-              variant="subtle"
-              size="xs"
+              variant="ghost"
+              size="small"
               disabled={loading}
               onClick={() => {
                 setFile(null);
@@ -3751,8 +3811,8 @@ function OpenApiImportDialog({
         {preview && (
           <div className="max-h-52 space-y-2 overflow-y-auto p-3 text-sm">
             <p className="font-medium">
-              {text.openApiPreview}: {preview.total} · {text.openApiAdded} {preview.added} · {text.openApiUpdated}{" "}
-              {preview.updated} · {text.openApiRemoved} {preview.removed}
+              {text.openApiPreview}: {preview.total} · {text.openApiAdded} {preview.added} ·{" "}
+              {text.openApiUpdated} {preview.updated} · {text.openApiRemoved} {preview.removed}
             </p>
             {(["added", "updated", "removed"] as const).map(
               (kind) =>
@@ -3777,33 +3837,29 @@ function OpenApiImportDialog({
             )}
           </div>
         )}
-        {error && <Input.Error>{error}</Input.Error>}
+        {error && <Alert type="error" title={error} />}
 
-        <Group justify="end">
-          <Button variant="default" onClick={onClose}>
+        <Flexbox horizontal align="center" wrap="wrap" gap={16} justify="end">
+          <Button variant="outline" onClick={onClose}>
             {text.cancel}
           </Button>
           {preview ? (
-            <Button variant="filled" loading={loading} onClick={() => void applyPreview()}>
+            <Button variant="primary" loading={loading} onClick={() => void applyPreview()}>
               {text.openApiApply}
             </Button>
           ) : (
-            <Button variant="filled" disabled={loading || !collection} onClick={() => void buildPreview()}>
+            <Button variant="primary" disabled={loading || !collection} onClick={() => void buildPreview()}>
               {loading ? text.openApiLoading : text.openApiPreview}
             </Button>
           )}
-        </Group>
-      </Stack>
+        </Flexbox>
+      </Flexbox>
     </Modal>
   );
 }
 
 export function EnvironmentSettingsPage() {
-  return (
-    <ProjectLayout>
-      {(projectId) => <EnvironmentSettingsWorkspace key={projectId} />}
-    </ProjectLayout>
-  );
+  return <ProjectLayout>{(projectId) => <EnvironmentSettingsWorkspace key={projectId} />}</ProjectLayout>;
 }
 
 function EnvironmentSettingsWorkspace() {
@@ -3813,9 +3869,12 @@ function EnvironmentSettingsWorkspace() {
   const variablesLabel =
     locale === "zh-CN" ? "环境变量" : locale === "zh-TW" ? "環境變數" : "Environment variables";
   const addLabel = locale === "zh-CN" ? "新建环境" : locale === "zh-TW" ? "新增環境" : "New environment";
-  const deleteLabel = locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment";
-  const importLabel = locale === "zh-CN" ? "导入环境" : locale === "zh-TW" ? "匯入環境" : "Import environment";
-  const exportLabel = locale === "zh-CN" ? "导出环境" : locale === "zh-TW" ? "匯出環境" : "Export environment";
+  const deleteLabel =
+    locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment";
+  const importLabel =
+    locale === "zh-CN" ? "导入环境" : locale === "zh-TW" ? "匯入環境" : "Import environment";
+  const exportLabel =
+    locale === "zh-CN" ? "导出环境" : locale === "zh-TW" ? "匯出環境" : "Export environment";
   const nameLabel = locale === "zh-CN" ? "环境名称" : locale === "zh-TW" ? "環境名稱" : "Environment name";
   const sendLocationLabel =
     locale === "zh-CN" ? "请求发送位置" : locale === "zh-TW" ? "請求傳送位置" : "Send requests from";
@@ -3830,7 +3889,11 @@ function EnvironmentSettingsWorkspace() {
   const active = environments.find((environment) => environment.id === activeId) ?? environments[0];
   const [activeName, setActiveName] = useState(active?.name ?? "");
   const duplicateNameMessage =
-    locale === "zh-CN" ? "环境名称已存在" : locale === "zh-TW" ? "環境名稱已存在" : "Environment name already exists";
+    locale === "zh-CN"
+      ? "环境名称已存在"
+      : locale === "zh-TW"
+        ? "環境名稱已存在"
+        : "Environment name already exists";
 
   useEffect(() => {
     setActiveName(active?.name ?? "");
@@ -3838,7 +3901,12 @@ function EnvironmentSettingsWorkspace() {
 
   useEffect(() => {
     if (!environments.length) {
-      const environment: Environment = { id: makeId(), name: "Development", variables: [], sendLocation: "server" };
+      const environment: Environment = {
+        id: makeId(),
+        name: "Development",
+        variables: [],
+        sendLocation: "server",
+      };
       setEnvironments([environment]);
       setActiveId(environment.id);
       projectData.write("environments", [environment]);
@@ -3873,7 +3941,13 @@ function EnvironmentSettingsWorkspace() {
     if (!active) return;
     const name = activeName.trim();
     if (!name) {
-      toast.error(locale === "zh-CN" ? "请输入环境名称" : locale === "zh-TW" ? "請輸入環境名稱" : "Enter an environment name");
+      toast.error(
+        locale === "zh-CN"
+          ? "请输入环境名称"
+          : locale === "zh-TW"
+            ? "請輸入環境名稱"
+            : "Enter an environment name",
+      );
       setActiveName(active.name);
       return;
     }
@@ -3891,7 +3965,12 @@ function EnvironmentSettingsWorkspace() {
       toast.error(duplicateNameMessage);
       return;
     }
-    const environment: Environment = { id: makeId(), name: name.trim(), variables: [], sendLocation: "server" };
+    const environment: Environment = {
+      id: makeId(),
+      name: name.trim(),
+      variables: [],
+      sendLocation: "server",
+    };
     persist([...environments, environment]);
     setActiveId(environment.id);
     projectData.write("active-environment", environment.id);
@@ -3975,67 +4054,51 @@ function EnvironmentSettingsWorkspace() {
 
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(9rem,30%)_minmax(0,1fr)] gap-3 p-3 xl:grid-cols-[18rem_minmax(0,1fr)] xl:grid-rows-1">
-      <Card withBorder className="flex min-h-0 flex-col overflow-hidden p-0">
+      <Block variant="outlined" className="flex min-h-0 flex-col overflow-hidden p-0">
         <div className="flex h-12 shrink-0 items-center justify-between px-3">
           <h1 className="text-sm font-semibold">{title}</h1>
           <ActionIcon
-            size="sm"
-            variant="subtle"
+            size="middle"
             aria-label={addLabel}
             title={addLabel}
             onClick={() => setNamePromptOpen(true)}
-          >
-            <Plus size={16} />
-          </ActionIcon>
+            icon={<Plus size={16} />}
+          />
         </div>
-        <List
-          aria-label={title}
-          listStyleType="none"
-          spacing={4}
-          p="xs"
-          className="min-h-0 flex-1 overflow-y-auto"
-          styles={{ itemWrapper: { display: "block" }, itemLabel: { display: "block" } }}
-        >
+        <Flexbox as="nav" aria-label={title} gap={4} padding={8} className="min-h-0 flex-1 overflow-y-auto">
           {environments.map((environment) => {
             const selected = environment.id === active?.id;
             return (
-              <List.Item key={environment.id}>
-                <NavLink
-                  component="button"
-                  active={selected}
-                  aria-current={selected ? "true" : undefined}
-                  leftSection={<Globe size={16} />}
-                  rightSection={selected ? <Check size={16} /> : null}
-                  label={<Text component="span" display="block" size="sm" truncate>{environment.name || nameLabel}</Text>}
-                  title={environment.name}
-                  onClick={() => {
-                    setActiveId(environment.id);
-                    projectData.write("active-environment", environment.id);
-                  }}
-                />
-              </List.Item>
+              <Button
+                key={environment.id}
+                variant={selected ? "secondary" : "ghost"}
+                aria-current={selected || undefined}
+                icon={Globe}
+                className="justify-start!"
+                title={environment.name}
+                onClick={() => {
+                  setActiveId(environment.id);
+                  projectData.write("active-environment", environment.id);
+                }}
+              >
+                <Text ellipsis>{environment.name || nameLabel}</Text>
+                {selected && <Check size={16} />}
+              </Button>
             );
           })}
-        </List>
+        </Flexbox>
         <div className="p-2">
-          <FileButton
-            inputProps={{
-              onClick: (event) => {
-                event.currentTarget.value = "";
-              },
-            }}
+          <FileUpload
             accept="application/json,.json"
-            onChange={(file) => importEnvironment(file ?? undefined)}
+            onFiles={([file]) => importEnvironment(file ?? undefined)}
           >
-            {(props) => (
-              <Button {...props} variant="subtle" leftSection={<FilePlus2 size={16} />}>
-                {importLabel}
-              </Button>
-            )}
-          </FileButton>
+            <Button variant="ghost" icon={<FilePlus2 size={16} />}>
+              {importLabel}
+            </Button>
+          </FileUpload>
         </div>
-      </Card>
-      <Card withBorder className="min-h-0 min-w-0 overflow-y-auto!">
+      </Block>
+      <Block padding={16} variant="outlined" className="min-h-0 min-w-0 overflow-y-auto!">
         <div className="mx-auto w-full max-w-5xl">
           {active ? (
             <div className="space-y-6">
@@ -4051,30 +4114,34 @@ function EnvironmentSettingsWorkspace() {
                     }}
                   />
                 </label>
-                <Group gap="xs">
-                  <Button variant="outline" onClick={exportActive} leftSection={<Download size={16} />}>
+                <Flexbox horizontal align="center" wrap="wrap" gap={8}>
+                  <Button variant="outline" onClick={exportActive} icon={<Download size={16} />}>
                     {exportLabel}
                   </Button>
-                  <Button variant="light" color="red" onClick={() => setDeleteTarget(active)} leftSection={<Trash2 size={16} />}>
+                  <Button
+                    variant="secondary"
+                    danger
+                    onClick={() => setDeleteTarget(active)}
+                    icon={<Trash2 size={16} />}
+                  >
                     {deleteLabel}
                   </Button>
-                </Group>
+                </Flexbox>
               </div>
-              <Input.Wrapper label={sendLocationLabel}>
-                <Select
-                  allowDeselect={false}
-                  className="w-full max-w-sm"
-                  value={active.sendLocation ?? "server"}
-                  onChange={(optionValue) => {
-                    if (optionValue === "browser" || optionValue === "server")
-                      updateActive({ sendLocation: optionValue });
-                  }}
-                  data={[
-                    { value: "browser", label: browserLabel },
-                    { value: "server", label: serverLabel },
-                  ]}
-                />
-              </Input.Wrapper>
+              <Select
+                label={sendLocationLabel}
+                className="w-full max-w-sm"
+                value={active.sendLocation ?? "server"}
+                onChange={(optionValue) => {
+                  if (optionValue === "browser" || optionValue === "server")
+                    updateActive({ sendLocation: optionValue });
+                }}
+                options={[
+                  { value: "browser", label: browserLabel },
+                  { value: "server", label: serverLabel },
+                ]}
+              />
+
               <PairEditor
                 rows={active.variables}
                 label={variablesLabel}
@@ -4087,7 +4154,7 @@ function EnvironmentSettingsWorkspace() {
             <div className="flex h-full items-center justify-center text-sm">{title}</div>
           )}
         </div>
-      </Card>
+      </Block>
       <PromptDialog
         open={namePromptOpen}
         onOpenChange={setNamePromptOpen}
@@ -4164,18 +4231,25 @@ function PairEditor({
     onChange(rows.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   return (
     <div>
-      <Group mb="xs" justify="space-between" gap="xs">
-        <Text size="sm" fw={500}>
+      <Flexbox
+        horizontal
+        align="center"
+        wrap="wrap"
+        style={{ marginBottom: 8 }}
+        justify="space-between"
+        gap={8}
+      >
+        <Text fontSize={14} weight={500}>
           {label}
         </Text>
         {allowAdd && (
-          <Group gap="xs">
+          <Flexbox horizontal align="center" wrap="wrap" gap={8}>
             {files && (
               <Button
-                type="button"
-                size="xs"
-                variant="subtle"
-                leftSection={<FilePlus2 size={16} />}
+                htmlType="button"
+                size="small"
+                variant="ghost"
+                icon={<FilePlus2 size={16} />}
                 onClick={() =>
                   onChange([...rows, { ...emptyPair(), fieldType: "file", multiple: true, required: true }])
                 }
@@ -4184,18 +4258,18 @@ function PairEditor({
               </Button>
             )}
             <Button
-              type="button"
-              size="xs"
-              variant="subtle"
-              leftSection={<Plus size={16} />}
+              htmlType="button"
+              size="small"
+              variant="ghost"
+              icon={<Plus size={16} />}
               onClick={() => onChange([...rows, emptyPair()])}
             >
               {addLabel}
             </Button>
-          </Group>
+          </Flexbox>
         )}
-      </Group>
-      <Card withBorder className="overflow-x-auto">
+      </Flexbox>
+      <Block padding={16} variant="outlined" className="overflow-x-auto">
         <div className={`${columns} py-2 text-xs font-medium`}>
           <span />
           <span>{text.key}</span>
@@ -4210,17 +4284,11 @@ function PairEditor({
             <div key={row.id} className={`${columns} items-center py-1`}>
               <Checkbox
                 checked={row.enabled}
-                onChange={(event) => update(row.id, { enabled: event.currentTarget.checked })}
+                onChange={(checked) => update(row.id, { enabled: checked })}
                 aria-label={text.add}
               />
               {keyReadOnly ? (
-                <TextInput
-                  aria-label={text.key}
-                  title={row.key}
-                  value={row.key}
-                  readOnly
-                  variant="filled"
-                />
+                <TextInput aria-label={text.key} title={row.key} value={row.key} readOnly variant="filled" />
               ) : keySuggestions ? (
                 <AutocompleteInput
                   value={row.key}
@@ -4243,9 +4311,8 @@ function PairEditor({
               {typed && (
                 <Select
                   aria-label={text.paramType}
-                  data={types}
+                  options={types}
                   value={formType(row)}
-                  allowDeselect={false}
                   onChange={(value) => {
                     if (!value || value === formType(row)) return;
                     const file = value === "file";
@@ -4265,15 +4332,9 @@ function PairEditor({
               )}
               {row.fieldType === "file" ? (
                 <div className="flex min-w-0 items-center gap-1">
-                  <FileButton
-                    inputProps={{
-                      onClick: (event) => {
-                        event.currentTarget.value = "";
-                      },
-                    }}
+                  <FileUpload
                     multiple={row.multiple}
-                    onChange={(value) => {
-                      const selected: File[] = Array.isArray(value) ? value : value ? [value] : [];
+                    onFiles={(selected) => {
                       onFilesChange?.(row.id, selected);
                       update(row.id, {
                         fileName: selected.map((file) => file.name).join(", "),
@@ -4281,39 +4342,29 @@ function PairEditor({
                       });
                     }}
                   >
-                    {(props) => (
-                      <Button
-                        {...props}
-                        variant="outline"
-                        size="xs"
-                        miw={0}
-                        title={row.fileName || text.chooseFile}
-                      >
-                        {files?.[row.id]?.map((file) => file.name).join(", ") || text.chooseFile}
-                      </Button>
-                    )}
-                  </FileButton>
+                    <Button variant="outline" size="small" title={row.fileName || text.chooseFile}>
+                      {files?.[row.id]?.map((file) => file.name).join(", ") || text.chooseFile}
+                    </Button>
+                  </FileUpload>
                   {files?.[row.id]?.length ? (
                     <ActionIcon
-                      variant="subtle"
-                      size="xs"
+                      size="small"
                       aria-label={text.remove}
                       onClick={() => {
                         onFilesChange?.(row.id, []);
                         update(row.id, { fileName: "", fileContentType: "" });
                       }}
-                    >
-                      <X size={16} />
-                    </ActionIcon>
+                      icon={<X size={16} />}
+                    />
                   ) : null}
                 </div>
               ) : typed && formType(row) === "boolean" ? (
                 <Autocomplete
-                  data={["true", "false"]}
+                  options={["true", "false"]}
                   value={row.value}
                   placeholder={text.value}
                   aria-label={text.value}
-                  error={!validFormValue(row, variables ?? {})}
+                  aria-invalid={!validFormValue(row, variables ?? {})}
                   onChange={(value) => update(row.id, { value })}
                 />
               ) : valueSuggestions ? (
@@ -4331,7 +4382,7 @@ function PairEditor({
                   variables={variables ?? {}}
                   missingVariableLabel={missingVariableLabel ?? "Not set in the current environment"}
                   placeholder={text.value}
-                  error={typed && !validFormValue(row, variables ?? {})}
+                  aria-invalid={typed && !validFormValue(row, variables ?? {})}
                   inputMode={
                     typed && formType(row) === "integer"
                       ? "numeric"
@@ -4350,26 +4401,22 @@ function PairEditor({
               />
               {allowRemove ? (
                 <ActionIcon
-                  size="xs"
-                  variant="subtle"
+                  size="small"
                   aria-label={text.remove}
                   onClick={() => {
                     onFilesChange?.(row.id, []);
                     onChange(rows.filter((item) => item.id !== row.id));
                   }}
-                >
-                  <X size={16} />
-                </ActionIcon>
+                  icon={<X size={16} />}
+                />
               ) : (
                 <span />
               )}
             </div>
           );
         })}
-        {!rows.length && (
-          <div className="px-3 py-4 text-center text-xs ">{emptyLabel ?? text.emptyRows}</div>
-        )}
-      </Card>
+        {!rows.length && <div className="px-3 py-4 text-center text-xs ">{emptyLabel ?? text.emptyRows}</div>}
+      </Block>
     </div>
   );
 }
@@ -4402,30 +4449,31 @@ function CollectionSettingsPanel({
       },
     });
   return (
-    <Card withBorder flex={1} className="min-h-0 min-w-0 overflow-y-auto!">
-      <Stack className="mx-auto w-full max-w-5xl" gap="md">
+    <Block padding={16} variant="outlined" flex={1} className="min-h-0 min-w-0 overflow-y-auto!">
+      <Flexbox className="mx-auto w-full max-w-5xl" gap={16}>
         <div>
-          <Text size="sm" c="dimmed">
+          <Text fontSize={14} type="secondary">
             {text.collectionSettings}
           </Text>
-          <Text size="lg" fw={600}>
+          <Text fontSize={18} weight={600}>
             {collection.name}
           </Text>
-          <Text size="sm" c="dimmed">
+          <Text fontSize={14} type="secondary">
             {text.collectionSettingsHint}
           </Text>
         </div>
-        <Tabs value={section} onChange={(value) => value && setSection(value as typeof section)}>
-          <Tabs.List>
-            <Tabs.Tab value="headers">
+        <TabsRoot value={section} onValueChange={(value) => value && setSection(value as typeof section)}>
+          <TabsList>
+            <TabsTab value="headers">
               {text.headers}
               {settings.headers.filter((header) => header.enabled && header.key).length
                 ? ` (${settings.headers.filter((header) => header.enabled && header.key).length})`
                 : ""}
-            </Tabs.Tab>
-            <Tabs.Tab value="auth">{text.auth}</Tabs.Tab>
-          </Tabs.List>
-        </Tabs>
+            </TabsTab>
+            <TabsTab value="auth">{text.auth}</TabsTab>
+            <TabsIndicator />
+          </TabsList>
+        </TabsRoot>
         {section === "headers" ? (
           <PairEditor
             rows={settings.headers}
@@ -4442,13 +4490,12 @@ function CollectionSettingsPanel({
           <div className="max-w-2xl space-y-3">
             <label className="block text-xs font-medium">{text.auth}</label>
             <Select
-              allowDeselect={false}
               className="w-full max-w-sm"
               value={settings.auth.type}
               onChange={(value) => {
                 if (value) updateAuth({ type: value as AuthType });
               }}
-              data={[
+              options={[
                 { value: "none", label: text.none },
                 { value: "bearer", label: text.bearer },
                 { value: "basic", label: text.basic },
@@ -4506,13 +4553,12 @@ function CollectionSettingsPanel({
                   onChange={(event) => updateAuth({ apiKeyValue: event.target.value })}
                 />
                 <Select
-                  allowDeselect={false}
                   className="w-32 shrink-0"
                   value={settings.auth.apiKeyLocation}
                   onChange={(value) => {
                     if (value === "header" || value === "query") updateAuth({ apiKeyLocation: value });
                   }}
-                  data={[
+                  options={[
                     { value: "header", label: text.headers },
                     { value: "query", label: text.params },
                   ]}
@@ -4521,8 +4567,8 @@ function CollectionSettingsPanel({
             )}
           </div>
         )}
-      </Stack>
-    </Card>
+      </Flexbox>
+    </Block>
   );
 }
 
@@ -4547,7 +4593,7 @@ function AutocompleteInput({
   );
   return (
     <VariableHint content={hint.title}>
-      <Autocomplete {...props} data={suggestions} maxDropdownHeight={240} />
+      <Autocomplete {...props} options={suggestions} />
     </VariableHint>
   );
 }

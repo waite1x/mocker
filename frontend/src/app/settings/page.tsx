@@ -1,6 +1,4 @@
-import { Typography, Container } from "@mantine/core";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Markdown } from "@lobehub/ui";
 import { PageHeading } from "@/components/page-heading";
 import { usePreferences } from "@/lib/preferences";
 import enHelp from "../../../../backend/help/help.en.md?raw";
@@ -15,11 +13,9 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeading title={locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help"} />
-      <Container size="md" px={0}>
-        <Typography>
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
-        </Typography>
-      </Container>
+      <div className="mx-auto max-w-3xl">
+        <Markdown>{content}</Markdown>
+      </div>
     </>
   );
 }

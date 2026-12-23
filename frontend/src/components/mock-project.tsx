@@ -1,4 +1,5 @@
-import { Alert, Center, Loader } from "@mantine/core";
+import { Alert, Center, Spin } from "@lobehub/ui";
+
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/client-api";
 import { appUrl, mockServicePath } from "@/lib/utils";
@@ -54,8 +55,13 @@ export function MockWorkspace({ children }: { children: ReactNode }) {
   }, [projects, activeProjectId, setProjects, setActiveProjectId]);
 
   const active = projects.find((p) => p.id === activeId);
-  if (error) return <Alert color="red">{error}</Alert>;
-  if (!active) return <Center h="100dvh"><Loader /></Center>;
+  if (error) return <Alert type="error" title={error} />;
+  if (!active)
+    return (
+      <Center height="100dvh">
+        <Spin />
+      </Center>
+    );
 
   const client = projectClient(activeId);
   return (

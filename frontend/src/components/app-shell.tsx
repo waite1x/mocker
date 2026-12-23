@@ -1,30 +1,30 @@
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Activity, Braces, Server, Send, Layers as Layers3, CircleHelp as HelpIcon } from "lucide-react";
+import { Flexbox, ActionIcon, Text } from "@lobehub/ui";
+import { Button, Block, Drawer, DropdownMenu, Collapsible } from "@lobehub/ui";
+import { RouteButton } from "@/components/route-button";
+import { SingleSelect as Select } from "@/components/single-select";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  Menu as MenuIcon,
+  ChevronDown,
+  ChevronRight,
+  Activity,
+  Braces,
+  Server,
+  Send,
+  Layers as Layers3,
+  CircleHelp as HelpIcon,
+} from "lucide-react";
 import { Check, Globe, Languages, Monitor, Moon, Settings2, Sun } from "lucide-react";
 import { mockServicePath } from "@/lib/utils";
-import { useDisclosure } from "@mantine/hooks";
+import { useState } from "react";
 import { usePreferences } from "@/lib/preferences";
-import {
-  AppShell as Shell,
-  Burger,
-  Group,
-  ActionIcon,
-  Menu,
-  NavLink,
-  Stack,
-  Code,
-  Text,
-  Button,
-  Container,
-  Box,
-  Select,
-} from "@mantine/core";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { locale, setLocale, theme, setTheme, t, projects, activeProjectId, setActiveProjectId } = usePreferences();
-  const [opened, menu] = useDisclosure();
+  const { locale, setLocale, theme, setTheme, t, projects, activeProjectId, setActiveProjectId } =
+    usePreferences();
+  const [opened, setOpened] = useState(false);
   const httpWorkspace = pathname.startsWith("/http");
   const endpoint = mockServicePath(activeProjectId);
   const themes = [
@@ -43,170 +43,169 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/requests", label: t("common.requestLogs"), icon: Activity },
   ];
   const navItems = [
-    { href: "/projects", label: locale === "zh-CN" ? "项目管理" : locale === "zh-TW" ? "專案管理" : "Projects", icon: Layers3 },
+    {
+      href: "/projects",
+      label: locale === "zh-CN" ? "项目管理" : locale === "zh-TW" ? "專案管理" : "Projects",
+      icon: Layers3,
+    },
     {
       href: "/settings",
       label: locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help",
       icon: HelpIcon,
     },
   ];
+
+  const httpItems = [
+    {
+      href: "/http",
+      label: locale === "zh-CN" ? "发送请求" : locale === "zh-TW" ? "傳送請求" : "Send request",
+      icon: Send,
+    },
+    {
+      href: "/http/environments",
+      label: locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings",
+      icon: Settings2,
+    },
+  ];
+  function link({ href, label, icon }: (typeof navItems)[number]) {
+    const active = href === "/http" ? pathname === href || pathname === "/http/" : pathname.startsWith(href);
+    return (
+      <RouteButton
+        key={href}
+        to={href}
+        icon={icon}
+        variant={active ? "secondary" : "ghost"}
+        aria-current={active ? "page" : undefined}
+        className="justify-start!"
+        onClick={() => setOpened(false)}
+      >
+        {label}
+      </RouteButton>
+    );
+  }
+  const navigation = (
+    <Flexbox as="nav" height="100%" gap={8} padding={12}>
+      <Flexbox flex={1} className="min-h-0 overflow-y-auto" gap={4}>
+        <NavGroup label="Mock Server" icon={Server}>
+          {mockItems.map(link)}
+        </NavGroup>
+        <NavGroup label="HTTP Request" icon={Globe}>
+          {httpItems.map(link)}
+        </NavGroup>
+        {navItems.map(link)}
+      </Flexbox>
+      <Text type="secondary" fontSize={12}>
+        {t("common.mockService")}
+      </Text>
+      <Block variant="filled" padding={8}>
+        <code className="break-all">{endpoint}</code>
+      </Block>
+    </Flexbox>
+  );
+  const workspace = httpWorkspace || pathname === "/mocks";
   return (
-    <Shell
-      header={{ height: 60 }}
-      navbar={{ width: 210, breakpoint: "sm", collapsed: { mobile: !opened } }}
-    >
-      <Shell.Header>
-        <Group h="100%" px={{ base: "xs", sm: "md" }} justify="space-between" wrap="nowrap" gap={0}>
-          <Group gap={4} wrap="nowrap">
-            <Burger hiddenFrom="sm" opened={opened} onClick={menu.toggle} aria-label={t("app.name")} size="sm" />
-            <Button
-              visibleFrom="sm"
-              component={Link}
-              to="/mocks"
-              variant="subtle"
-              leftSection={<Layers3 size={16} />}
-              onClick={menu.close}
-            >
-              {t("app.name")}
-            </Button>
-          </Group>
-          <Group gap={0} wrap="nowrap">
-            <Select
-              size="sm"
-              w={{ base: 110, sm: 180 }}
-              aria-label={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
-              placeholder={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
-              value={activeProjectId || null}
-              data={projects.map((project) => ({ value: project.id, label: project.name }))}
-              allowDeselect={false}
-              onChange={(id) => {
-                if (!id || id === activeProjectId) return;
-                if (pathname.startsWith("/mocks/")) navigate("/mocks", { replace: true });
-                setActiveProjectId(id);
-              }}
-              comboboxProps={{ withinPortal: true }}
-            />
-            <Menu position="bottom-end" width={180}>
-              <Menu.Target>
-                <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.language")}>
-                  <Languages size={19} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>{t("app.language")}</Menu.Label>
-                {languages.map((item) => (
-                  <Menu.Item
-                    key={item.value}
-                    role="menuitemradio"
-                    aria-checked={item.value === locale}
-                    rightSection={item.value === locale ? <Check size={16} /> : null}
-                    onClick={() => setLocale(item.value)}
-                  >
-                    {item.label}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-            <Menu position="bottom-end" width={180}>
-              <Menu.Target>
-                <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.theme")}>
-                  <ThemeIcon size={19} />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                <Menu.Label>{t("app.theme")}</Menu.Label>
-                {themes.map(({ value, label, icon: Icon }) => (
-                  <Menu.Item
-                    key={value}
-                    role="menuitemradio"
-                    aria-checked={value === theme}
-                    leftSection={<Icon size={16} />}
-                    rightSection={value === theme ? <Check size={16} /> : null}
-                    onClick={() => setTheme(value)}
-                  >
-                    {label}
-                  </Menu.Item>
-                ))}
-              </Menu.Dropdown>
-            </Menu>
-          </Group>
-        </Group>
-      </Shell.Header>
-      <Shell.Navbar p="sm">
-        <Shell.Section grow style={{ overflowY: "auto" }}>
-          <NavLink
-            component="button"
-            label="Mock Server"
-            leftSection={<Server size={18} />}
-            defaultOpened
-            childrenOffset="lg"
+    <Flexbox height="100dvh">
+      <Flexbox
+        as="header"
+        horizontal
+        align="center"
+        justify="space-between"
+        className="shrink-0 px-3"
+        height={60}
+      >
+        <ActionIcon
+          className="sm:hidden!"
+          icon={MenuIcon}
+          onClick={() => setOpened(true)}
+          aria-label={t("app.name")}
+        />
+        <RouteButton className="hidden! sm:inline-flex!" to="/mocks" variant="ghost" icon={Layers3}>
+          {t("app.name")}
+        </RouteButton>
+        <Flexbox horizontal align="center" gap={4}>
+          <Select
+            size="small"
+            className="w-[110px] sm:w-[180px]"
+            aria-label={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
+            placeholder={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
+            value={activeProjectId || null}
+            options={projects.map((project) => ({ value: project.id, label: project.name }))}
+            onChange={(id) => {
+              if (!id || id === activeProjectId) return;
+              if (pathname.startsWith("/mocks/")) navigate("/mocks", { replace: true });
+              setActiveProjectId(id);
+            }}
+          />
+          <DropdownMenu
+            placement="bottomRight"
+            items={languages.map(({ value, label }) => ({
+              key: value,
+              label,
+              icon: value === locale ? Check : undefined,
+              onClick: () => setLocale(value),
+            }))}
           >
-            {mockItems.map(({ href, label, icon: Icon }) => (
-              <NavLink
-                component={Link}
-                key={href}
-                to={href}
-                label={label}
-                leftSection={<Icon size={16} />}
-                active={pathname.startsWith(href)}
-                onClick={menu.close}
-              />
-            ))}
-          </NavLink>
-          <NavLink
-            component="button"
-            label="HTTP Request"
-            leftSection={<Globe size={18} />}
-            defaultOpened
-            childrenOffset="lg"
+            <ActionIcon icon={Languages} aria-label={t("app.language")} />
+          </DropdownMenu>
+          <DropdownMenu
+            placement="bottomRight"
+            items={themes.map(({ value, label, icon }) => ({
+              key: value,
+              label: (
+                <Flexbox horizontal gap={8}>
+                  {label}
+                  {value === theme && <Check size={16} />}
+                </Flexbox>
+              ),
+              icon,
+              onClick: () => setTheme(value),
+            }))}
           >
-            <NavLink
-              component={Link}
-              to="/http"
-              label={locale === "zh-CN" ? "发送请求" : locale === "zh-TW" ? "傳送請求" : "Send request"}
-              leftSection={<Send size={16} />}
-              active={pathname === "/http" || pathname === "/http/"}
-              onClick={menu.close}
-            />
-            <NavLink
-              component={Link}
-              to="/http/environments"
-              label={locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings"}
-              leftSection={<Settings2 size={16} />}
-              active={pathname.startsWith("/http/environments")}
-              onClick={menu.close}
-            />
-          </NavLink>
-          {navItems.map(({ href, label, icon: Icon }) => (
-            <NavLink
-              component={Link}
-              key={href}
-              to={href}
-              label={label}
-              leftSection={<Icon size={18} />}
-              active={pathname.startsWith(href)}
-              onClick={menu.close}
-            />
-          ))}
-        </Shell.Section>
-        <Stack gap="xs" p="xs">
-          <Text size="xs" c="dimmed">{t("common.mockService")}</Text>
-          <Code block className="break-all">{endpoint}</Code>
-        </Stack>
-      </Shell.Navbar>
-      <Shell.Main>
-        {httpWorkspace || pathname === "/mocks" ? (
-          <Box display="flex" h="calc(100dvh - var(--app-shell-header-height))">
-            {children}
-          </Box>
-        ) : (
-          <Container size="xl" p={{ base: "md", md: "xl" }}>
-            {children}
-          </Container>
-        )}
-      </Shell.Main>
-    </Shell>
+            <ActionIcon icon={ThemeIcon} aria-label={t("app.theme")} />
+          </DropdownMenu>
+        </Flexbox>
+      </Flexbox>
+      <Flexbox horizontal flex={1} className="min-h-0">
+        <aside className="hidden w-[210px] shrink-0 sm:block">{navigation}</aside>
+        <Drawer
+          placement="left"
+          width={260}
+          title={t("app.name")}
+          open={opened}
+          onClose={() => setOpened(false)}
+        >
+          {navigation}
+        </Drawer>
+        <main className={workspace ? "flex min-w-0 flex-1 overflow-hidden" : "min-w-0 flex-1 overflow-auto"}>
+          {workspace ? children : <div className="mx-auto max-w-7xl p-4 md:p-8">{children}</div>}
+        </main>
+      </Flexbox>
+    </Flexbox>
   );
 }
 
-
+function NavGroup({
+  label,
+  icon,
+  children,
+}: {
+  label: string;
+  icon: typeof Server;
+  children: React.ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return (
+    <>
+      <Button variant="ghost" icon={icon} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        {label}
+        <Chevron size={14} className="ml-auto" />
+      </Button>
+      <Collapsible open={expanded}>
+        <Flexbox gap={4} className="pl-4">
+          {children}
+        </Flexbox>
+      </Collapsible>
+    </>
+  );
+}

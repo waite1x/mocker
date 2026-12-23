@@ -1,3 +1,4 @@
+import { Flexbox, Text } from "@lobehub/ui";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -15,11 +16,12 @@ import { MocksList } from "@/components/mocks-list";
 import { RequestsPage } from "@/components/requests-page";
 import { EnvironmentSettingsPage, HttpRequestPage } from "@/components/http-request-page";
 import { VariantEditor } from "@/components/variant-editor";
-import { Notifications } from "@mantine/notifications";
-import { Anchor, Stack, Title } from "@mantine/core";
+import { ContextMenuHost, ToastHost } from "@lobehub/ui";
+
 import "@/app/globals.css";
-import "@mantine/core/styles.layer.css";
-import "@mantine/notifications/styles.css";
+import "@lobehub/ui/theme.css";
+import "@lobehub/ui/global.css";
+import "@lobehub/ui/style.css";
 import SettingsPage from "@/app/settings/page";
 import ProjectsPage from "@/app/projects/page";
 import { MockWorkspace } from "@/components/mock-project";
@@ -49,12 +51,12 @@ function EditVariantRoute() {
 function NotFound() {
   const { t } = usePreferences();
   return (
-    <Stack align="center" py="xl">
-      <Title>{t("app.pageNot")}</Title>
-      <Anchor component={Link} to="/mocks">
-        {t("common.manageApis")}
-      </Anchor>
-    </Stack>
+    <Flexbox gap={16} align="center" paddingBlock={24}>
+      <Text as="h2" weight={600} fontSize={22}>
+        {t("app.pageNot")}
+      </Text>
+      <Link to="/mocks">{t("common.manageApis")}</Link>
+    </Flexbox>
   );
 }
 
@@ -81,7 +83,13 @@ function AppLayout() {
   const mockWorkspace = location.pathname.startsWith("/mocks") || location.pathname === "/requests";
   return (
     <AppShell>
-      {mockWorkspace ? <MockWorkspace><Outlet /></MockWorkspace> : <Outlet />}
+      {mockWorkspace ? (
+        <MockWorkspace>
+          <Outlet />
+        </MockWorkspace>
+      ) : (
+        <Outlet />
+      )}
     </AppShell>
   );
 }
@@ -114,7 +122,8 @@ function App() {
   return (
     <PreferencesProvider>
       <RouterProvider router={router} />
-      <Notifications position="top-right" />
+      <ContextMenuHost />
+      <ToastHost />
     </PreferencesProvider>
   );
 }
@@ -127,5 +136,3 @@ void i18nReady.then(() => {
     </React.StrictMode>,
   );
 });
-
-

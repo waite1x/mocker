@@ -1,4 +1,4 @@
-import { Group, Title, Text, Box } from "@mantine/core";
+import { Flexbox, Text } from "@lobehub/ui";
 import type { ReactNode } from "react";
 
 export function PageHeading({
@@ -11,14 +11,23 @@ export function PageHeading({
   actions?: ReactNode;
 }) {
   return (
-    <Group justify="space-between" mb="lg">
-      <Box>
-        <Title order={2}>{title}</Title>
-        {description && <Text c="dimmed">{description}</Text>}
-      </Box>
-      <Group gap="xs">{actions}</Group>
-    </Group>
+    <Flexbox
+      horizontal
+      align="center"
+      wrap="wrap"
+      gap={16}
+      justify="space-between"
+      style={{ marginBottom: 20 }}
+    >
+      <Flexbox>
+        <Text as="h2" weight={600} fontSize={22}>
+          {title}
+        </Text>
+        {description && <Text type="secondary">{description}</Text>}
+      </Flexbox>
+      <Flexbox horizontal align="center" wrap="wrap" gap={8}>
+        {actions}
+      </Flexbox>
+    </Flexbox>
   );
 }
-
-
