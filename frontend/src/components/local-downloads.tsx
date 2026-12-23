@@ -29,13 +29,17 @@ export function LocalDownloads() {
     setStatus("loading");
     try {
       const { data } = await api<{ data: Package[] }>("/api/downloads");
+      const archives = data.filter((pkg) => {
+        const format = pkg.os === "windows" ? "zip" : "tar.gz";
+        return pkg.format === format && pkg.filename.endsWith("." + format);
+      });
       const preferred = /Windows/i.test(navigator.userAgent)
         ? "windows"
         : /Mac/i.test(navigator.userAgent)
           ? "macos"
           : "linux";
-      setSystem(data.find((pkg) => pkg.os === preferred)?.os ?? data[0]?.os ?? "");
-      setPackages(data);
+      setSystem(archives.find((pkg) => pkg.os === preferred)?.os ?? archives[0]?.os ?? "");
+      setPackages(archives);
       setStatus("ready");
     } catch {
       setStatus("error");

@@ -19,3 +19,9 @@ docker-compose*.yml
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
+# Keep the directory available for local builds without release archives.
+downloads/*
+!downloads/.gitkeep
+!downloads/reqmocker-*-windows-*.zip
+!downloads/reqmocker-*-macos-*.tar.gz
+!downloads/reqmocker-*-linux-*.tar.gz

@@ -3,8 +3,8 @@
     "title": "下載本機版",
     "system": "作業系統",
     "architecture": "處理器架構",
-    "download": "下載",
-    "empty": "目前服務未提供本機版安裝包。",
+    "download": "下載可攜版",
+    "empty": "目前服務未提供可攜版壓縮檔。",
     "error": "無法載入下載清單。",
     "retry": "重試"
   },

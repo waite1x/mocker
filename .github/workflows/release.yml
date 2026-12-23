@@ -120,11 +120,13 @@ jobs:
             -o "dist/reqmocker$extension" ./cmd/server
       - name: Package server archives and installers
         run: bash scripts/package-server-release.sh "${{ matrix.goos }}" "${{ matrix.goarch }}" "${{ needs.prepare.outputs.version }}"
-      - name: Upload workflow artifacts
+      - name: Upload portable archives for Docker
         uses: actions/upload-artifact@v7
         with:
           name: reqmocker-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
-          path: release/*
+          path: |
+            release/*.zip
+            release/*.tar.gz
           if-no-files-found: error
       - name: Upload to draft release
         env:
@@ -146,12 +148,12 @@ jobs:
           pattern: reqmocker-${{ needs.prepare.outputs.version }}-*
           path: downloads
           merge-multiple: true
-      - name: Verify local downloads
+      - name: Verify portable archives
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           for arch in amd64 arm64; do
-            for package in linux-$arch.tar.gz macos-$arch.tar.gz macos-$arch.pkg windows-$arch.zip windows-$arch-setup.exe; do
+            for package in linux-$arch.tar.gz macos-$arch.tar.gz windows-$arch.zip; do
               test -s "downloads/reqmocker-$VERSION-$package" || { echo "Missing $package"; exit 1; }
             done
           done

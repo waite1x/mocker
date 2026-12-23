@@ -57,7 +57,7 @@ Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.gith
 | Windows | `amd64`, `arm64` | `-setup.exe` | `reqmocker-<version>-windows-<arch>.zip` |
 | Linux | `amd64`, `arm64` | — | `reqmocker-<version>-linux-<arch>.tar.gz` |
 
-Each release image includes all ten packages in `/app/downloads`. Choose **Download local version** in the header to select an operating system, architecture, and package. For local builds, put the packaged files in the repository's `downloads/` directory before building the image, or mount a read-only package directory at `/app/downloads` at runtime.
+Each release image includes six portable archives in `/app/downloads`. Choose **Download local version** in the header and select the operating system and architecture to download a Windows ZIP or a macOS or Linux tar.gz archive. Windows and macOS installers remain available on GitHub Releases. For local builds, put portable archives in the repository's `downloads/` directory before building the image, or mount a read-only archive directory at `/app/downloads` at runtime.
 
 Use `GET <WEB_SUB_PATH>/api/downloads` to list packages. Each entry in `data` contains `os`, `arch`, `version`, `format`, and `filename`. Download a listed file with `GET <WEB_SUB_PATH>/api/downloads/<filename>`. An empty or missing directory returns an empty list.
 

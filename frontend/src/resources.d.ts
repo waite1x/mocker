@@ -88,8 +88,8 @@ export default interface Resources {
     },
     "downloads": {
       "architecture": "Architecture",
-      "download": "Download",
-      "empty": "No packages are available on this server.",
+      "download": "Download portable version",
+      "empty": "No portable archives are available on this server.",
       "error": "Could not load downloads.",
       "retry": "Retry",
       "system": "Operating system",
