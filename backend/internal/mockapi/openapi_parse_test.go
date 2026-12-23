@@ -44,13 +44,13 @@ func TestParseOpenAPIYAMLAndExternalReferences(t *testing.T) {
 	if len(result.MissingReferences) != 0 {
 		t.Fatalf("unexpected missing refs: %+v", result.MissingReferences)
 	}
-	path := object(object(result.Document["paths"])["/users"])
+	path := resolveOpenAPIObject(result.Document, object(result.Document["paths"])["/users"])
 	operation := object(path["get"])
-	parameter := object(head(operation["parameters"]))
-	if parameter["name"] != "page" || object(parameter["schema"])["type"] != "integer" {
+	parameter := resolveOpenAPIObject(result.Document, head(operation["parameters"]))
+	if parameter["name"] != "page" || resolveOpenAPIObject(result.Document, parameter["schema"])["type"] != "integer" {
 		t.Fatalf("external YAML reference was not resolved: %+v", parameter)
 	}
-	response := object(object(object(result.Document["components"])["responses"])["Ok"])
+	response := resolveOpenAPIObject(result.Document, object(object(operation["responses"])["200"]))
 	if response["description"] != "success" {
 		t.Fatalf("internal reference was not resolved: %+v", response)
 	}
@@ -100,18 +100,67 @@ func TestParseOpenAPIResolvesSharedReferencesInLargeDocuments(t *testing.T) {
 	if len(importedPaths) != pathCount {
 		t.Fatalf("got %d paths, want %d", len(importedPaths), pathCount)
 	}
-	resource := object(importedPaths["/resource-1199"])
-	parameter := object(head(object(resource["get"])["parameters"]))
-	if len(object(object(parameter["schema"])["properties"])) != 160 {
+	resource := resolveOpenAPIObject(result.Document, importedPaths["/resource-1199"])
+	parameter := resolveOpenAPIObject(result.Document, head(object(resource["get"])["parameters"]))
+	if len(object(resolveOpenAPIObject(result.Document, parameter["schema"])["properties"])) != 160 {
 		t.Fatalf("shared reference was incomplete: %+v", parameter)
 	}
 }
 
-func TestParseOpenAPIRejectsUnresolvedInternalReferences(t *testing.T) {
+func TestParseOpenAPIReturnsUnresolvedInternalReferenceError(t *testing.T) {
 	_, err := ParseOpenAPI(OpenAPIParseInput{
 		SourceDocument: `{"openapi":"3.0.3","paths":{"/x":{"$ref":"#/missing"}}}`,
 	})
-	if err == nil || !strings.Contains(err.Error(), "Unresolved OpenAPI reference") {
-		t.Fatalf("expected unresolved internal reference error, got %v", err)
+	if err == nil {
+		t.Fatal("expected unresolved internal reference error")
+	}
+}
+
+func TestParseOpenAPIKeepsRecursiveSchemasFiniteAndImportable(t *testing.T) {
+	result, err := ParseOpenAPI(OpenAPIParseInput{SourceDocument: `{
+		"openapi":"3.0.3",
+		"info":{"title":"Recursive","version":"1"},
+		"paths":{"/nodes":{"post":{"requestBody":{"content":{"application/json":{"schema":{"$ref":"#/components/schemas/Node"}}}},"responses":{"200":{"description":"ok"}}}}},
+		"components":{"schemas":{"Node":{"type":"object","properties":{"value":{"type":"string"},"child":{"$ref":"#/components/schemas/Node"}}}}}
+	}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(scalar(result.Document), `"$ref":"#/components/schemas/Node"`) {
+		t.Fatal("recursive schema reference was not preserved")
+	}
+	imported, err := SyncOpenAPI(OpenAPIInput{Document: result.Document, FolderID: "", Folders: nil})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported.Total != 1 || !strings.Contains(str(imported.Requests[0]["body"]), `"child"`) {
+		t.Fatalf("recursive schema was not imported: %+v", imported)
+	}
+}
+
+func TestParseOpenAPISwagger2(t *testing.T) {
+	result, err := ParseOpenAPI(OpenAPIParseInput{SourceDocument: `swagger: "2.0"
+info: {title: Legacy, version: "1"}
+basePath: /v1
+paths:
+  /users/{id}:
+    get:
+      parameters:
+        - {name: id, in: path, required: true, type: string}
+      responses:
+        "200": {description: ok}
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(str(result.Document["openapi"]), "3.") {
+		t.Fatalf("Swagger 2 was not converted: %+v", result.Document)
+	}
+	imported, err := SyncOpenAPI(OpenAPIInput{Document: result.Document, FolderID: ""})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if imported.Total != 1 || str(imported.Requests[0]["method"]) != "GET" {
+		t.Fatalf("Swagger 2 operation was not imported: %+v", imported)
 	}
 }

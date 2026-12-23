@@ -180,7 +180,7 @@ func SyncOpenAPI(input OpenAPIInput) (*OpenAPIResult, error) {
 		if strings.HasPrefix(route, "x-") {
 			continue
 		}
-		path := object(paths[route])
+		path := resolveOpenAPIObject(doc, paths[route])
 		if !strings.HasPrefix(route, "/") || path == nil || path["$ref"] != nil {
 			return nil, errors.New("Invalid or unresolved OpenAPI path")
 		}

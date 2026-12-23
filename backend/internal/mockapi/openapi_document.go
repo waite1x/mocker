@@ -17,6 +17,13 @@ type apiObject = map[string]any
 func object(value any) apiObject { result, _ := value.(apiObject); return result }
 func list(value any) []any       { result, _ := value.([]any); return result }
 func str(value any) string       { result, _ := value.(string); return result }
+func cloneObject(value apiObject) apiObject {
+	result := apiObject{}
+	for key, item := range value {
+		result[key] = item
+	}
+	return result
+}
 func first(values ...any) any {
 	for _, value := range values {
 		if value != nil {
@@ -50,32 +57,74 @@ func scalar(value any) string {
 	return string(data)
 }
 
+func resolveOpenAPIObject(doc apiObject, value any) apiObject {
+	current := object(value)
+	seen := map[string]bool{}
+	for current != nil {
+		reference := str(current["$ref"])
+		if reference == "" || seen[reference] {
+			return current
+		}
+		parsed, err := url.Parse(reference)
+		if err != nil || parsed.Path != "" || parsed.Host != "" || parsed.Scheme != "" {
+			return current
+		}
+		target, err := resolveJSONPointer(doc, reference)
+		if err != nil {
+			return current
+		}
+		resolved := object(target)
+		if resolved == nil {
+			return current
+		}
+		seen[reference] = true
+		merged := cloneObject(resolved)
+		for key, child := range current {
+			if key != "$ref" {
+				merged[key] = child
+			}
+		}
+		current = merged
+	}
+	return nil
+}
+
 func schemaExample(schema apiObject, depth int) any {
-	if depth > 12 {
+	budget := 20_000
+	return schemaExampleForDocument(nil, schema, depth, &budget)
+}
+
+func schemaExampleForDocument(doc apiObject, schema apiObject, depth int, budget *int) any {
+	if depth > 12 || *budget <= 0 {
+		return nil
+	}
+	(*budget)--
+	schema = resolveOpenAPIObject(doc, schema)
+	if schema == nil {
 		return nil
 	}
 	if sample := first(schema["example"], schema["default"], head(schema["enum"])); sample != nil {
 		return sample
 	}
 	if alternative := first(head(schema["oneOf"]), head(schema["anyOf"])); alternative != nil {
-		return schemaExample(object(alternative), depth+1)
+		return schemaExampleForDocument(doc, object(alternative), depth+1, budget)
 	}
 	properties := object(schema["properties"])
 	if properties != nil || str(schema["type"]) == "object" || schema["allOf"] != nil {
 		result := apiObject{}
 		for _, part := range list(schema["allOf"]) {
-			for key, value := range object(schemaExample(object(part), depth+1)) {
+			for key, value := range object(schemaExampleForDocument(doc, object(part), depth+1, budget)) {
 				result[key] = value
 			}
 		}
 		for key, child := range properties {
-			result[key] = schemaExample(object(child), depth+1)
+			result[key] = schemaExampleForDocument(doc, object(child), depth+1, budget)
 		}
 		return result
 	}
 	switch str(schema["type"]) {
 	case "array":
-		return []any{schemaExample(object(schema["items"]), depth+1)}
+		return []any{schemaExampleForDocument(doc, object(schema["items"]), depth+1, budget)}
 	case "integer", "number":
 		return 0
 	case "boolean":
@@ -149,13 +198,13 @@ func mediaType(content apiObject) string {
 	return ""
 }
 
-func requestBody(request apiObject, content apiObject) apiObject {
+func requestBody(doc apiObject, request apiObject, content apiObject) apiObject {
 	name := mediaType(content)
 	if name == "" {
 		return nil
 	}
 	media := object(content[name])
-	schema := object(media["schema"])
+	schema := resolveOpenAPIObject(doc, media["schema"])
 	example := media["example"]
 	for _, key := range keys(object(media["examples"])) {
 		if example == nil {
@@ -163,7 +212,8 @@ func requestBody(request apiObject, content apiObject) apiObject {
 		}
 	}
 	if example == nil && schema != nil {
-		example = schemaExample(schema, 0)
+		budget := 20_000
+		example = schemaExampleForDocument(doc, schema, 0, &budget)
 	}
 	kind := strings.ToLower(strings.TrimSpace(strings.SplitN(name, ";", 2)[0]))
 	switch {
@@ -187,10 +237,10 @@ func requestBody(request apiObject, content apiObject) apiObject {
 		}
 		properties := object(schema["properties"])
 		for _, key := range keys(properties) {
-			field := object(properties[key])
+			field := resolveOpenAPIObject(doc, properties[key])
 			item := object(field["items"])
 			format := str(first(field["format"], field["contentEncoding"], item["format"]))
-			pair := apiPair(key, field, object(example)[key])
+			pair := apiPair(doc, key, field, object(example)[key])
 			pair["required"] = required[key]
 			if format == "binary" || format == "base64" {
 				pair["fieldType"] = "file"
@@ -210,13 +260,13 @@ func requestBody(request apiObject, content apiObject) apiObject {
 				return schema
 			}
 		}
-		request["headers"] = append(list(request["headers"]), apiPair("Content-Type", nil, name))
+		request["headers"] = append(list(request["headers"]), apiPair(doc, "Content-Type", nil, name))
 	}
 	return schema
 }
 
-func apiPair(key string, definition apiObject, sample any) apiObject {
-	schema := object(definition["schema"])
+func apiPair(doc apiObject, key string, definition apiObject, sample any) apiObject {
+	schema := resolveOpenAPIObject(doc, definition["schema"])
 	if schema == nil {
 		schema = definition
 	}
@@ -236,7 +286,7 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 	schemes := object(first(object(doc["components"])["securitySchemes"], doc["securityDefinitions"]))
 	for _, entry := range list(first(op["security"], doc["security"])) {
 		for _, key := range keys(object(entry)) {
-			scheme := object(schemes[key])
+			scheme := resolveOpenAPIObject(doc, schemes[key])
 			switch scheme["type"] {
 			case "apiKey":
 				request["auth"] = "api-key"
@@ -259,15 +309,15 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 			break
 		}
 	}
-	content := object(object(op["requestBody"])["content"])
+	content := object(resolveOpenAPIObject(doc, op["requestBody"])["content"])
 	params := append(append([]any{}, list(path["parameters"])...), list(op["parameters"])...)
 	consumes := list(first(op["consumes"], doc["consumes"]))
 	for _, raw := range params {
-		param := object(raw)
+		param := resolveOpenAPIObject(doc, raw)
 		key := str(param["name"])
-		schema := object(param["schema"])
+		schema := resolveOpenAPIObject(doc, param["schema"])
 		sample := first(param["example"], schema["example"], schema["default"], param["default"])
-		pair := apiPair(key, param, sample)
+		pair := apiPair(doc, key, param, sample)
 		switch param["in"] {
 		case "path":
 			pair["required"] = true
@@ -333,7 +383,7 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 			}
 		}
 		if !found {
-			pair := apiPair(key, apiObject{}, nil)
+			pair := apiPair(doc, key, apiObject{}, nil)
 			pair["required"] = true
 			request["pathParams"] = append(list(request["pathParams"]), pair)
 		}
@@ -344,7 +394,7 @@ func operationTemplate(doc, path, op apiObject, method, route, source string) (a
 		requestBase = "{{baseUrl}}"
 	}
 	request["url"] = requestBase + route
-	return request, requestBody(request, content), serverURL
+	return request, requestBody(doc, request, content), serverURL
 }
 
 func requestPath(address string) string {
