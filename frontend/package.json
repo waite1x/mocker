@@ -19,17 +19,17 @@
     "i18n:check": "pnpm i18n:status && pnpm i18n:lint && i18next-cli extract --ci"
   },
   "dependencies": {
-    "@lobehub/fluent-emoji": "5",
-    "@lobehub/icons": "6",
-    "@lobehub/ui": "6.32.2",
-    "@splinetool/runtime": "^1.12.98",
+    "@mantine/core": "^9.9.1",
+    "@mantine/hooks": "^9.9.1",
+    "@mantine/notifications": "^9.9.1",
     "i18next": "^27.2.11",
     "lucide-react": "^1.94.0",
-    "motion": "15",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-i18next": "^18.0.3",
-    "react-router-dom": "^7.18.7"
+    "react-markdown": "^10.1.0",
+    "react-router-dom": "^7.18.7",
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",

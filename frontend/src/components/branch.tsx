@@ -1,128 +1,123 @@
-import { Tree, Tooltip, showContextMenu, type ContextMenuItem, type TreeDataNode } from "@lobehub/ui";
-import type { HTMLAttributes, ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { usePreferences } from "@/lib/preferences";
+import { ActionIcon, Box, Group, HoverCard, Menu, NavLink, Text } from "@mantine/core";
+import { createContext, useContext, useId, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
-export type BranchNode = Pick<
-  HTMLAttributes<HTMLSpanElement>,
-  "title" | "onDragOver" | "onDragLeave" | "onDrop"
-> & {
-  onDragStart?: (transfer: DataTransfer) => void;
-  onDragEnd?: () => void;
-  key: string;
+const BranchContext = createContext<{
+  current: string | null;
+  setCurrent: React.Dispatch<React.SetStateAction<string | null>>;
+} | null>(null);
+
+export function BranchList({ children }: { children: ReactNode }) {
+  const [current, setCurrent] = useState<string | null>(null);
+  return <BranchContext.Provider value={{ current, setCurrent }}>{children}</BranchContext.Provider>;
+}
+
+type BranchProps = Omit<ComponentPropsWithoutRef<"div">, "onSelect"> & {
   label: ReactNode;
-  actions: ContextMenuItem[];
+  icon?: ReactNode;
+  actions: ReactNode;
+  expanded?: boolean;
+  onToggleExpanded?: () => void;
   active?: boolean;
   onSelect: () => void;
   dropPosition?: "before" | "inside" | "after";
-  children?: BranchNode[];
+  iconGap?: number;
 };
 
-export function RequestTree({
-  nodes,
-  dragging,
-  expanded,
-  onExpand,
-}: {
-  nodes: BranchNode[];
-  dragging: boolean;
-  expanded: Set<string>;
-  onExpand: (keys: Set<string>) => void;
-}) {
-  const lookup = new Map<string, BranchNode>();
-  const selectedKeys: string[] = [];
-  function build(node: BranchNode): TreeDataNode {
-    const {
-      key,
-      label,
-      active,
-      children,
-      dropPosition,
-      title,
-      onDragStart,
-      onDragEnd,
-      onDragLeave,
-      onDragOver,
-      onDrop,
-    } = node;
-    lookup.set(key, node);
-    if (active) selectedKeys.push(key);
-    // Tree exposes the title slot but no per-row drag or double-click props.
-    function bindRow(titleElement: HTMLSpanElement | null) {
-      const row = titleElement?.closest<HTMLElement>('[role="treeitem"]');
-      if (!row) return;
-      const toggle = () => {
-        const next = new Set(expanded);
-        if (next.has(key)) next.delete(key);
-        else next.add(key);
-        onExpand(next);
-      };
-      if (children?.length) row.addEventListener("dblclick", toggle);
-      if (!onDragStart) return () => row.removeEventListener("dblclick", toggle);
-      const start = (event: DragEvent) => {
-        if (event.dataTransfer) onDragStart(event.dataTransfer);
-      };
-      row.draggable = true;
-      row.addEventListener("dragstart", start);
-      if (onDragEnd) row.addEventListener("dragend", onDragEnd);
-      return () => {
-        row.removeEventListener("dblclick", toggle);
-        row.removeAttribute("draggable");
-        row.removeEventListener("dragstart", start);
-        if (onDragEnd) row.removeEventListener("dragend", onDragEnd);
-      };
-    }
-    const content = <span ref={bindRow}>{label}</span>;
-    const indicator =
-      dropPosition === "before"
-        ? "border-t-2"
-        : dropPosition === "after"
-          ? "border-b-2"
-          : dropPosition === "inside"
-            ? "outline outline-offset-[-1px]"
-            : "";
-    return {
-      key,
-      title: (
-        <>
-          {title ? (
-            <Tooltip title={title} openDelay={400}>
-              {content}
-            </Tooltip>
-          ) : (
-            content
-          )}
-          {/* Cover the native row only during drags so the switcher keeps its normal click behavior. */}
-          {dragging && (
-            <span
-              aria-hidden
-              className={"absolute inset-0 z-10 " + indicator}
-              onDragLeave={onDragLeave}
-              onDragOver={onDragOver}
-              onDrop={onDrop}
-            />
-          )}
-        </>
-      ),
-      children: children?.map(build),
-    };
+export function Branch({ label, icon, actions, expanded, onToggleExpanded, active, onSelect, dropPosition, iconGap = 6, children, title, ...props }: BranchProps) {
+  const id = useId();
+  const { t } = usePreferences();
+  const tree = useContext(BranchContext);
+  if (!tree) throw new Error("Branch requires BranchList");
+  const opened = tree.current === id;
+  function setOpened(next: boolean) {
+    tree?.setCurrent((current) => (next ? id : current === id ? null : current));
   }
-  const treeData = nodes.map(build);
-  return (
-    <Tree
-      blockNode
-      styles={{
-        node: { position: "relative", cursor: "default" },
-        title: { cursor: "default" },
-        switcher: { cursor: "default" },
-      }}
-      treeData={treeData}
-      selectedKeys={selectedKeys}
-      expandedKeys={[...expanded]}
-      onExpand={(keys) => onExpand(new Set(keys))}
-      onSelect={(_, { node }) => lookup.get(node.key)?.onSelect()}
-      onRightClick={({ event, node }) => {
-        event.preventDefault();
-        showContextMenu(lookup.get(node.key)?.actions ?? []);
+  const row = (
+    <NavLink
+      component="button"
+      flex={1}
+      miw={0}
+      active={active}
+      style={dropPosition === "inside" ? { borderRadius: 4, background: "var(--mantine-primary-color-light)", outline: "2px solid var(--mantine-primary-color-filled)", outlineOffset: -2 } : undefined}
+      pl={expanded === undefined ? undefined : 36}
+      label={
+        <Group gap={iconGap} wrap="nowrap">
+          {icon && <Box component="span" c="dimmed" display="flex">{icon}</Box>}
+          <Text size="sm" truncate>{label}</Text>
+        </Group>
+      }
+      onClick={onSelect}
+      onDoubleClick={onToggleExpanded}
+      onKeyDown={(event) => {
+        if (expanded !== undefined && event.key === (expanded ? "ArrowLeft" : "ArrowRight")) {
+          event.preventDefault();
+          onToggleExpanded?.();
+        }
       }}
     />
+  );
+  return (
+    <Box pos="relative">
+      {dropPosition === "before" && <Box pos="absolute" top={0} left={8} right={8} h={2} bg="var(--mantine-primary-color-filled)" style={{ zIndex: 2, pointerEvents: "none" }} />}
+      <Menu
+        transitionProps={{ duration: 0 }}
+        opened={opened}
+        onChange={setOpened}
+        position="bottom-start"
+        offset={2}
+      >
+        <Menu.ContextMenu>
+          <Box
+            pos="relative"
+            {...props}
+            onKeyDown={(event) => {
+              if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                event.preventDefault();
+                const rect = event.currentTarget.getBoundingClientRect();
+                event.currentTarget.dispatchEvent(
+                  new MouseEvent("contextmenu", {
+                    bubbles: true,
+                    cancelable: true,
+                    clientX: rect.left + 16,
+                    clientY: rect.bottom,
+                  }),
+                );
+              }
+            }}
+          >
+            {expanded !== undefined && (
+              <ActionIcon
+                pos="absolute"
+                left={4}
+                top="50%"
+                style={{ transform: "translateY(-50%)", zIndex: 1 }}
+                variant="transparent"
+                color="gray"
+                aria-label={t(expanded ? "folders.collapse" : "folders.expand")}
+                aria-expanded={expanded}
+                onClick={onToggleExpanded}
+              >
+                {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+              </ActionIcon>
+            )}
+            {title && !tree.current ? (
+              <HoverCard position="top" withArrow openDelay={400} closeDelay={0}>
+                <HoverCard.Target>{row}</HoverCard.Target>
+                <HoverCard.Dropdown p="xs">
+                  <Text size="xs">{title}</Text>
+                </HoverCard.Dropdown>
+              </HoverCard>
+            ) : (
+              row
+            )}
+          </Box>
+        </Menu.ContextMenu>
+        <Menu.Dropdown>{actions}</Menu.Dropdown>
+      </Menu>
+      {dropPosition === "after" && <Box pos="absolute" bottom={0} left={8} right={8} h={2} bg="var(--mantine-primary-color-filled)" style={{ zIndex: 2, pointerEvents: "none" }} />}
+      {expanded && <Box pl="sm">{children}</Box>}
+    </Box>
   );
 }

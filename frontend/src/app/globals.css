@@ -1,2 +1,2 @@
-@layer theme, base, lobe-base, lobe-popup, lobe-ui, components, utilities;
+@layer theme, base, mantine, components, utilities;
 @import "tailwindcss";

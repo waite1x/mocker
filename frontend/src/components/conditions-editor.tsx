@@ -1,7 +1,4 @@
-import { ActionIcon, Block } from "@lobehub/ui";
-import { Button } from "@lobehub/ui";
-import { SingleSelect as Select } from "@/components/single-select";
-import { Input as TextInput } from "@lobehub/ui";
+import { ActionIcon, Button, Card, Select, TextInput } from "@mantine/core";
 
 import { Plus, Trash2 } from "lucide-react";
 import type { MatchCondition, MatchOperator } from "@/lib/mock-types";
@@ -38,9 +35,9 @@ export function ConditionsEditor({
           {help && <p className="text-xs ">{help}</p>}
         </div>
         <Button
-          htmlType="button"
+          type="button"
           variant="outline"
-          size="small"
+          size="xs"
           onClick={() => onChange([...value, { key: "", operator: "equals", value: "" }])}
         >
           <Plus size={16} />
@@ -62,38 +59,40 @@ export function ConditionsEditor({
                 onChange={(event) => update(index, { key: event.target.value })}
               />
               <Select
+                allowDeselect={false}
                 className="w-full"
                 value={condition.operator}
                 onChange={(optionValue) => {
                   if (optionValue) update(index, { operator: optionValue as MatchOperator });
                 }}
-                options={operators}
+                data={operators}
               />
               <TextInput
                 className="w-full min-w-0"
                 aria-label={t("conditions.matchValue")}
                 placeholder={
-                  condition.operator === "regex"
-                    ? t("conditions.regularExpression")
-                    : t("conditions.matchValue")
+                  condition.operator === "regex" ? t("conditions.regularExpression") : t("conditions.matchValue")
                 }
                 disabled={condition.operator === "exists"}
                 value={condition.value ?? ""}
                 onChange={(event) => update(index, { value: event.target.value })}
               />
               <ActionIcon
-                size="middle"
+                type="button"
+                variant="subtle"
+                size="sm"
                 aria-label={t("conditions.removeCondition")}
                 onClick={() => onChange(value.filter((_, i) => i !== index))}
-                icon={<Trash2 size={16} />}
-              />
+              >
+                <Trash2 size={16} />
+              </ActionIcon>
             </div>
           ))}
         </div>
       ) : (
-        <Block padding={16} variant="outlined">
+        <Card withBorder>
           <p className="p-3 text-sm">{t("conditions.emptyGroup")}</p>
-        </Block>
+        </Card>
       )}
     </section>
   );

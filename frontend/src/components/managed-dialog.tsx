@@ -1,4 +1,4 @@
-import { Modal, Input, Flexbox, Button } from "@lobehub/ui";
+import { Modal, Text, TextInput, Group, Button } from "@mantine/core";
 
 import { useEffect, useId, useState } from "react";
 import { usePreferences } from "@/lib/preferences";
@@ -28,8 +28,18 @@ export function PromptDialog({
   }, [open, initialValue]);
 
   return (
-    <Modal open={open} footer={null} onCancel={() => onOpenChange(false)} centered title={title}>
-      {description && <p className="mb-4">{description}</p>}
+    <Modal
+      opened={open}
+      onClose={() => onOpenChange(false)}
+      centered
+      title={title}
+      closeButtonProps={{ "aria-label": t("common.close") }}
+    >
+      {description && (
+        <Text size="sm" mb="md">
+          {description}
+        </Text>
+      )}
       <form
         id={formId}
         onSubmit={(event) => {
@@ -37,21 +47,23 @@ export function PromptDialog({
           onSubmit(value);
         }}
       >
-        <Input
+        <TextInput
           aria-label={title}
-          autoFocus
+          data-autofocus
           value={value}
           onChange={(event) => setValue(event.target.value)}
           required
           maxLength={100}
         />
       </form>
-      <Flexbox horizontal gap={12} justify="end" className="mt-6">
-        <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
-        <Button variant="primary" htmlType="submit" form={formId} disabled={!value.trim()}>
+      <Group mt="lg" justify="end">
+        <Button variant="default" onClick={() => onOpenChange(false)}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" form={formId} disabled={!value.trim()}>
           {submitLabel}
         </Button>
-      </Flexbox>
+      </Group>
     </Modal>
   );
 }
@@ -75,15 +87,27 @@ export function ConfirmDialog({
 }) {
   const { t } = usePreferences();
   return (
-    <Modal open={open} footer={null} onCancel={() => onOpenChange(false)} centered title={title}>
-      {description && <p className="mb-4">{description}</p>}
+    <Modal
+      opened={open}
+      onClose={() => onOpenChange(false)}
+      centered
+      title={title}
+      closeButtonProps={{ "aria-label": t("common.close") }}
+    >
+      {description && (
+        <Text size="sm" mb="md">
+          {description}
+        </Text>
+      )}
 
-      <Flexbox horizontal gap={12} justify="end" className="mt-6">
-        <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
-        <Button variant={destructive ? "destructive" : "primary"} onClick={onConfirm}>
+      <Group mt="lg" justify="end">
+        <Button variant="default" onClick={() => onOpenChange(false)}>
+          {t("common.cancel")}
+        </Button>
+        <Button color={destructive ? "red" : undefined} onClick={onConfirm}>
           {confirmLabel}
         </Button>
-      </Flexbox>
+      </Group>
     </Modal>
   );
 }

@@ -1,12 +1,11 @@
-import { ActionIcon, Button, Flexbox, Modal, Text } from "@lobehub/ui";
-import { Download } from "lucide-react";
 import { useState } from "react";
+import { Download } from "lucide-react";
+import { ActionIcon, Button, Modal, Select, Stack, Text } from "@mantine/core";
 import { api } from "@/lib/client-api";
 import { usePreferences } from "@/lib/preferences";
 import { appUrl } from "@/lib/utils";
-import { SingleSelect } from "./single-select";
 
-const systems = { windows: "Windows", macos: "macOS", linux: "Linux" };
+const systems = { windows: "Windows", macos: "macOS", linux: "Linux" } as const;
 type Package = {
   filename: string;
   os: keyof typeof systems;
@@ -20,7 +19,7 @@ export function LocalDownloads() {
   const [open, setOpen] = useState(false);
   const [packages, setPackages] = useState<Package[]>([]);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
-  const [system, setSystem] = useState("");
+  const [system, setSystem] = useState<Package["os"] | "">("");
   const [arch, setArch] = useState("amd64");
   const title = t("downloads.title");
 
@@ -48,15 +47,24 @@ export function LocalDownloads() {
 
   const available = packages.filter((pkg) => pkg.os === system);
   const arches = [...new Set(available.map((pkg) => pkg.arch))];
-  const selectedArch = arches.includes(arch) ? arch : arches[0];
+  const selectedArch = arches.includes(arch) ? arch : (arches[0] ?? "");
   return (
     <>
-      <Button className="hidden! md:inline-flex!" variant="ghost" icon={Download} onClick={load}>
+      <Button visibleFrom="md" variant="subtle" leftSection={<Download size={16} />} onClick={load}>
         {title}
       </Button>
-      <ActionIcon className="md:hidden!" icon={Download} title={title} aria-label={title} onClick={load} />
-      <Modal open={open} title={title} centered footer={null} onCancel={() => setOpen(false)}>
-        <Flexbox gap={12}>
+      <ActionIcon
+        hiddenFrom="md"
+        variant="subtle"
+        color="gray"
+        size="lg"
+        aria-label={title}
+        onClick={load}
+      >
+        <Download size={18} />
+      </ActionIcon>
+      <Modal opened={open} title={title} centered onClose={() => setOpen(false)}>
+        <Stack gap="sm">
           {status === "loading" ? (
             <Text>{t("common.loading")}</Text>
           ) : status === "error" ? (
@@ -68,40 +76,41 @@ export function LocalDownloads() {
             <Text>{t("downloads.empty")}</Text>
           ) : (
             <>
-              <Text>{t("downloads.system")}</Text>
-              <SingleSelect
-                aria-label={t("downloads.system")}
-                value={system}
-                onChange={setSystem}
-                options={[...new Set(packages.map((pkg) => pkg.os))].map((value) => ({
+              <Select
+                label={t("downloads.system")}
+                value={system || null}
+                onChange={(value) => setSystem((value as Package["os"] | null) ?? "")}
+                data={[...new Set(packages.map((pkg) => pkg.os))].map((value) => ({
                   value,
                   label: systems[value],
                 }))}
+                allowDeselect={false}
               />
-              <Text>{t("downloads.architecture")}</Text>
-              <SingleSelect
-                aria-label={t("downloads.architecture")}
-                value={selectedArch}
-                onChange={setArch}
-                options={arches.map((value) => ({
+              <Select
+                label={t("downloads.architecture")}
+                value={selectedArch || null}
+                onChange={(value) => setArch(value ?? "")}
+                data={arches.map((value) => ({
                   value,
                   label: value === "amd64" ? "x64 (AMD64)" : "ARM64",
                 }))}
+                allowDeselect={false}
               />
               {available
                 .filter((pkg) => pkg.arch === selectedArch)
                 .map((pkg) => (
                   <Button
                     key={pkg.filename}
+                    component="a"
                     href={appUrl("/api/downloads/" + encodeURIComponent(pkg.filename))}
-                    icon={Download}
+                    leftSection={<Download size={16} />}
                   >
                     {t("downloads.download")} v{pkg.version} · {pkg.format}
                   </Button>
                 ))}
             </>
           )}
-        </Flexbox>
+        </Stack>
       </Modal>
     </>
   );

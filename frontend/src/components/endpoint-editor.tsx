@@ -1,19 +1,4 @@
-import { ActionIcon, Block, Flexbox, Text } from "@lobehub/ui";
-import { Button, Tag as Badge } from "@lobehub/ui";
-import { RouteButton } from "@/components/route-button";
-import { SingleSelect as Select } from "@/components/single-select";
-import { Input as TextInput, Switch } from "@lobehub/ui";
-import {
-  TableRoot,
-  TableContainer,
-  TableScroll,
-  TableElement,
-  TableHeader,
-  TableRow,
-  TableHeaderCell,
-  TableBody,
-  TableCell,
-} from "@lobehub/ui";
+import { ActionIcon, Button, Card, Group, Text, Table, Select, TextInput, Badge, Switch } from "@mantine/core";
 import { toast } from "@/components/toast";
 
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
@@ -211,9 +196,7 @@ export function EndpointEditor({
 
   const selectedMethod = methods.includes(form.method) ? form.method : "ANY";
   const selectedFolderId =
-    form.folderId === "root" || folders.some((folder) => folder.id === form.folderId)
-      ? form.folderId
-      : "root";
+    form.folderId === "root" || folders.some((folder) => folder.id === form.folderId) ? form.folderId : "root";
 
   if (loading) return <div className="py-12 text-center text-sm ">{t("endpoint.loadingEndpoint")}</div>;
   return (
@@ -222,24 +205,22 @@ export function EndpointEditor({
         title={id ? t("endpoint.endpointSettings") : t("common.newApi")}
         actions={
           !embedded && (
-            <RouteButton to={`/mocks${returnQuery}`} variant="outline" icon={<ArrowLeft size={16} />}>
+            <Button
+              component={Link}
+              to={`/mocks${returnQuery}`}
+              variant="outline"
+              leftSection={<ArrowLeft size={16} />}
+            >
               {t("common.backList")}
-            </RouteButton>
+            </Button>
           )
         }
       />
       <form onSubmit={save}>
-        <Block padding={16} variant="outlined">
-          <Flexbox
-            horizontal
-            align="center"
-            wrap="wrap"
-            gap={16}
-            justify="space-between"
-            style={{ marginBottom: 16 }}
-          >
-            <Text weight={600}>{t("endpoint.level1")}</Text>
-          </Flexbox>
+        <Card withBorder>
+          <Group justify="space-between" mb="md">
+            <Text fw={600}>{t("endpoint.level1")}</Text>
+          </Group>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={t("endpoint.endpointName")}>
               <TextInput
@@ -252,18 +233,22 @@ export function EndpointEditor({
             </Field>
             <Field label={t("endpoint.endpointStatus")}>
               <div className="flex h-9 items-center gap-3">
-                <Switch checked={form.enabled} onChange={(value) => void toggleEndpoint(value)} />
+                <Switch
+                  checked={form.enabled}
+                  onChange={({ currentTarget: { checked: value } }) => void toggleEndpoint(value)}
+                />
                 <span className="text-sm ">{t(form.enabled ? "common.enabled" : "common.disabled")}</span>
               </div>
             </Field>
             <Field label={t("common.method")}>
               <Select
+                allowDeselect={false}
                 className="w-full"
                 value={selectedMethod}
                 onChange={(optionValue) => {
                   if (optionValue) setForm((current) => ({ ...current, method: optionValue as HttpMethod }));
                 }}
-                options={methods}
+                data={methods}
               />
             </Field>
             <Field label={t("common.requestPath")} hint={t("endpoint.supportsId")}>
@@ -277,12 +262,13 @@ export function EndpointEditor({
             </Field>
             <Field label={t("folders.title")}>
               <Select
+                allowDeselect={false}
                 className="w-full"
                 value={selectedFolderId}
                 onChange={(optionValue) => {
                   if (optionValue) setForm((current) => ({ ...current, folderId: optionValue ?? "root" }));
                 }}
-                options={[
+                data={[
                   { value: "root", label: t("folders.root") },
                   ...folders.map((folder) => ({ value: folder.id, label: folderPath(folder, folders) })),
                 ]}
@@ -293,136 +279,145 @@ export function EndpointEditor({
                 <TextInput
                   className="w-full"
                   value={form.description}
-                  onChange={(event) =>
-                    setForm((current) => ({ ...current, description: event.target.value }))
-                  }
+                  onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
                   maxLength={500}
                   placeholder={t("endpoint.purpose")}
                 />
               </Field>
             </div>
             <div className="flex justify-end sm:col-span-2">
-              <Button htmlType="submit" disabled={saving} icon={<Save size={16} />}>
+              <Button type="submit" disabled={saving} leftSection={<Save size={16} />}>
                 {saving ? t("common.saving") : t("endpoint.saveEndpoint")}
               </Button>
             </div>
           </div>
-        </Block>
+        </Card>
       </form>
 
       {id && detail && !embedded && (
-        <Block padding={16} variant="outlined">
-          <Flexbox
-            horizontal
-            align="center"
-            wrap="wrap"
-            gap={16}
-            justify="space-between"
-            style={{ marginBottom: 16 }}
-          >
+        <Card withBorder>
+          <Group justify="space-between" mb="md">
             <div>
-              <Text weight={600}>{t("endpoint.level2")}</Text>
+              <Text fw={600}>{t("endpoint.level2")}</Text>
             </div>
-            <RouteButton to={`/mocks/${id}/variants/new${returnQuery}`} icon={<Plus size={16} />}>
+            <Button
+              component={Link}
+              to={`/mocks/${id}/variants/new${returnQuery}`}
+              leftSection={<Plus size={16} />}
+            >
               {t("common.addResponse")}
-            </RouteButton>
-          </Flexbox>
+            </Button>
+          </Group>
           <div>
             {!detail.variants.length ? (
-              <Block padding={16} variant="outlined">
+              <Card withBorder>
                 <div className="space-y-2 p-8 text-center">
                   <p className="font-medium">{t("endpoint.endpointHas")}</p>
                   <p className="mt-1 text-sm">{t("endpoint.addResponse")}</p>
-                  <RouteButton to={`/mocks/${id}/variants/new${returnQuery}`} icon={<Plus size={16} />}>
+                  <Button
+                    component={Link}
+                    to={`/mocks/${id}/variants/new${returnQuery}`}
+                    leftSection={<Plus size={16} />}
+                  >
                     {t("endpoint.addFirst")}
-                  </RouteButton>
+                  </Button>
                 </div>
-              </Block>
+              </Card>
             ) : (
-              <TableRoot hoverable>
-                <TableContainer>
-                  <TableScroll className="overflow-x-auto">
-                    <TableElement style={{ minWidth: 720 }}>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHeaderCell>{t("endpoint.order")}</TableHeaderCell>
-                          <TableHeaderCell>{t("common.responseVariants")}</TableHeaderCell>
-                          <TableHeaderCell>{t("endpoint.matchConditions")}</TableHeaderCell>
-                          <TableHeaderCell>{t("endpoint.response")}</TableHeaderCell>
-                          <TableHeaderCell>{t("common.status")}</TableHeaderCell>
-                          <TableHeaderCell />
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {detail.variants.map((variant, index) => (
-                          <TableRow key={variant.id}>
-                            <TableCell>
-                              <div className="flex items-center gap-2">
-                                <ActionIcon
-                                  size="small"
-                                  aria-label={t("endpoint.moveUp")}
-                                  disabled={index === 0}
-                                  onClick={() => void moveVariant(index, -1)}
-                                  icon={<ArrowUp size={16} />}
-                                />
-                                <ActionIcon
-                                  size="small"
-                                  aria-label={t("endpoint.moveDown")}
-                                  disabled={index === detail.variants.length - 1}
-                                  onClick={() => void moveVariant(index, 1)}
-                                  icon={<ArrowDown size={16} />}
-                                />
-                              </div>
-                            </TableCell>
-                            <TableCell>
-                              <Link
-                                to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}
-                                className="font-medium underline"
-                              >
-                                {variant.name}
-                              </Link>
-                              {index === 0 && variant.enabled && <Badge>{t("endpoint.priority")}</Badge>}
-                            </TableCell>
-                            <TableCell>{summarizeConditions(variant, t)}</TableCell>
-                            <TableCell>
-                              <Badge>{variant.responseType.toUpperCase()}</Badge>
-                              <span className="ml-2 text-xs ">{variant.status}</span>
-                            </TableCell>
-                            <TableCell>
-                              <Switch
-                                checked={variant.enabled}
-                                onChange={(value) => void toggleVariant(variant, value)}
-                                aria-label={`${t(variant.enabled ? "common.disable" : "common.enable")} ${variant.name}`}
-                              />
-                            </TableCell>
-                            <TableCell>
-                              <div className="flex items-center justify-end gap-2">
-                                <RouteButton
-                                  to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}
-                                  htmlType="button"
-                                  variant="outline"
-                                  size="small"
-                                >
-                                  {t("endpoint.edit")}
-                                </RouteButton>
-                                <ActionIcon
-                                  size="small"
-                                  aria-label={t("endpoint.deleteVariant")}
-                                  onClick={() => void removeVariant(variant)}
-                                  icon={<Trash2 size={16} />}
-                                />
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </TableElement>
-                  </TableScroll>
-                </TableContainer>
-              </TableRoot>
+              <Table.ScrollContainer minWidth={720}>
+                <Table highlightOnHover verticalSpacing="sm" miw={720}>
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>{t("endpoint.order")}</Table.Th>
+                      <Table.Th>{t("common.responseVariants")}</Table.Th>
+                      <Table.Th>{t("endpoint.matchConditions")}</Table.Th>
+                      <Table.Th>{t("endpoint.response")}</Table.Th>
+                      <Table.Th>{t("common.status")}</Table.Th>
+                      <Table.Th />
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {detail.variants.map((variant, index) => (
+                      <Table.Tr key={variant.id}>
+                        <Table.Td>
+                          <div className="flex items-center gap-2">
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              size="xs"
+                              aria-label={t("endpoint.moveUp")}
+                              disabled={index === 0}
+                              onClick={() => void moveVariant(index, -1)}
+                            >
+                              <ArrowUp size={16} />
+                            </ActionIcon>
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              size="xs"
+                              aria-label={t("endpoint.moveDown")}
+                              disabled={index === detail.variants.length - 1}
+                              onClick={() => void moveVariant(index, 1)}
+                            >
+                              <ArrowDown size={16} />
+                            </ActionIcon>
+                          </div>
+                        </Table.Td>
+                        <Table.Td>
+                          <Link
+                            to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}
+                            className="font-medium underline"
+                          >
+                            {variant.name}
+                          </Link>
+                          {index === 0 && variant.enabled && (
+                            <Badge variant="light">{t("endpoint.priority")}</Badge>
+                          )}
+                        </Table.Td>
+                        <Table.Td>{summarizeConditions(variant, t)}</Table.Td>
+                        <Table.Td>
+                          <Badge variant="outline">{variant.responseType.toUpperCase()}</Badge>
+                          <span className="ml-2 text-xs ">{variant.status}</span>
+                        </Table.Td>
+                        <Table.Td>
+                          <Switch
+                            checked={variant.enabled}
+                            onChange={({ currentTarget: { checked: value } }) =>
+                              void toggleVariant(variant, value)
+                            }
+                            aria-label={`${t(variant.enabled ? "common.disable" : "common.enable")} ${variant.name}`}
+                          />
+                        </Table.Td>
+                        <Table.Td>
+                          <div className="flex items-center justify-end gap-2">
+                            <Button
+                              component={Link}
+                              to={`/mocks/${id}/variants/${variant.id}${returnQuery}`}
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                            >
+                              {t("endpoint.edit")}
+                            </Button>
+                            <ActionIcon
+                              type="button"
+                              variant="subtle"
+                              size="xs"
+                              aria-label={t("endpoint.deleteVariant")}
+                              onClick={() => void removeVariant(variant)}
+                            >
+                              <Trash2 size={16} />
+                            </ActionIcon>
+                          </div>
+                        </Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </Table.ScrollContainer>
             )}
           </div>
-        </Block>
+        </Card>
       )}
       <ConfirmDialog
         open={Boolean(pendingConfirm)}

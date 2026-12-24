@@ -1,4 +1,3 @@
-import { Flexbox, Text } from "@lobehub/ui";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -16,12 +15,11 @@ import { MocksList } from "@/components/mocks-list";
 import { RequestsPage } from "@/components/requests-page";
 import { EnvironmentSettingsPage, HttpRequestPage } from "@/components/http-request-page";
 import { VariantEditor } from "@/components/variant-editor";
-import { ContextMenuHost, ToastHost } from "@lobehub/ui";
-
+import { Notifications } from "@mantine/notifications";
+import { Anchor, Stack, Title } from "@mantine/core";
 import "@/app/globals.css";
-import "@lobehub/ui/theme.css";
-import "@lobehub/ui/global.css";
-import "@lobehub/ui/style.css";
+import "@mantine/core/styles.layer.css";
+import "@mantine/notifications/styles.css";
 import SettingsPage from "@/app/settings/page";
 import ProjectsPage from "@/app/projects/page";
 import { MockWorkspace } from "@/components/mock-project";
@@ -51,12 +49,12 @@ function EditVariantRoute() {
 function NotFound() {
   const { t } = usePreferences();
   return (
-    <Flexbox gap={16} align="center" paddingBlock={24}>
-      <Text as="h2" weight={600} fontSize={22}>
-        {t("app.pageNot")}
-      </Text>
-      <Link to="/mocks">{t("common.manageApis")}</Link>
-    </Flexbox>
+    <Stack align="center" py="xl">
+      <Title>{t("app.pageNot")}</Title>
+      <Anchor component={Link} to="/mocks">
+        {t("common.manageApis")}
+      </Anchor>
+    </Stack>
   );
 }
 
@@ -83,13 +81,7 @@ function AppLayout() {
   const mockWorkspace = location.pathname.startsWith("/mocks") || location.pathname === "/requests";
   return (
     <AppShell>
-      {mockWorkspace ? (
-        <MockWorkspace>
-          <Outlet />
-        </MockWorkspace>
-      ) : (
-        <Outlet />
-      )}
+      {mockWorkspace ? <MockWorkspace><Outlet /></MockWorkspace> : <Outlet />}
     </AppShell>
   );
 }
@@ -122,8 +114,7 @@ function App() {
   return (
     <PreferencesProvider>
       <RouterProvider router={router} />
-      <ContextMenuHost />
-      <ToastHost />
+      <Notifications position="top-right" />
     </PreferencesProvider>
   );
 }

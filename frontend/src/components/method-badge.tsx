@@ -1,5 +1,5 @@
-import { Tag as Badge } from "@lobehub/ui";
+import { Badge } from "@mantine/core";
 
 export function MethodBadge({ method }: { method: string }) {
-  return <Badge>{method}</Badge>;
+  return <Badge variant="light">{method}</Badge>;
 }

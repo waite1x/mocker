@@ -1,13 +1,8 @@
-import { Upload as FileUpload } from "@lobehub/ui";
-import { ActionIcon, Block, Flexbox, Text } from "@lobehub/ui";
-import { Button, Tag as Badge } from "@lobehub/ui";
-import { RouteButton } from "@/components/route-button";
-import { SingleSelect as Select } from "@/components/single-select";
-import { Input as TextInput, Switch, TextArea as Textarea } from "@lobehub/ui";
-
+import { FileButton } from "@mantine/core";
+import { ActionIcon, Button, Card, Group, Text, Select, TextInput, Badge, Switch, Textarea } from "@mantine/core";
 import { toast } from "@/components/toast";
 
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useMockProject } from "@/components/mock-project";
@@ -62,8 +57,7 @@ export function VariantEditor({
         const folders = await api<{
           data: Array<{ id: string; name: string; responseEndpointId: string | null }>;
         }>("/folders");
-        if (active)
-          setResponseFolders(folders.data.filter((folder) => folder.responseEndpointId === endpointId));
+        if (active) setResponseFolders(folders.data.filter((folder) => folder.responseEndpointId === endpointId));
         if (variantId) {
           const result = await api<{ data: MockVariant }>(`/endpoints/${endpointId}/variants/${variantId}`);
           if (active) {
@@ -130,11 +124,7 @@ export function VariantEditor({
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
     set(
       "responseBody",
-      JSON.stringify({
-        name: file.name,
-        mimeType: file.type || "application/octet-stream",
-        data: btoa(binary),
-      }),
+      JSON.stringify({ name: file.name, mimeType: file.type || "application/octet-stream", data: btoa(binary) }),
     );
     setFileName(file.name);
   }
@@ -153,9 +143,9 @@ export function VariantEditor({
             {t("common.backList")}
           </Button>
         ) : (
-          <RouteButton to="/mocks" variant="outline">
+          <Button component={Link} to="/mocks" variant="outline">
             {t("common.backList")}
-          </RouteButton>
+          </Button>
         )}
       </div>
     );
@@ -166,48 +156,35 @@ export function VariantEditor({
         title={variantId ? t("variant.editResponse") : t("common.addResponse")}
         actions={
           embedded ? (
-            <Button variant="outline" onClick={onCancel} icon={<ArrowLeft size={16} />}>
+            <Button variant="outline" onClick={onCancel} leftSection={<ArrowLeft size={16} />}>
               {t("variant.backEndpoint")}
             </Button>
           ) : (
-            <RouteButton
+            <Button
+              component={Link}
               to={`/mocks/${endpointId}${returnQuery}`}
               variant="outline"
-              icon={<ArrowLeft size={16} />}
+              leftSection={<ArrowLeft size={16} />}
             >
               {t("variant.backEndpoint")}
-            </RouteButton>
+            </Button>
           )
         }
       />
-      <Block padding={16} variant="outlined">
-        <Flexbox
-          horizontal
-          align="center"
-          wrap="wrap"
-          gap={16}
-          justify="space-between"
-          style={{ marginBottom: 16 }}
-        >
-          <Text weight={600}>{t("variant.endpoint")}</Text>
-        </Flexbox>
+      <Card withBorder>
+        <Group justify="space-between" mb="md">
+          <Text fw={600}>{t("variant.endpoint")}</Text>
+        </Group>
         <div className="flex flex-wrap items-center gap-3">
-          <Badge>{endpoint.method}</Badge>
+          <Badge variant="outline">{endpoint.method}</Badge>
           <code className="text-sm">{endpoint.path}</code>
           <span className="text-sm ">{endpoint.name}</span>
         </div>
-      </Block>
-      <Block padding={16} variant="outlined">
-        <Flexbox
-          horizontal
-          align="center"
-          wrap="wrap"
-          gap={16}
-          justify="space-between"
-          style={{ marginBottom: 16 }}
-        >
-          <Text weight={600}>{t("variant.details")}</Text>
-        </Flexbox>
+      </Card>
+      <Card withBorder>
+        <Group justify="space-between" mb="md">
+          <Text fw={600}>{t("variant.details")}</Text>
+        </Group>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("variant.variantName")}>
             <TextInput
@@ -221,12 +198,13 @@ export function VariantEditor({
           {responseFolders.length > 0 && (
             <Field label={t("folders.title")}>
               <Select
+                allowDeselect={false}
                 className="w-full"
                 value={selectedResponseFolderId}
                 onChange={(optionValue) => {
                   void set("folderId", optionValue === "root" ? "" : (optionValue ?? ""));
                 }}
-                options={[
+                data={[
                   { value: "root", label: t("folders.root") },
                   ...responseFolders.map((folder) => ({ value: folder.id, label: folder.name })),
                 ]}
@@ -235,26 +213,20 @@ export function VariantEditor({
           )}
           <Field label={t("common.enabled")}>
             <div className="flex h-9 items-center gap-3">
-              <Switch checked={form.enabled} onChange={(value) => set("enabled", value)} />
-              <span className="text-sm ">
-                {t(form.enabled ? "common.includedMatching" : "common.disabled")}
-              </span>
+              <Switch
+                checked={form.enabled}
+                onChange={({ currentTarget: { checked: value } }) => set("enabled", value)}
+              />
+              <span className="text-sm ">{t(form.enabled ? "common.includedMatching" : "common.disabled")}</span>
             </div>
           </Field>
         </div>
-      </Block>
+      </Card>
 
-      <Block padding={16} variant="outlined">
-        <Flexbox
-          horizontal
-          align="center"
-          wrap="wrap"
-          gap={16}
-          justify="space-between"
-          style={{ marginBottom: 16 }}
-        >
-          <Text weight={600}>{t("variant.requestParameter")}</Text>
-        </Flexbox>
+      <Card withBorder>
+        <Group justify="space-between" mb="md">
+          <Text fw={600}>{t("variant.requestParameter")}</Text>
+        </Group>
         <div className="space-y-6">
           <ConditionsEditor
             title={t("variant.queryParameters")}
@@ -274,12 +246,13 @@ export function VariantEditor({
                 <h3 className="text-sm font-medium">{t("variant.requestBody")}</h3>
               </div>
               <Select
+                allowDeselect={false}
                 className="w-28"
                 value={form.bodyFormat}
                 onChange={(optionValue) => {
                   if (optionValue === "json" || optionValue === "xml") set("bodyFormat", optionValue);
                 }}
-                options={[
+                data={[
                   { value: "json", label: "JSON" },
                   { value: "xml", label: "XML" },
                 ]}
@@ -294,19 +267,12 @@ export function VariantEditor({
             />
           </div>
         </div>
-      </Block>
+      </Card>
 
-      <Block padding={16} variant="outlined">
-        <Flexbox
-          horizontal
-          align="center"
-          wrap="wrap"
-          gap={16}
-          justify="space-between"
-          style={{ marginBottom: 16 }}
-        >
-          <Text weight={600}>{t("variant.responseMatch")}</Text>
-        </Flexbox>
+      <Card withBorder>
+        <Group justify="space-between" mb="md">
+          <Text fw={600}>{t("variant.responseMatch")}</Text>
+        </Group>
         <div className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-3">
             <Field label={t("variant.httpStatus")}>
@@ -322,18 +288,19 @@ export function VariantEditor({
             </Field>
             <Field label={t("variant.responseType")}>
               <Select
+                allowDeselect={false}
                 className="w-full"
                 value={selectedResponseType}
                 onChange={(optionValue) => {
                   if (responseTypes.includes(optionValue as ResponseType))
                     set("responseType", optionValue as ResponseType);
                 }}
-                options={responseTypes.map((value) => ({ value, label: value.toUpperCase() }))}
+                data={responseTypes.map((value) => ({ value, label: value.toUpperCase() }))}
               />
             </Field>
             <Field label={t("variant.automaticContent")}>
               <div className="flex h-9 items-center">
-                <Badge>
+                <Badge variant="light">
                   {form.responseType === "file" && fileName
                     ? t("variant.fileMime")
                     : CONTENT_TYPES[form.responseType]}
@@ -345,12 +312,21 @@ export function VariantEditor({
             <div className="space-y-2">
               <label className="text-sm font-medium">{t("variant.responseFile")}</label>
               <div className="flex flex-wrap items-center gap-2">
-                <FileUpload onFiles={([file]) => void upload(file ?? undefined)}>
-                  <Button variant="outline" icon={<Upload size={16} />}>
-                    {t("variant.chooseFile")}
-                  </Button>
-                </FileUpload>
-                <Text fontSize={14}>{fileName || t("variant.max5")}</Text>
+                <FileButton
+                  inputProps={{
+                    onClick: (event) => {
+                      event.currentTarget.value = "";
+                    },
+                  }}
+                  onChange={(file) => void upload(file ?? undefined)}
+                >
+                  {(props) => (
+                    <Button {...props} variant="outline" leftSection={<Upload size={16} />}>
+                      {t("variant.chooseFile")}
+                    </Button>
+                  )}
+                </FileButton>
+                <Text size="sm">{fileName || t("variant.max5")}</Text>
               </div>
             </div>
           ) : form.responseType !== "empty" ? (
@@ -358,7 +334,7 @@ export function VariantEditor({
               <Textarea
                 rows={12}
                 className="w-full min-h-72 resize-y"
-                resize
+                resize="vertical"
                 value={form.responseBody}
                 onChange={(event) => set("responseBody", event.target.value)}
                 spellCheck={false}
@@ -373,9 +349,9 @@ export function VariantEditor({
                 <h3 className="text-sm font-medium">{t("variant.customResponse")}</h3>
               </div>
               <Button
-                htmlType="button"
+                type="button"
                 variant="outline"
-                size="small"
+                size="xs"
                 onClick={() => setHeaderRows((rows) => [...rows, ["", ""]])}
               >
                 <Plus size={16} />
@@ -407,27 +383,30 @@ export function VariantEditor({
                   }
                 />
                 <ActionIcon
-                  size="middle"
+                  type="button"
+                  variant="subtle"
+                  size="sm"
                   aria-label={t("variant.removeHeader")}
                   onClick={() => setHeaderRows((rows) => rows.filter((_, i) => i !== index))}
-                  icon={<Trash2 size={16} />}
-                />
+                >
+                  <Trash2 size={16} />
+                </ActionIcon>
               </div>
             ))}
           </div>
         </div>
-      </Block>
+      </Card>
       <div className="flex justify-end gap-2">
         {embedded ? (
-          <Button htmlType="button" variant="outline" onClick={onCancel}>
+          <Button type="button" variant="outline" onClick={onCancel}>
             {t("variant.cancel")}
           </Button>
         ) : (
-          <RouteButton to={`/mocks/${endpointId}${returnQuery}`} htmlType="button" variant="outline">
+          <Button component={Link} to={`/mocks/${endpointId}${returnQuery}`} type="button" variant="outline">
             {t("variant.cancel")}
-          </RouteButton>
+          </Button>
         )}
-        <Button htmlType="submit" disabled={saving} icon={<Save size={16} />}>
+        <Button type="submit" disabled={saving} leftSection={<Save size={16} />}>
           {saving ? t("common.saving") : t("variant.saveResponse")}
         </Button>
       </div>
