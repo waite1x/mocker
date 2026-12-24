@@ -74,6 +74,27 @@ export type RequestLog = {
   createdAt: string;
 };
 
+export type RequestLogDetails = {
+  requestHeaders: Record<string, string[]>;
+  requestBody: string;
+  requestBodyBase64?: string;
+  requestBodyTruncated?: boolean;
+  responseHeaders: Record<string, string[]>;
+  responseBody: string;
+  responseBodyBase64?: string;
+  responseBodyTruncated?: boolean;
+  matchedEndpointId?: string;
+  responseType?: ResponseType;
+  matchConditions: {
+    query: MatchCondition[];
+    headers: MatchCondition[];
+    bodyFormat?: string;
+    body: MatchCondition[];
+  };
+};
+
+export type RequestLogDetail = RequestLog & { details: RequestLogDetails };
+
 export const CONTENT_TYPES: Record<ResponseType, string> = {
   json: "application/json; charset=utf-8",
   xml: "application/xml; charset=utf-8",

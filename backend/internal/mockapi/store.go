@@ -96,6 +96,9 @@ func (s *Store) initialize() error {
 	if err := s.migrateVariantFolders(); err != nil {
 		return err
 	}
+	if err := s.migrateRequestLogDetails(); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -176,6 +179,26 @@ func (s *Store) migrateVariantFolders() error {
 	}
 	if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(4, ?)`, nowString()); err != nil {
 		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) migrateRequestLogDetails() error {
+	var migrated int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version = 5`).Scan(&migrated); err != nil || migrated > 0 {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE request_logs ADD COLUMN details TEXT NOT NULL DEFAULT '{}'`); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO schema_migrations(version, applied_at) VALUES(5, ?)`, nowString()); err != nil {
+		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()
@@ -1109,8 +1132,16 @@ func (s *Store) FindMatch(request MatchRequest) (*MatchResult, error) {
 	return nil, nil
 }
 
-func (s *Store) AddRequestLog(log RequestLog) error {
-	_, err := s.db.Exec(`INSERT INTO request_logs(project_id,id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at) VALUES(?,?,?,?,?,?,?,?,?)`, s.projectID, uuid.NewString(), log.Method, log.Path, log.Status, log.MatchedRuleID, log.MatchedRuleName, log.DurationMs, nowString())
+func (s *Store) AddRequestLog(log RequestLog, detailsValues ...RequestLogDetails) error {
+	var details RequestLogDetails
+	if len(detailsValues) > 0 {
+		details = detailsValues[0]
+	}
+	detailJSON, err := json.Marshal(details)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(`INSERT INTO request_logs(project_id,id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at,details) VALUES(?,?,?,?,?,?,?,?,?,?)`, s.projectID, uuid.NewString(), log.Method, log.Path, log.Status, log.MatchedRuleID, log.MatchedRuleName, log.DurationMs, nowString(), string(detailJSON))
 	if err != nil {
 		return err
 	}
@@ -1173,6 +1204,43 @@ func (s *Store) ListRequestLogs(search, method, status string, page, limit int) 
 		logs = append(logs, item)
 	}
 	return map[string]any{"logs": logs, "total": total, "page": page, "limit": limit}, rows.Err()
+}
+
+func (s *Store) GetRequestLogDetail(id string) (RequestLogDetail, error) {
+	var detail RequestLogDetail
+	var matchedID, matchedName sql.NullString
+	var created, rawDetails string
+	err := s.db.QueryRow(`SELECT id,method,path,status,matched_rule_id,matched_rule_name,duration_ms,created_at,details FROM request_logs WHERE project_id=? AND id=?`, s.projectID, id).Scan(
+		&detail.ID,
+		&detail.Method,
+		&detail.Path,
+		&detail.Status,
+		&matchedID,
+		&matchedName,
+		&detail.DurationMs,
+		&created,
+		&rawDetails,
+	)
+	if err != nil {
+		return detail, err
+	}
+	if matchedID.Valid {
+		detail.MatchedRuleID = &matchedID.String
+	}
+	if matchedName.Valid {
+		detail.MatchedRuleName = &matchedName.String
+	}
+	detail.CreatedAt = mustTime(created)
+	if err := json.Unmarshal([]byte(rawDetails), &detail.Details); err != nil {
+		return RequestLogDetail{}, err
+	}
+	if detail.Details.RequestHeaders == nil {
+		detail.Details.RequestHeaders = map[string][]string{}
+	}
+	if detail.Details.ResponseHeaders == nil {
+		detail.Details.ResponseHeaders = map[string][]string{}
+	}
+	return detail, nil
 }
 
 func (s *Store) ClearRequestLogs() error {

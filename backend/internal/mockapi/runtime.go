@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 )
@@ -19,7 +21,55 @@ import (
 const (
 	runtimeCORSAllowMethods = "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS"
 	runtimeCORSAllowHeaders = "Accept, Authorization, Content-Type, X-Requested-With"
+	maxRequestLogBodyBytes  = 1 << 20
 )
+
+type requestLogResponseWriter struct {
+	gin.ResponseWriter
+	body      []byte
+	truncated bool
+}
+
+func (w *requestLogResponseWriter) Write(data []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(data)
+	if n > 0 {
+		w.capture(data[:n])
+	}
+	return n, err
+}
+
+func (w *requestLogResponseWriter) WriteString(data string) (int, error) {
+	return w.Write([]byte(data))
+}
+
+func (w *requestLogResponseWriter) capture(data []byte) {
+	remaining := maxRequestLogBodyBytes - len(w.body)
+	if remaining <= 0 {
+		w.truncated = w.truncated || len(data) > 0
+		return
+	}
+	if len(data) > remaining {
+		w.body = append(w.body, data[:remaining]...)
+		w.truncated = true
+		return
+	}
+	w.body = append(w.body, data...)
+}
+
+func requestLogBodyText(body []byte) (string, string) {
+	if utf8.Valid(body) {
+		return string(body), ""
+	}
+	return "", base64.StdEncoding.EncodeToString(body)
+}
+
+func cloneHeaderValues(header http.Header) map[string][]string {
+	cloned := make(map[string][]string, len(header))
+	for key, values := range header {
+		cloned[key] = append([]string(nil), values...)
+	}
+	return cloned
+}
 
 func runtimeCORSMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -49,45 +99,101 @@ func runtimeCORSMiddleware() gin.HandlerFunc {
 
 func (s *Server) runtime(c *gin.Context) {
 	started := time.Now()
+	responseWriter := &requestLogResponseWriter{ResponseWriter: c.Writer}
+	c.Writer = responseWriter
 	method := strings.ToUpper(c.Request.Method)
 	mockPath := c.Param("path")
 	if mockPath == "" {
 		mockPath = "/"
 	}
-	bodyText := ""
+	requestHeaders := cloneHeaderValues(c.Request.Header)
+	if c.Request.Host != "" {
+		requestHeaders["Host"] = []string{c.Request.Host}
+	}
+	if c.Request.ContentLength >= 0 {
+		requestHeaders["Content-Length"] = []string{strconv.FormatInt(c.Request.ContentLength, 10)}
+	}
+	if len(c.Request.TransferEncoding) > 0 {
+		requestHeaders["Transfer-Encoding"] = append([]string(nil), c.Request.TransferEncoding...)
+	}
+	var requestBody []byte
+	requestBodyTruncated := false
+	recordLog := func(status int, matchedID, matchedName, endpointID *string, responseType string, conditions RequestMatchConditions) {
+		requestText, requestBase64 := requestLogBodyText(requestBody)
+		responseText, responseBase64 := requestLogBodyText(responseWriter.body)
+		details := RequestLogDetails{
+			RequestHeaders:        requestHeaders,
+			RequestBody:           requestText,
+			RequestBodyBase64:     requestBase64,
+			RequestBodyTruncated:  requestBodyTruncated,
+			ResponseHeaders:       cloneHeaderValues(responseWriter.Header()),
+			ResponseBody:          responseText,
+			ResponseBodyBase64:    responseBase64,
+			ResponseBodyTruncated: responseWriter.truncated,
+			MatchedEndpointID:     endpointID,
+			ResponseType:          responseType,
+			MatchConditions:       conditions,
+		}
+		log := RequestLog{
+			Method:          method,
+			Path:            mockPath + queryString(c),
+			Status:          status,
+			MatchedRuleID:   matchedID,
+			MatchedRuleName: matchedName,
+			DurationMs:      int(time.Since(started).Milliseconds()),
+		}
+		_ = s.store.AddRequestLog(log, details)
+	}
 	if method != http.MethodHead && c.Request.Body != nil {
-		body, err := io.ReadAll(io.LimitReader(c.Request.Body, (1<<20)+1))
+		body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxRequestLogBodyBytes+1))
+		if len(body) > maxRequestLogBodyBytes {
+			requestBody = body[:maxRequestLogBodyBytes]
+			requestBodyTruncated = true
+		} else {
+			requestBody = body
+		}
 		if err != nil {
 			status := http.StatusBadRequest
 			message := "Could not read request body"
-			if len(body) > 1<<20 {
+			if len(body) > maxRequestLogBodyBytes {
 				status, message = http.StatusRequestEntityTooLarge, "Request body exceeds 1 MB"
 			}
-			_ = s.store.AddRequestLog(RequestLog{Method: method, Path: mockPath + queryString(c), Status: status, DurationMs: int(time.Since(started).Milliseconds())})
 			c.String(status, message)
+			recordLog(status, nil, nil, nil, "", RequestMatchConditions{})
 			return
 		}
-		if len(body) > 1<<20 {
+		if len(body) > maxRequestLogBodyBytes {
 			status := http.StatusRequestEntityTooLarge
-			_ = s.store.AddRequestLog(RequestLog{Method: method, Path: mockPath + queryString(c), Status: status, DurationMs: int(time.Since(started).Milliseconds())})
 			c.String(status, "Request body exceeds 1 MB")
+			recordLog(status, nil, nil, nil, "", RequestMatchConditions{})
 			return
 		}
-		bodyText = string(body)
 	}
-	request := MatchRequest{Method: method, Path: mockPath, Query: c.Request.URL.Query(), Headers: c.Request.Header, BodyText: bodyText}
+	request := MatchRequest{Method: method, Path: mockPath, Query: c.Request.URL.Query(), Headers: c.Request.Header, BodyText: string(requestBody)}
 	matched, err := s.store.FindMatch(request)
 	if err != nil {
 		c.JSON(500, gin.H{"error": "Could not match mock response"})
+		recordLog(http.StatusInternalServerError, nil, nil, nil, "", RequestMatchConditions{})
 		return
 	}
 	status := http.StatusNotFound
 	var variant *Variant
 	var matchedID, matchedName *string
+	var matchedEndpointID *string
+	conditions := RequestMatchConditions{Query: []MatchCondition{}, Headers: []MatchCondition{}, Body: []MatchCondition{}}
+	responseType := ""
 	if matched != nil {
 		status = matched.Variant.Status
 		variant = &matched.Variant
 		matchedID = &matched.Variant.ID
+		matchedEndpointID = &matched.Endpoint.ID
+		conditions = RequestMatchConditions{
+			Query:      variant.Query,
+			Headers:    variant.Headers,
+			BodyFormat: variant.BodyFormat,
+			Body:       variant.Body,
+		}
+		responseType = variant.ResponseType
 		name := matched.Endpoint.Name + " · " + matched.Variant.Name
 		matchedName = &name
 	}
@@ -136,8 +242,7 @@ func (s *Server) runtime(c *gin.Context) {
 			}
 		}
 	}
-	log := RequestLog{Method: method, Path: mockPath + queryString(c), Status: status, MatchedRuleID: matchedID, MatchedRuleName: matchedName, DurationMs: int(time.Since(started).Milliseconds())}
-	_ = s.store.AddRequestLog(log)
+	recordLog(status, matchedID, matchedName, matchedEndpointID, responseType, conditions)
 }
 
 func normalizeRuntimeCORS(c *gin.Context) {

@@ -34,7 +34,7 @@ const appTheme = createTheme({
       styles: { root: { borderRadius: "var(--mantine-radius-default)" } },
     }),
   },
-  primaryColor: "violet",
+  primaryColor: "blue",
   primaryShade: { light: 4, dark: 5 },
   autoContrast: true,
 });

@@ -13,6 +13,7 @@ import {
   type DragEvent,
   type PointerEvent,
 } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   Search,
   ListFilter,
@@ -64,6 +65,9 @@ const TreeDragContext = createContext<{
 export function MocksList() {
   const { t } = usePreferences();
   const { api, exportUrl } = useMockProject();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusEndpointId = searchParams.get("endpointId") ?? "";
+  const focusVariantId = searchParams.get("variantId") ?? "";
   const [tree, setTree] = useState<MockManagementTree>({ folders: [], endpoints: [] });
   const [openItems, setOpenItems] = useState<Set<string>>(new Set());
   const [treeWidth, setTreeWidth] = useState(320);
@@ -76,6 +80,7 @@ export function MocksList() {
     });
   }
   const hasInitializedOpenItems = useRef(false);
+  const handledFocus = useRef("");
   const [selection, setSelection] = useState<TreeSelection>({ type: "root" });
   const [loading, setLoading] = useState(true);
   const [dragging, setDragging] = useState<TreeDragNode | null>(null);
@@ -118,6 +123,49 @@ export function MocksList() {
       return new Set([...current].filter((item) => validItems.has(item)));
     });
   }, [tree]);
+
+  useEffect(() => {
+    if (!focusVariantId || loading) return;
+    const focusKey = `${focusEndpointId}:${focusVariantId}`;
+    if (handledFocus.current === focusKey) return;
+    handledFocus.current = focusKey;
+
+    const endpoint = focusEndpointId
+      ? tree.endpoints.find((item) => item.id === focusEndpointId)
+      : tree.endpoints.find((item) => item.variants.some((variantItem) => variantItem.id === focusVariantId));
+    const variant = endpoint?.variants.find((item) => item.id === focusVariantId);
+    if (!endpoint || !variant) {
+      toast.error(t("requests.matchedTargetMissing"));
+    } else {
+      const expanded = new Set<string>([`endpoint:${endpoint.id}`]);
+      const addFolderPath = (startId?: string | null) => {
+        let folderId = startId;
+        const visited = new Set<string>();
+        while (folderId && !visited.has(folderId)) {
+          visited.add(folderId);
+          const folder = tree.folders.find((item) => item.id === folderId);
+          if (!folder) break;
+          expanded.add(`folder:${folder.id}`);
+          if (folder.parentEndpointId === endpoint.id) break;
+          folderId = folder.parentId;
+        }
+      };
+      addFolderPath(endpoint.folderId);
+      addFolderPath(variant.folderId);
+      setSelection({ type: "variant", id: variant.id, endpointId: endpoint.id });
+      setOpenItems((current) => new Set([...current, ...expanded]));
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>(`[data-tree-id="${variant.id}"]`)?.scrollIntoView({ block: "center" });
+        });
+      });
+    }
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("endpointId");
+    nextParams.delete("variantId");
+    setSearchParams(nextParams, { replace: true });
+  }, [focusEndpointId, focusVariantId, loading, searchParams, setSearchParams, t, tree]);
 
   function createFolder(parent: { folderId?: string; endpointId?: string } = {}) {
     setFolderPrompt({ mode: "create", parent });

@@ -66,6 +66,7 @@ import { api } from "@/lib/client-api";
 import { extractPathParameterNames, resolvePathParameters } from "@/lib/http-path-params";
 import { httpMethodBadge } from "@/lib/http-method-badge";
 import { usePreferences } from "@/lib/preferences";
+import { SyntaxCode, SyntaxTextarea, type BodySyntax } from "@/components/syntax-code";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
 import type { OpenApiImportSource } from "@/lib/openapi-import";
 
@@ -954,19 +955,25 @@ function draftFields(request: Draft): Draft {
   return Object.fromEntries(draftKeys.map((key) => [key, request[key] ?? draftDefaults[key]])) as Draft;
 }
 
-function uniqueRequestTabs(tabs: RequestTab[]) {
+function uniqueRequestTabs(tabs: RequestTab[], preferredTabId = "") {
+  const preferredHistoryTab = tabs.find(
+    (tab) => tab.id === preferredTabId && tab.sourceHistoryId && !tab.savedRef,
+  );
+  const lastHistoryTab = [...tabs].reverse().find((tab) => tab.sourceHistoryId && !tab.savedRef);
+  const historyTabId = preferredHistoryTab?.id ?? lastHistoryTab?.id;
   const seen = new Set<string>();
-  return tabs.filter((tab) => {
-    const identity = tab.savedRef
-      ? `saved:${tab.savedRef.collectionId}:${tab.savedRef.requestId}`
-      : tab.sourceHistoryId
-        ? `history:${tab.sourceHistoryId}`
+  return tabs
+    .filter((tab) => {
+      if (tab.sourceHistoryId && !tab.savedRef) return tab.id === historyTabId;
+      const identity = tab.savedRef
+        ? `saved:${tab.savedRef.collectionId}:${tab.savedRef.requestId}`
         : undefined;
-    if (!identity) return true;
-    if (seen.has(identity)) return false;
-    seen.add(identity);
-    return true;
-  });
+      if (!identity) return true;
+      if (seen.has(identity)) return false;
+      seen.add(identity);
+      return true;
+    })
+    .map((tab) => (tab.savedRef && tab.sourceHistoryId ? { ...tab, sourceHistoryId: undefined } : tab));
 }
 function arrayBufferToBase64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
@@ -1175,11 +1182,16 @@ function VariableInput({
 function VariableTextarea({
   variables,
   missingVariableLabel,
+  syntax,
   ...props
-}: ComponentProps<typeof Textarea> & Variables) {
+}: ComponentProps<typeof Textarea> & Variables & { syntax?: Exclude<BodySyntax, "text"> }) {
   return (
     <VariableHint content={variableFieldHint(props.value, variables, missingVariableLabel).title}>
-      <Textarea resize="vertical" {...props} />
+      {syntax ? (
+        <SyntaxTextarea resize="vertical" {...props} syntax={syntax} />
+      ) : (
+        <Textarea resize="vertical" {...props} />
+      )}
     </VariableHint>
   );
 }
@@ -1538,6 +1550,7 @@ function ProjectRequestWorkspace() {
       projectData
         .read<RequestTab[]>("tabs", [])
         .map((tab) => ({ ...tab, request: normalizeDraft(tab.request) })),
+      projectData.read("active-tab", ""),
     ),
   );
   const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLDivElement>();
@@ -1685,9 +1698,23 @@ function ProjectRequestWorkspace() {
             tab.savedRef?.collectionId === savedRef.collectionId && tab.savedRef.requestId === savedRef.requestId,
         )
       : sourceHistoryId
-        ? tabs.find((tab) => tab.sourceHistoryId === sourceHistoryId)
+        ? tabs.find((tab) => tab.sourceHistoryId && !tab.savedRef)
         : undefined;
     if (existing) {
+      if (sourceHistoryId) {
+        setTabs((current) =>
+          current.map((tab) =>
+            tab.id === existing.id
+              ? { ...tab, request, response: responseData, savedRef: undefined, sourceHistoryId }
+              : tab,
+          ),
+        );
+        setBinaryFiles((current) => {
+          const next = { ...current };
+          delete next[existing.id];
+          return next;
+        });
+      }
       setActiveTabId(existing.id);
       setSection("params");
       return;
@@ -1975,7 +2002,12 @@ function ProjectRequestWorkspace() {
       setTabs((current) =>
         current.map((tab) =>
           tab.id === activeTab.id
-            ? { ...tab, request: { ...tab.request, name }, savedRef: { collectionId: collection.id, requestId } }
+            ? {
+                ...tab,
+                request: { ...tab.request, name },
+                savedRef: { collectionId: collection.id, requestId },
+                sourceHistoryId: undefined,
+              }
             : tab,
         ),
       );
@@ -3209,6 +3241,9 @@ function ProjectRequestWorkspace() {
                           />
                         ) : (
                           <VariableTextarea
+                            syntax={
+                              draft.bodyMode === "json" || draft.bodyMode === "xml" ? draft.bodyMode : undefined
+                            }
                             rows={12}
                             className="min-h-72 w-full max-w-4xl resize-y font-mono text-xs"
                             variables={variables}
@@ -3290,14 +3325,17 @@ function ProjectRequestWorkspace() {
                     <div className="min-h-32 flex-1 overflow-auto pt-3">
                       {responseSection === "body" ? (
                         response.body ? (
-                          <Code block>
-                            {responseMode === "pretty"
-                              ? prettyBody(
-                                  response.body,
-                                  response.headers["Content-Type"] || response.headers["content-type"] || "",
-                                )
-                              : response.body}
-                          </Code>
+                          <SyntaxCode
+                            value={
+                              responseMode === "pretty"
+                                ? prettyBody(
+                                    response.body,
+                                    response.headers["Content-Type"] || response.headers["content-type"] || "",
+                                  )
+                                : response.body
+                            }
+                            contentType={response.headers["Content-Type"] || response.headers["content-type"] || ""}
+                          />
                         ) : (
                           <p className="text-xs">{text.responseEmpty}</p>
                         )

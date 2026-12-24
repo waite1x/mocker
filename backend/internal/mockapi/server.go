@@ -94,6 +94,7 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	project.DELETE("/endpoints/:id/variants/:variantId", s.inProject((*Server).deleteVariant))
 	project.PATCH("/endpoints/:id/variants/:variantId/toggle", s.inProject((*Server).toggleVariant))
 	project.GET("/requests", s.inProject((*Server).listRequests))
+	project.GET("/requests/:id", s.inProject((*Server).getRequestLog))
 	project.DELETE("/requests", s.inProject((*Server).clearRequests))
 
 	mockPath := config.BasePath + config.MockPrefix + "/:projectId"
@@ -110,6 +111,9 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 		serveEmbedded(c, staticFS, strings.TrimPrefix(c.Request.URL.Path, config.BasePath))
 	})
 	router.GET(config.BasePath+"/favicon.ico", func(c *gin.Context) { serveEmbedded(c, staticFS, "/favicon.ico") })
+	router.GET(config.BasePath+"/reqmocker-icon.png", func(c *gin.Context) {
+		serveEmbedded(c, staticFS, "/reqmocker-icon.png")
+	})
 	if config.BasePath != "" {
 		router.GET(config.BasePath, func(c *gin.Context) { c.Redirect(http.StatusTemporaryRedirect, config.BasePath+"/") })
 	}
@@ -631,6 +635,19 @@ func (s *Server) listRequests(c *gin.Context) {
 		return
 	}
 	c.JSON(200, result)
+}
+
+func (s *Server) getRequestLog(c *gin.Context) {
+	detail, err := s.store.GetRequestLogDetail(c.Param("id"))
+	if errors.Is(err, sql.ErrNoRows) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "Request log not found"})
+		return
+	}
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Could not load request log details"})
+		return
+	}
+	c.JSON(http.StatusOK, detail)
 }
 
 func (s *Server) clearRequests(c *gin.Context) {

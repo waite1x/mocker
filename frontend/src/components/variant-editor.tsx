@@ -16,6 +16,7 @@ import {
 import { ConditionsEditor } from "@/components/conditions-editor";
 import { PageHeading } from "@/components/page-heading";
 import { usePreferences } from "@/lib/preferences";
+import { SyntaxTextarea } from "@/components/syntax-code";
 
 const responseTypes: ResponseType[] = ["json", "xml", "text", "file", "empty"];
 type VariantForm = Omit<MockVariant, "id" | "endpointId" | "position" | "createdAt" | "updatedAt">;
@@ -331,14 +332,26 @@ export function VariantEditor({
             </div>
           ) : form.responseType !== "empty" ? (
             <Field label={t("variant.responseBody")}>
-              <Textarea
-                rows={12}
-                className="w-full min-h-72 resize-y"
-                resize="vertical"
-                value={form.responseBody}
-                onChange={(event) => set("responseBody", event.target.value)}
-                spellCheck={false}
-              />
+              {form.responseType === "json" || form.responseType === "xml" ? (
+                <SyntaxTextarea
+                  syntax={form.responseType}
+                  rows={12}
+                  className="w-full min-h-72 resize-y"
+                  resize="vertical"
+                  value={form.responseBody}
+                  onChange={(event) => set("responseBody", event.target.value)}
+                  spellCheck={false}
+                />
+              ) : (
+                <Textarea
+                  rows={12}
+                  className="w-full min-h-72 resize-y"
+                  resize="vertical"
+                  value={form.responseBody}
+                  onChange={(event) => set("responseBody", event.target.value)}
+                  spellCheck={false}
+                />
+              )}
             </Field>
           ) : (
             <p className="text-sm ">{t("variant.responseBodyEmpty")}</p>

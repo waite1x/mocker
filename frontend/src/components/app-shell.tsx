@@ -27,6 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const { locale, setLocale, theme, setTheme, t, projects, activeProjectId, setActiveProjectId } = usePreferences();
   const [opened, menu] = useDisclosure();
   const httpWorkspace = pathname.startsWith("/http");
+  const requestsWorkspace = pathname.startsWith("/requests");
   const endpoint = mockServicePath(activeProjectId);
   const themes = [
     { value: "light", label: t("app.light"), icon: Sun },
@@ -197,9 +198,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </Stack>
       </Shell.Navbar>
       <Shell.Main>
-        {httpWorkspace || pathname === "/mocks" ? (
-          <Box display="flex" h="calc(100dvh - var(--app-shell-header-height))">
-            {children}
+        {httpWorkspace || pathname === "/mocks" || requestsWorkspace ? (
+          <Box display="flex" h="calc(100dvh - var(--app-shell-header-height))" className="min-h-0">
+            {requestsWorkspace ? (
+              <Container size="xl" p={{ base: "md", md: "xl" }} className="flex min-h-0 w-full flex-1 flex-col">
+                {children}
+              </Container>
+            ) : (
+              children
+            )}
           </Box>
         ) : (
           <Container size="xl" p={{ base: "md", md: "xl" }}>

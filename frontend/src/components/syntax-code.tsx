@@ -1,0 +1,94 @@
+import { useRef, type ComponentProps, type UIEvent } from "react";
+import { Textarea } from "@mantine/core";
+import hljs from "highlight.js/lib/core";
+import json from "highlight.js/lib/languages/json";
+import xml from "highlight.js/lib/languages/xml";
+import "highlight.js/styles/github.css";
+import "./syntax-code.css";
+
+export type BodySyntax = "json" | "xml" | "text";
+
+hljs.registerLanguage("json", json);
+hljs.registerLanguage("xml", xml);
+
+export function detectBodySyntax(value: string, contentType = ""): BodySyntax {
+  if (/json/i.test(contentType)) return "json";
+  if (/xml/i.test(contentType)) return "xml";
+  if (!value.trim()) return "text";
+  const detected = hljs.highlightAuto(value, ["json", "xml"]);
+  return detected.relevance > 0 && (detected.language === "json" || detected.language === "xml")
+    ? detected.language
+    : "text";
+}
+
+function SyntaxMarkup({ value, syntax }: { value: string; syntax: BodySyntax }) {
+  if (syntax === "text") return <code className="hljs syntax-highlight">{value}</code>;
+  const result = hljs.highlight(value, { language: syntax, ignoreIllegals: true });
+  return <code className="hljs syntax-highlight" dangerouslySetInnerHTML={{ __html: result.value }} />;
+}
+
+export function SyntaxCode({
+  value,
+  contentType,
+  syntax,
+  className = "",
+}: {
+  value: string;
+  contentType?: string;
+  syntax?: BodySyntax;
+  className?: string;
+}) {
+  const resolvedSyntax = syntax ?? detectBodySyntax(value, contentType);
+  return (
+    <pre
+      className={`syntax-code-block overflow-x-auto whitespace-pre-wrap break-all rounded border p-3 font-mono text-xs ${className}`}
+    >
+      <SyntaxMarkup value={value} syntax={resolvedSyntax} />
+    </pre>
+  );
+}
+
+type SyntaxTextareaProps = ComponentProps<typeof Textarea> & { syntax: Exclude<BodySyntax, "text"> };
+
+export function SyntaxTextarea({ syntax, value, onScroll, ...props }: SyntaxTextareaProps) {
+  const highlightRef = useRef<HTMLPreElement>(null);
+  const text = typeof value === "string" ? value : String(value ?? "");
+  function syncScroll(event: UIEvent<HTMLTextAreaElement>) {
+    if (highlightRef.current) {
+      highlightRef.current.scrollTop = event.currentTarget.scrollTop;
+      highlightRef.current.scrollLeft = event.currentTarget.scrollLeft;
+    }
+    onScroll?.(event);
+  }
+
+  return (
+    <div className="syntax-editor-surface relative">
+      <pre
+        ref={highlightRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-px z-0 m-0 overflow-hidden whitespace-pre-wrap break-words rounded bg-transparent px-3 py-2 font-mono text-xs leading-6"
+      >
+        <SyntaxMarkup value={text} syntax={syntax} />
+        {text.endsWith("\n") ? " " : null}
+      </pre>
+      <Textarea
+        {...props}
+        value={value}
+        onScroll={syncScroll}
+        className={`relative z-10 ${props.className ?? ""}`}
+        styles={{
+          input: {
+            color: "transparent",
+            WebkitTextFillColor: "transparent",
+            caretColor: "var(--mantine-color-text)",
+            backgroundColor: "transparent",
+            fontFamily: "monospace",
+            fontSize: "12px",
+            lineHeight: "24px",
+            padding: "8px 12px",
+          },
+        }}
+      />
+    </div>
+  );
+}

@@ -173,6 +173,32 @@ type RequestLog struct {
 	CreatedAt       time.Time `json:"createdAt"`
 }
 
+type RequestMatchConditions struct {
+	Query      []MatchCondition `json:"query"`
+	Headers    []MatchCondition `json:"headers"`
+	BodyFormat string           `json:"bodyFormat,omitempty"`
+	Body       []MatchCondition `json:"body"`
+}
+
+type RequestLogDetails struct {
+	RequestHeaders        map[string][]string    `json:"requestHeaders"`
+	RequestBody           string                 `json:"requestBody"`
+	RequestBodyBase64     string                 `json:"requestBodyBase64,omitempty"`
+	RequestBodyTruncated  bool                   `json:"requestBodyTruncated,omitempty"`
+	ResponseHeaders       map[string][]string    `json:"responseHeaders"`
+	ResponseBody          string                 `json:"responseBody"`
+	ResponseBodyBase64    string                 `json:"responseBodyBase64,omitempty"`
+	ResponseBodyTruncated bool                   `json:"responseBodyTruncated,omitempty"`
+	MatchedEndpointID     *string                `json:"matchedEndpointId,omitempty"`
+	ResponseType          string                 `json:"responseType,omitempty"`
+	MatchConditions       RequestMatchConditions `json:"matchConditions"`
+}
+
+type RequestLogDetail struct {
+	RequestLog
+	Details RequestLogDetails `json:"details"`
+}
+
 type MatchRequest struct {
 	Method   string
 	Path     string
