@@ -39,6 +39,7 @@ export function EndpointEditor({
   const { api } = useMockProject();
   const [form, setForm] = useState({
     ...EMPTY_ENDPOINT,
+    name: t("common.newApi"),
     folderId: folderId ?? searchParams.get("folderId") ?? "root",
   });
   const [detail, setDetail] = useState<MockEndpointDetail | null>(null);

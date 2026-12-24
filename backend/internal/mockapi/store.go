@@ -815,6 +815,186 @@ func (s *Store) CreateEndpoint(input EndpointInput) (Endpoint, error) {
 	return Endpoint{ID: id, Name: input.Name, Description: input.Description, Enabled: input.Enabled, Method: input.Method, Path: input.Path, FolderID: input.FolderID, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, nil
 }
 
+func (s *Store) CopyEndpoint(sourceID, name string) (Endpoint, bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Endpoint{}, false, err
+	}
+	defer tx.Rollback()
+
+	var source Endpoint
+	var enabled int
+	var folderID sql.NullString
+	if err := tx.QueryRow(`SELECT name,description,enabled,method,path,folder_id FROM mock_endpoints WHERE project_id=? AND id=?`, s.projectID, sourceID).
+		Scan(&source.Name, &source.Description, &enabled, &source.Method, &source.Path, &folderID); errors.Is(err, sql.ErrNoRows) {
+		return Endpoint{}, false, nil
+	} else if err != nil {
+		return Endpoint{}, false, err
+	}
+	source.Enabled = enabled != 0
+	if folderID.Valid {
+		source.FolderID = &folderID.String
+	}
+
+	path, err := uniqueCopiedEndpointPath(tx, s.projectID, source.Method, source.Path)
+	if err != nil {
+		return Endpoint{}, false, err
+	}
+	now, endpointID := nowString(), uuid.NewString()
+	if _, err := tx.Exec(`INSERT INTO mock_endpoints(project_id,id,name,description,enabled,method,path,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		s.projectID, endpointID, name, source.Description, source.Enabled, source.Method, path, nullableID(source.FolderID), now, now); err != nil {
+		return Endpoint{}, false, err
+	}
+
+	type copiedFolder struct {
+		id       string
+		parentID sql.NullString
+		name     string
+	}
+	folderRows, err := tx.Query(`WITH RECURSIVE child_folders(id,parent_id,name) AS (
+		SELECT id,parent_id,name FROM mock_folders WHERE project_id=? AND parent_endpoint_id=?
+		UNION ALL
+		SELECT folder.id,folder.parent_id,folder.name FROM mock_folders folder
+		JOIN child_folders parent ON folder.parent_id=parent.id WHERE folder.project_id=?
+	) SELECT id,parent_id,name FROM child_folders`, s.projectID, sourceID, s.projectID)
+	if err != nil {
+		return Endpoint{}, false, err
+	}
+	folders := []copiedFolder{}
+	for folderRows.Next() {
+		var folder copiedFolder
+		if err := folderRows.Scan(&folder.id, &folder.parentID, &folder.name); err != nil {
+			folderRows.Close()
+			return Endpoint{}, false, err
+		}
+		folders = append(folders, folder)
+	}
+	if err := folderRows.Err(); err != nil {
+		folderRows.Close()
+		return Endpoint{}, false, err
+	}
+	if err := folderRows.Close(); err != nil {
+		return Endpoint{}, false, err
+	}
+
+	folderIDs := make(map[string]string, len(folders))
+	pending := append([]copiedFolder(nil), folders...)
+	for len(pending) > 0 {
+		remaining := make([]copiedFolder, 0, len(pending))
+		progress := false
+		for _, folder := range pending {
+			var parentID, parentEndpointID any
+			if folder.parentID.Valid {
+				parent, ok := folderIDs[folder.parentID.String]
+				if !ok {
+					remaining = append(remaining, folder)
+					continue
+				}
+				parentID = parent
+			} else {
+				parentEndpointID = endpointID
+			}
+			id := uuid.NewString()
+			if _, err := tx.Exec(`INSERT INTO mock_folders(project_id,id,parent_id,parent_endpoint_id,name,created_at,updated_at) VALUES(?,?,?,?,?,?,?)`,
+				s.projectID, id, parentID, parentEndpointID, folder.name, now, now); err != nil {
+				return Endpoint{}, false, err
+			}
+			folderIDs[folder.id] = id
+			progress = true
+		}
+		if !progress {
+			return Endpoint{}, false, errors.New("could not copy endpoint response folders")
+		}
+		pending = remaining
+	}
+
+	variantRows, err := tx.Query(`SELECT name,enabled,position,data,folder_id FROM mock_variants WHERE project_id=? AND endpoint_id=? ORDER BY position ASC,rowid ASC`, s.projectID, sourceID)
+	if err != nil {
+		return Endpoint{}, false, err
+	}
+	type copiedVariant struct {
+		input    VariantInput
+		position int
+	}
+	variants := []copiedVariant{}
+	for variantRows.Next() {
+		var item copiedVariant
+		var variantName, data string
+		var variantEnabled int
+		var variantFolderID sql.NullString
+		if err := variantRows.Scan(&variantName, &variantEnabled, &item.position, &data, &variantFolderID); err != nil {
+			variantRows.Close()
+			return Endpoint{}, false, err
+		}
+		if err := decodeVariantData(data, &item.input); err != nil {
+			variantRows.Close()
+			return Endpoint{}, false, err
+		}
+		item.input.Name = variantName
+		item.input.Enabled = variantEnabled != 0
+		if variantFolderID.Valid {
+			folderID, ok := folderIDs[variantFolderID.String]
+			if !ok {
+				variantRows.Close()
+				return Endpoint{}, false, errors.New("could not copy endpoint response condition folder")
+			}
+			item.input.FolderID = &folderID
+		}
+		variants = append(variants, item)
+	}
+	if err := variantRows.Err(); err != nil {
+		variantRows.Close()
+		return Endpoint{}, false, err
+	}
+	if err := variantRows.Close(); err != nil {
+		return Endpoint{}, false, err
+	}
+	for _, variant := range variants {
+		if err := s.insertVariant(tx, endpointID, variant.input, variant.position, now, uuid.NewString()); err != nil {
+			return Endpoint{}, false, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return Endpoint{}, false, err
+	}
+	enabledVariants := 0
+	for _, variant := range variants {
+		if variant.input.Enabled {
+			enabledVariants++
+		}
+	}
+
+	return Endpoint{
+		ID: endpointID, Name: name, Description: source.Description, Enabled: source.Enabled,
+		Method: source.Method, Path: path, FolderID: source.FolderID,
+		VariantCount: len(variants), EnabledVariantCount: enabledVariants,
+		CreatedAt: mustTime(now), UpdatedAt: mustTime(now),
+	}, true, nil
+}
+
+func uniqueCopiedEndpointPath(tx *sql.Tx, projectID, method, sourcePath string) (string, error) {
+	for index := 1; index <= 10000; index++ {
+		suffix := "-copy"
+		if index > 1 {
+			suffix = fmt.Sprintf("-copy-%d", index)
+		}
+		base := []rune(sourcePath)
+		maxBaseLength := 500 - len([]rune(suffix))
+		if len(base) > maxBaseLength {
+			base = base[:maxBaseLength]
+		}
+		path := normalizeEndpointPath(string(base) + suffix)
+		var exists int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE project_id=? AND method=? AND path=?`, projectID, method, path).Scan(&exists); err != nil {
+			return "", err
+		}
+		if exists == 0 {
+			return path, nil
+		}
+	}
+	return "", errors.New("could not generate a unique endpoint path")
+}
+
 func (s *Store) UpdateEndpoint(id string, input EndpointInput) (Endpoint, bool, error) {
 	var created string
 	var currentFolderID sql.NullString
@@ -881,6 +1061,47 @@ func (s *Store) CreateVariant(endpointID string, input VariantInput) (Variant, b
 		return Variant{}, true, err
 	}
 	return Variant{VariantInput: input, ID: id, EndpointID: endpointID, Position: position, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, true, nil
+}
+
+func (s *Store) CopyVariant(endpointID, sourceID, name string) (Variant, bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return Variant{}, false, err
+	}
+	defer tx.Rollback()
+
+	var source Variant
+	var data string
+	var enabled int
+	var folderID sql.NullString
+	if err := tx.QueryRow(`SELECT enabled,position,data,folder_id FROM mock_variants WHERE project_id=? AND endpoint_id=? AND id=?`, s.projectID, endpointID, sourceID).
+		Scan(&enabled, &source.Position, &data, &folderID); errors.Is(err, sql.ErrNoRows) {
+		return Variant{}, false, nil
+	} else if err != nil {
+		return Variant{}, false, err
+	}
+	if err := decodeVariantData(data, &source.VariantInput); err != nil {
+		return Variant{}, false, err
+	}
+	source.VariantInput.Name = name
+	source.Enabled = enabled != 0
+	source.EndpointID = endpointID
+	if folderID.Valid {
+		source.FolderID = &folderID.String
+	}
+
+	position := source.Position + 1
+	if _, err := tx.Exec(`UPDATE mock_variants SET position=position+1 WHERE project_id=? AND endpoint_id=? AND position>?`, s.projectID, endpointID, source.Position); err != nil {
+		return Variant{}, false, err
+	}
+	now, id := nowString(), uuid.NewString()
+	if err := s.insertVariant(tx, endpointID, source.VariantInput, position, now, id); err != nil {
+		return Variant{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Variant{}, false, err
+	}
+	return Variant{VariantInput: source.VariantInput, ID: id, EndpointID: endpointID, Position: position, CreatedAt: mustTime(now), UpdatedAt: mustTime(now)}, true, nil
 }
 
 func (s *Store) UpdateVariant(endpointID, variantID string, input VariantInput) (Variant, bool, error) {

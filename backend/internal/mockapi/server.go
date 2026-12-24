@@ -83,11 +83,13 @@ func NewRouter(config Config, store *Store) *gin.Engine {
 	project.GET("/endpoints/export", s.inProject((*Server).exportEndpoints))
 	project.POST("/endpoints/import", s.inProject((*Server).importEndpoints))
 	project.POST("/endpoints/bulk", s.inProject((*Server).deleteEndpoints))
+	project.POST("/endpoints/:id/copy", s.inProject((*Server).copyEndpoint))
 	project.GET("/endpoints/:id", s.inProject((*Server).getEndpoint))
 	project.PUT("/endpoints/:id", s.inProject((*Server).updateEndpoint))
 	project.DELETE("/endpoints/:id", s.inProject((*Server).deleteEndpoint))
 	project.PATCH("/endpoints/:id/toggle", s.inProject((*Server).toggleEndpoint))
 	project.POST("/endpoints/:id/variants", s.inProject((*Server).createVariant))
+	project.POST("/endpoints/:id/variants/:variantId/copy", s.inProject((*Server).copyVariant))
 	project.POST("/endpoints/:id/variants/reorder", s.inProject((*Server).reorderVariants))
 	project.GET("/endpoints/:id/variants/:variantId", s.inProject((*Server).getVariant))
 	project.PUT("/endpoints/:id/variants/:variantId", s.inProject((*Server).updateVariant))
@@ -306,6 +308,31 @@ func (s *Server) createEndpoint(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": item})
 }
 
+func (s *Server) copyEndpoint(c *gin.Context) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := decodeBody(c, 1<<20, &input); err != nil {
+		writeFailure(c, err)
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 {
+		writeFailure(c, failure{422, "Name must contain 1 to 100 characters", nil})
+		return
+	}
+	item, found, err := s.store.CopyEndpoint(c.Param("id"), input.Name)
+	if err != nil {
+		writeStoreError(c, err)
+		return
+	}
+	if !found {
+		c.JSON(404, gin.H{"error": "Endpoint not found"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": item})
+}
+
 func (s *Server) getEndpoint(c *gin.Context) {
 	item, found, err := s.store.GetEndpoint(c.Param("id"))
 	if err != nil {
@@ -437,6 +464,31 @@ func (s *Server) createVariant(c *gin.Context) {
 	}
 	if !found {
 		c.JSON(404, gin.H{"error": "Endpoint not found"})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"data": item})
+}
+
+func (s *Server) copyVariant(c *gin.Context) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := decodeBody(c, 1<<20, &input); err != nil {
+		writeFailure(c, err)
+		return
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" || utf8.RuneCountInString(input.Name) > 100 {
+		writeFailure(c, failure{422, "Response condition name must contain 1 to 100 characters", nil})
+		return
+	}
+	item, found, err := s.store.CopyVariant(c.Param("id"), c.Param("variantId"), input.Name)
+	if err != nil {
+		c.JSON(500, gin.H{"error": "Could not copy response condition"})
+		return
+	}
+	if !found {
+		c.JSON(404, gin.H{"error": "Response condition not found"})
 		return
 	}
 	c.JSON(http.StatusCreated, gin.H{"data": item})

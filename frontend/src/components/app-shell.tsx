@@ -4,7 +4,8 @@ import { Check, Globe, Languages, Monitor, Moon, Settings2, Sun } from "lucide-r
 import { mockServicePath } from "@/lib/utils";
 import { LocalDownloads } from "@/components/local-downloads";
 import { useDisclosure } from "@mantine/hooks";
-import { usePreferences } from "@/lib/preferences";
+import { themeOptions, usePreferences, type Theme } from "@/lib/preferences";
+import { locales } from "@/i18n";
 import {
   AppShell as Shell,
   Burger,
@@ -29,26 +30,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const httpWorkspace = pathname.startsWith("/http");
   const requestsWorkspace = pathname.startsWith("/requests");
   const endpoint = mockServicePath(activeProjectId);
-  const themes = [
-    { value: "light", label: t("app.light"), icon: Sun },
-    { value: "dark", label: t("app.dark"), icon: Moon },
-    { value: "system", label: t("app.system"), icon: Monitor },
-  ] as const;
-  const languages = [
-    { value: "en", label: t("app.english") },
-    { value: "zh-CN", label: t("app.simplified") },
-    { value: "zh-TW", label: t("app.traditional") },
-  ] as const;
+  const themeLabels: Record<Theme, string> = {
+    light: t("app.light"),
+    dark: t("app.dark"),
+    system: t("app.system"),
+  };
+  const themeIcons: Record<Theme, typeof Sun> = { light: Sun, dark: Moon, system: Monitor };
+  const themes = themeOptions.map((value) => ({ value, label: themeLabels[value], icon: themeIcons[value] }));
+  const languageLabels = [t("app.english"), t("app.simplified"), t("app.traditional")];
+  const languages = locales.map((value) => ({ value, label: languageLabels[locales.indexOf(value)] ?? t("app.language") }));
   const ThemeIcon = themes.find((item) => item.value === theme)?.icon ?? Monitor;
   const mockItems = [
     { href: "/mocks", label: t("common.manageApis"), icon: Braces },
     { href: "/requests", label: t("common.requestLogs"), icon: Activity },
   ];
   const navItems = [
-    { href: "/projects", label: locale === "zh-CN" ? "项目管理" : locale === "zh-TW" ? "專案管理" : "Projects", icon: Layers3 },
+    { href: "/projects", label: t("projects.title"), icon: Layers3 },
     {
       href: "/settings",
-      label: locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help",
+      label: t("app.help"),
       icon: HelpIcon,
     },
   ];
@@ -77,8 +77,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Select
               size="sm"
               w={{ base: 110, sm: 180 }}
-              aria-label={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
-              placeholder={locale === "zh-CN" ? "项目" : locale === "zh-TW" ? "專案" : "Project"}
+              aria-label={t("app.project")}
+              placeholder={t("app.project")}
               value={activeProjectId || null}
               data={projects.map((project) => ({ value: project.id, label: project.name }))}
               allowDeselect={false}
@@ -139,7 +139,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Shell.Section grow style={{ overflowY: "auto" }}>
           <NavLink
             component="button"
-            label="Mock Server"
+            label={t("app.mockServer")}
             leftSection={<Server size={18} />}
             defaultOpened
             childrenOffset="lg"
@@ -158,7 +158,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </NavLink>
           <NavLink
             component="button"
-            label="HTTP Request"
+            label={t("app.httpRequest")}
             leftSection={<Globe size={18} />}
             defaultOpened
             childrenOffset="lg"
@@ -166,7 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink
               component={Link}
               to="/http"
-              label={locale === "zh-CN" ? "发送请求" : locale === "zh-TW" ? "傳送請求" : "Send request"}
+              label={t("httpRequest.sendRequest")}
               leftSection={<Send size={16} />}
               active={pathname === "/http" || pathname === "/http/"}
               onClick={menu.close}
@@ -174,7 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <NavLink
               component={Link}
               to="/http/environments"
-              label={locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings"}
+              label={t("httpRequest.environmentSettings")}
               leftSection={<Settings2 size={16} />}
               active={pathname.startsWith("/http/environments")}
               onClick={menu.close}

@@ -5,10 +5,10 @@ import { useState } from "react";
 import { usePreferences } from "@/lib/preferences";
 
 export function ProjectId({ id }: { id: string }) {
-  const { locale } = usePreferences();
+  const { t } = usePreferences();
   const clipboard = useClipboard();
   const [manual, setManual] = useState(false);
-  const label = locale === "zh-CN" ? "复制项目 ID" : locale === "zh-TW" ? "複製專案 ID" : "Copy project ID";
+  const label = t("projects.copyId");
 
   return (
     <>
@@ -23,7 +23,7 @@ export function ProjectId({ id }: { id: string }) {
           clipboard.copy(id);
         }}
       >
-        ID
+        {t("common.id")}
       </Button>
       <Modal opened={manual || Boolean(clipboard.error)} onClose={() => {
         setManual(false);

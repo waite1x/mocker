@@ -42,7 +42,11 @@ export function VariantEditor({
   const { t } = usePreferences();
   const { api } = useMockProject();
   const [endpoint, setEndpoint] = useState<MockEndpointDetail | null>(null);
-  const [form, setForm] = useState<VariantForm>({ ...EMPTY_VARIANT, folderId: folderId ?? null });
+  const [form, setForm] = useState<VariantForm>({
+    ...EMPTY_VARIANT,
+    name: t("variant.defaultName"),
+    folderId: folderId ?? null,
+  });
   const [responseFolders, setResponseFolders] = useState<Array<{ id: string; name: string }>>([]);
   const [headerRows, setHeaderRows] = useState<Array<[string, string]>>([]);
   const [fileName, setFileName] = useState("");

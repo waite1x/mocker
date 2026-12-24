@@ -490,349 +490,162 @@ const commonHeaderValues: Record<string, string[]> = {
   "access-control-request-headers": ["content-type, authorization"],
   "access-control-request-method": ["GET", "POST", "PUT", "PATCH", "DELETE"],
 };
-const labels = {
-  en: {
-    collections: "Collections",
-    history: "History",
-    newRequest: "New request",
-    noActiveRequest: "Create a request or select an existing request to get started.",
-    collectionActions: "Collection actions",
-    collectionSettings: "Collection settings",
-    collectionSettingsHint: "These headers and authorization apply to requests in this collection.",
-    inheritParent: "Inherit from collection",
-    inheritedAuthHint: "Uses the authorization configured for this request’s collection.",
-    newCollection: "New collection",
-    emptyCollections: "Save requests into collections to keep them organized.",
-    emptyHistory: "Sent requests will appear here.",
-    emptyRows: "No rows yet. Add a row to get started.",
-    method: "Method",
-    customMethod: "Custom method",
-    url: "Enter request URL",
-    requestDescription: "Request description",
-    requestDescriptionPlaceholder: "Describe what this request does",
-    send: "Send",
-    sending: "Sending…",
-    save: "Save",
-    copyCurl: "Copy as cURL",
-    params: "Params",
-    headers: "Headers",
-    auth: "Authorization",
-    body: "Body",
-    none: "None",
-    bearer: "Bearer token",
-    basic: "Basic auth",
-    apiKey: "API key",
-    username: "Username",
-    password: "Password",
-    token: "Token",
-    key: "Key",
-    value: "Value",
-    description: "Description",
-    add: "Add",
-    rawJson: "JSON",
-    rawXml: "XML",
-    rawText: "Text",
-    binary: "Binary (file)",
-    paramType: "Type",
-    stringType: "String",
-    integerType: "Integer",
-    numberType: "Number",
-    booleanType: "Boolean",
-    fileType: "File",
-    invalidParam: "Invalid parameter value",
-    addFile: "Add file",
-    chooseFile: "Choose file",
-    noFile: "No file selected",
-    fileRequired: "Choose a file for the request body",
-    noBody: "This request does not have a body.",
-    response: "Response",
-    responseBody: "Body",
-    responseHeaders: "Headers",
-    pretty: "Pretty",
-    raw: "Raw",
-    noResponse: "Send a request to see the response.",
-    status: "Status",
-    time: "Time",
-    size: "Size",
-    copy: "Copy response",
-    deleteCollection: "Delete collection",
-    createCollectionPrompt: "Collection name",
-    saveRequestPrompt: "Request name",
-    selectCollection: "Select a collection",
-    confirmDelete: "Delete this collection and its saved requests?",
-    requestFailed: "Request failed",
-    saved: "Request saved",
-    created: "Collection created",
-    deleted: "Collection deleted",
-    noCollections: "Create a collection first",
-    import: "Import collection",
-    importOpenApi: "Import OpenAPI",
-    syncOpenApi: "Sync OpenAPI",
-    openApiUrl: "OpenAPI document URL",
-    chooseOpenApiFile: "Choose JSON or YAML file",
-    openApiTarget: "Import into",
-    openApiCollection: "Collection",
-    openApiFolder: "Folder",
-    rootFolder: "Collection root",
-    openApiPreview: "Preview changes",
-    openApiApply: "Apply sync",
-    openApiLoading: "Loading and comparing…",
-    openApiAdded: "Added",
-    openApiUpdated: "Updated",
-    openApiRemoved: "Removed",
-    openApiSynced: "OpenAPI sync complete",
-    openApiInvalid: "Could not read a valid OpenAPI document",
-    openApiFetchFailed:
-      "Browser download failed. Check the URL, network and CORS settings, or import a local file.",
-    basicAuth: "Use Basic auth",
-    export: "Export collection",
-    rawHeaders: "Response headers",
-    requestTab: "Request",
-    cancel: "Cancel",
-    remove: "Remove",
-    pathParams: "Path parameters",
-    noPathParams: "Add {name} placeholders to the URL path to configure them here.",
-    query: "Query parameters",
-    close: "Close tab",
-    variableHint: "Variables like {{baseUrl}} are supported in URL and values.",
-    truncated: "Response body truncated at 20 MB",
-    loadFailed: "Could not load saved request data",
-    urlInvalid: "Enter a valid URL",
-    collectionImported: "Collection imported",
-    requestBody: "Request body",
-    responseEmpty: "Empty response body",
-    addHeader: "Add header",
-    addParam: "Add parameter",
-    search: "Filter collections",
-  },
-  "zh-CN": {
-    collections: "集合",
-    history: "历史记录",
-    newRequest: "新建请求",
-    noActiveRequest: "新建请求，或选择一个已有请求。",
-    collectionActions: "集合操作",
-    collectionSettings: "集合配置",
-    collectionSettingsHint: "这些请求头和认证设置会应用于此集合中的请求。",
-    inheritParent: "继承集合配置",
-    inheritedAuthHint: "使用此请求所属集合中配置的认证方式。",
-    newCollection: "新建集合",
-    emptyCollections: "将请求保存到集合中，方便整理和复用。",
-    emptyHistory: "发送过的请求会显示在这里。",
-    emptyRows: "还没有数据行，点击添加开始填写。",
-    method: "方法",
-    customMethod: "自定义方法",
-    url: "输入请求 URL",
-    requestDescription: "请求描述",
-    requestDescriptionPlaceholder: "说明此请求的用途",
-    send: "发送",
-    sending: "发送中…",
-    save: "保存",
-    copyCurl: "复制为 cURL",
-    params: "参数",
-    headers: "请求头",
-    auth: "授权",
-    body: "请求体",
-    none: "无",
-    bearer: "Bearer 令牌",
-    basic: "Basic 认证",
-    apiKey: "API 密钥",
-    username: "用户名",
-    password: "密码",
-    token: "令牌",
-    key: "键",
-    value: "值",
-    description: "说明",
-    add: "添加",
-    rawJson: "JSON",
-    rawXml: "XML",
-    rawText: "文本",
-    binary: "二进制（文件）",
-    paramType: "类型",
-    stringType: "字符串",
-    integerType: "整数",
-    numberType: "数字",
-    booleanType: "布尔值",
-    fileType: "文件",
-    invalidParam: "参数值与类型不符",
-    addFile: "添加文件",
-    chooseFile: "选择文件",
-    noFile: "未选择文件",
-    fileRequired: "请先选择请求体所需的文件",
-    noBody: "此请求没有请求体。",
-    response: "响应",
-    responseBody: "响应体",
-    responseHeaders: "响应头",
-    pretty: "格式化",
-    raw: "原始",
-    noResponse: "发送请求后查看响应。",
-    status: "状态",
-    time: "耗时",
-    size: "大小",
-    copy: "复制响应",
-    deleteCollection: "删除集合",
-    createCollectionPrompt: "集合名称",
-    saveRequestPrompt: "请求名称",
-    selectCollection: "选择集合",
-    confirmDelete: "删除此集合及其中保存的请求？",
-    requestFailed: "请求失败",
-    saved: "请求已保存",
-    created: "集合已创建",
-    deleted: "集合已删除",
-    noCollections: "请先创建集合",
-    import: "导入集合",
-    importOpenApi: "导入 OpenAPI",
-    syncOpenApi: "同步 OpenAPI",
-    openApiUrl: "OpenAPI 文档 URL",
-    chooseOpenApiFile: "选择 JSON 或 YAML 文件",
-    openApiTarget: "导入到",
-    openApiCollection: "集合",
-    openApiFolder: "文件夹",
-    rootFolder: "集合根目录",
-    openApiPreview: "预览变更",
-    openApiApply: "应用同步",
-    openApiLoading: "正在读取并比对…",
-    openApiAdded: "新增",
-    openApiUpdated: "更新",
-    openApiRemoved: "删除",
-    openApiSynced: "OpenAPI 同步完成",
-    openApiInvalid: "无法读取有效的 OpenAPI 文档",
-    openApiFetchFailed: "浏览器下载失败，请检查地址、网络及跨域设置，或改用本地文件导入。",
-    basicAuth: "使用 Basic 认证",
-    export: "导出集合",
-    rawHeaders: "响应头",
-    requestTab: "请求",
-    cancel: "取消",
-    remove: "移除",
-    pathParams: "路径参数",
-    noPathParams: "在 URL 路径中添加 {name} 这样的变量后，会在这里自动列出。",
-    query: "查询参数",
-    close: "关闭标签",
-    variableHint: "URL 和参数值支持 {{baseUrl}} 这样的变量。",
-    truncated: "响应体已截断（上限 20 MB）",
-    loadFailed: "无法加载已保存的请求数据",
-    urlInvalid: "请输入有效 URL",
-    collectionImported: "集合已导入",
-    requestBody: "请求体",
-    responseEmpty: "响应体为空",
-    addHeader: "添加请求头",
-    addParam: "添加参数",
-    search: "筛选集合",
-  },
-  "zh-TW": {
-    collections: "集合",
-    history: "歷史記錄",
-    newRequest: "新增請求",
-    noActiveRequest: "新增請求，或選擇一個現有請求。",
-    collectionActions: "集合操作",
-    collectionSettings: "集合設定",
-    collectionSettingsHint: "這些請求標頭和驗證設定會套用至此集合中的請求。",
-    inheritParent: "繼承集合設定",
-    inheritedAuthHint: "使用此請求所屬集合中設定的驗證方式。",
-    newCollection: "新增集合",
-    emptyCollections: "將請求儲存至集合，方便整理和重複使用。",
-    emptyHistory: "已傳送的請求會顯示在這裡。",
-    emptyRows: "目前沒有資料列，新增一列即可開始。",
-    method: "方法",
-    customMethod: "自訂方法",
-    url: "輸入請求 URL",
-    requestDescription: "請求描述",
-    requestDescriptionPlaceholder: "說明此請求的用途",
-    send: "傳送",
-    sending: "傳送中…",
-    save: "儲存",
-    copyCurl: "複製為 cURL",
-    params: "參數",
-    headers: "請求標頭",
-    auth: "授權",
-    body: "請求本文",
-    none: "無",
-    bearer: "Bearer 權杖",
-    basic: "Basic 驗證",
-    apiKey: "API 金鑰",
-    username: "使用者名稱",
-    password: "密碼",
-    token: "權杖",
-    key: "鍵",
-    value: "值",
-    description: "說明",
-    add: "新增",
-    rawJson: "JSON",
-    rawXml: "XML",
-    rawText: "文字",
-    binary: "二進位（檔案）",
-    paramType: "類型",
-    stringType: "字串",
-    integerType: "整數",
-    numberType: "數字",
-    booleanType: "布林值",
-    fileType: "檔案",
-    invalidParam: "參數值與類型不符",
-    addFile: "新增檔案",
-    chooseFile: "選擇檔案",
-    noFile: "未選擇檔案",
-    fileRequired: "請先選擇請求本文所需的檔案",
-    noBody: "此請求沒有本文。",
-    response: "回應",
-    responseBody: "回應本文",
-    responseHeaders: "回應標頭",
-    pretty: "格式化",
-    raw: "原始",
-    noResponse: "傳送請求後即可查看回應。",
-    status: "狀態",
-    time: "耗時",
-    size: "大小",
-    copy: "複製回應",
-    deleteCollection: "刪除集合",
-    createCollectionPrompt: "集合名稱",
-    saveRequestPrompt: "請求名稱",
-    selectCollection: "選取集合",
-    confirmDelete: "刪除此集合及其中儲存的請求？",
-    requestFailed: "請求失敗",
-    saved: "請求已儲存",
-    created: "集合已建立",
-    deleted: "集合已刪除",
-    noCollections: "請先建立集合",
-    import: "匯入集合",
-    importOpenApi: "匯入 OpenAPI",
-    syncOpenApi: "同步 OpenAPI",
-    openApiUrl: "OpenAPI 文件 URL",
-    chooseOpenApiFile: "選擇 JSON 或 YAML 檔案",
-    openApiTarget: "匯入至",
-    openApiCollection: "集合",
-    openApiFolder: "資料夾",
-    rootFolder: "集合根目錄",
-    openApiPreview: "預覽變更",
-    openApiApply: "套用同步",
-    openApiLoading: "正在讀取並比對…",
-    openApiAdded: "新增",
-    openApiUpdated: "更新",
-    openApiRemoved: "刪除",
-    openApiSynced: "OpenAPI 同步完成",
-    openApiInvalid: "無法讀取有效的 OpenAPI 文件",
-    openApiFetchFailed: "瀏覽器下載失敗，請檢查網址、網路及跨來源設定，或改用本機檔案匯入。",
-    basicAuth: "使用 Basic 驗證",
-    export: "匯出集合",
-    rawHeaders: "回應標頭",
-    requestTab: "請求",
-    cancel: "取消",
-    remove: "移除",
-    pathParams: "路徑參數",
-    noPathParams: "在 URL 路徑中加入 {name} 這樣的變數後，會在這裡自動列出。",
-    query: "查詢參數",
-    close: "關閉分頁",
-    variableHint: "URL 和參數值支援 {{baseUrl}} 這類變數。",
-    truncated: "回應本文已截斷（上限 20 MB）",
-    loadFailed: "無法載入已儲存的請求資料",
-    urlInvalid: "請輸入有效 URL",
-    collectionImported: "集合已匯入",
-    requestBody: "請求本文",
-    responseEmpty: "回應本文為空",
-    addHeader: "新增標頭",
-    addParam: "新增參數",
-    search: "篩選集合",
-  },
-} as const;
-type Labels = { [Key in keyof typeof labels.en]: string };
+type Labels = Record<string, string>;
+
+function createHttpRequestLabels(t: ReturnType<typeof usePreferences>["t"]): Labels {
+  return {
+    collections: t("httpRequest.collections"),
+    history: t("httpRequest.history"),
+    newRequest: t("httpRequest.newRequest"),
+    noActiveRequest: t("httpRequest.noActiveRequest"),
+    collectionActions: t("httpRequest.collectionActions"),
+    collectionSettings: t("httpRequest.collectionSettings"),
+    collectionSettingsHint: t("httpRequest.collectionSettingsHint"),
+    inheritParent: t("httpRequest.inheritParent"),
+    inheritedAuthHint: t("httpRequest.inheritedAuthHint"),
+    newCollection: t("httpRequest.newCollection"),
+    emptyCollections: t("httpRequest.emptyCollections"),
+    emptyHistory: t("httpRequest.emptyHistory"),
+    emptyRows: t("httpRequest.emptyRows"),
+    method: t("httpRequest.method"),
+    customMethod: t("httpRequest.customMethod"),
+    url: t("httpRequest.url"),
+    requestDescription: t("httpRequest.requestDescription"),
+    requestDescriptionPlaceholder: t("httpRequest.requestDescriptionPlaceholder"),
+    send: t("httpRequest.send"),
+    sending: t("httpRequest.sending"),
+    save: t("httpRequest.save"),
+    copyCurl: t("httpRequest.copyCurl"),
+    copyRequest: t("httpRequest.copyRequest"),
+    requestCopied: t("httpRequest.requestCopied"),
+    copySuffix: t("httpRequest.copySuffix"),
+    params: t("httpRequest.params"),
+    headers: t("httpRequest.headers"),
+    auth: t("httpRequest.auth"),
+    body: t("httpRequest.body"),
+    none: t("httpRequest.none"),
+    bearer: t("httpRequest.bearer"),
+    basic: t("httpRequest.basic"),
+    apiKey: t("httpRequest.apiKey"),
+    username: t("httpRequest.username"),
+    password: t("httpRequest.password"),
+    token: t("httpRequest.token"),
+    key: t("httpRequest.key"),
+    value: t("httpRequest.value"),
+    description: t("httpRequest.description"),
+    add: t("httpRequest.add"),
+    rawJson: t("httpRequest.rawJson"),
+    rawXml: t("httpRequest.rawXml"),
+    rawText: t("httpRequest.rawText"),
+    binary: t("httpRequest.binary"),
+    paramType: t("httpRequest.paramType"),
+    stringType: t("httpRequest.stringType"),
+    integerType: t("httpRequest.integerType"),
+    numberType: t("httpRequest.numberType"),
+    booleanType: t("httpRequest.booleanType"),
+    fileType: t("httpRequest.fileType"),
+    invalidParam: t("httpRequest.invalidParam"),
+    addFile: t("httpRequest.addFile"),
+    chooseFile: t("httpRequest.chooseFile"),
+    noFile: t("httpRequest.noFile"),
+    fileRequired: t("httpRequest.fileRequired"),
+    noBody: t("httpRequest.noBody"),
+    response: t("httpRequest.response"),
+    responseBody: t("httpRequest.responseBody"),
+    responseHeaders: t("httpRequest.responseHeaders"),
+    pretty: t("httpRequest.pretty"),
+    raw: t("httpRequest.raw"),
+    noResponse: t("httpRequest.noResponse"),
+    status: t("httpRequest.status"),
+    time: t("httpRequest.time"),
+    size: t("httpRequest.size"),
+    copy: t("httpRequest.copy"),
+    deleteCollection: t("httpRequest.deleteCollection"),
+    createCollectionPrompt: t("httpRequest.createCollectionPrompt"),
+    saveRequestPrompt: t("httpRequest.saveRequestPrompt"),
+    selectCollection: t("httpRequest.selectCollection"),
+    confirmDelete: t("httpRequest.confirmDelete"),
+    requestFailed: t("httpRequest.requestFailed"),
+    saved: t("httpRequest.saved"),
+    created: t("httpRequest.created"),
+    deleted: t("httpRequest.deleted"),
+    noCollections: t("httpRequest.noCollections"),
+    import: t("httpRequest.import"),
+    importOpenApi: t("httpRequest.importOpenApi"),
+    syncOpenApi: t("httpRequest.syncOpenApi"),
+    openApiUrl: t("httpRequest.openApiUrl"),
+    chooseOpenApiFile: t("httpRequest.chooseOpenApiFile"),
+    openApiTarget: t("httpRequest.openApiTarget"),
+    openApiCollection: t("httpRequest.openApiCollection"),
+    openApiFolder: t("httpRequest.openApiFolder"),
+    rootFolder: t("httpRequest.rootFolder"),
+    openApiPreview: t("httpRequest.openApiPreview"),
+    openApiApply: t("httpRequest.openApiApply"),
+    openApiLoading: t("httpRequest.openApiLoading"),
+    openApiAdded: t("httpRequest.openApiAdded"),
+    openApiUpdated: t("httpRequest.openApiUpdated"),
+    openApiRemoved: t("httpRequest.openApiRemoved"),
+    openApiSynced: t("httpRequest.openApiSynced"),
+    openApiInvalid: t("httpRequest.openApiInvalid"),
+    openApiFetchFailed: t("httpRequest.openApiFetchFailed"),
+    basicAuth: t("httpRequest.basicAuth"),
+    export: t("httpRequest.export"),
+    rawHeaders: t("httpRequest.rawHeaders"),
+    requestTab: t("httpRequest.requestTab"),
+    cancel: t("httpRequest.cancel"),
+    remove: t("httpRequest.remove"),
+    pathParams: t("httpRequest.pathParams"),
+    noPathParams: t("httpRequest.noPathParams"),
+    query: t("httpRequest.query"),
+    close: t("httpRequest.close"),
+    variableHint: t("httpRequest.variableHint", { baseUrl: "{{baseUrl}}" }),
+    truncated: t("httpRequest.truncated"),
+    loadFailed: t("httpRequest.loadFailed"),
+    urlInvalid: t("httpRequest.urlInvalid"),
+    collectionImported: t("httpRequest.collectionImported"),
+    requestBody: t("httpRequest.requestBody"),
+    responseEmpty: t("httpRequest.responseEmpty"),
+    addHeader: t("httpRequest.addHeader"),
+    addParam: t("httpRequest.addParam"),
+    search: t("httpRequest.search"),
+    environment: t("httpRequest.environment"),
+    requestName: t("httpRequest.requestName"),
+    requestNameRequired: t("httpRequest.requestNameRequired"),
+    missingVariable: t("httpRequest.missingVariable"),
+    renameCollection: t("httpRequest.renameCollection"),
+    stop: t("httpRequest.stop"),
+    deleteRequestConfirmation: t("httpRequest.deleteRequestConfirmation"),
+    addFolder: t("httpRequest.addFolder"),
+    renameFolder: t("httpRequest.renameFolder"),
+    defaultCollectionName: t("httpRequest.defaultCollectionName"),
+    environmentTitle: t("httpRequest.environmentTitle"),
+    environmentSettings: t("httpRequest.environmentSettings"),
+    environmentVariables: t("httpRequest.environmentVariables"),
+    newEnvironment: t("httpRequest.newEnvironment"),
+    deleteEnvironment: t("httpRequest.deleteEnvironment"),
+    importEnvironment: t("httpRequest.importEnvironment"),
+    exportEnvironment: t("httpRequest.exportEnvironment"),
+    environmentName: t("httpRequest.environmentName"),
+    sendLocation: t("httpRequest.sendLocation"),
+    browser: t("httpRequest.browser"),
+    server: t("httpRequest.server"),
+    duplicateEnvironmentName: t("httpRequest.duplicateEnvironmentName"),
+    environmentNameRequired: t("httpRequest.environmentNameRequired"),
+    defaultEnvironmentName: t("httpRequest.defaultEnvironmentName"),
+    invalidEnvironmentFile: t("httpRequest.invalidEnvironmentFile"),
+    environmentFileReadFailed: t("httpRequest.environmentFileReadFailed"),
+    environmentDeleteConfirmation: t("httpRequest.environmentDeleteConfirmation", { name: "{{name}}" }),
+    create: t("httpRequest.create"),
+    addVariable: t("httpRequest.addVariable"),
+    chooseOpenApiFolder: t("httpRequest.chooseOpenApiFolder"),
+    requestBodyTooLarge: t("httpRequest.requestBodyTooLarge"),
+    sendRequest: t("httpRequest.sendRequest"),
+    fileUploadTooLarge: t("httpRequest.fileUploadTooLarge"),
+    referencedFileMissing: t("httpRequest.referencedFileMissing", { path: "{{path}}" }),
+    milliseconds: t("httpRequest.milliseconds"),
+    tooManyOpenApiDocuments: t("httpRequest.tooManyOpenApiDocuments"),
+  };
+}
 
 function makeId() {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -1502,29 +1315,17 @@ export function HttpRequestPage() {
 }
 
 function ProjectRequestWorkspace() {
-  const { locale } = usePreferences();
+  const { locale, t } = usePreferences();
   const navigate = useNavigate();
   const projectData = useProjectData();
-  const text: Labels = labels[locale];
-  const environmentLabel = locale === "zh-CN" ? "环境" : locale === "zh-TW" ? "環境" : "Environment";
-  const requestNameLabel = locale === "zh-CN" ? "请求名称" : locale === "zh-TW" ? "請求名稱" : "Request name";
-  const requestNameRequired =
-    locale === "zh-CN" ? "请输入请求名称" : locale === "zh-TW" ? "請輸入請求名稱" : "Enter a request name";
-  const missingVariableLabel =
-    locale === "zh-CN"
-      ? "当前环境未设置此变量"
-      : locale === "zh-TW"
-        ? "目前環境未設定此變數"
-        : "Not set in the current environment";
-  const renameCollectionLabel =
-    locale === "zh-CN" ? "重命名集合" : locale === "zh-TW" ? "重新命名集合" : "Rename collection";
-  const stopLabel = locale === "zh-CN" ? "停止" : locale === "zh-TW" ? "停止" : "Stop";
-  const deleteRequestConfirmation =
-    locale === "zh-CN"
-      ? "确定删除这个已保存的请求吗？"
-      : locale === "zh-TW"
-        ? "確定要刪除此已儲存的請求嗎？"
-        : "Delete this saved request?";
+  const text = createHttpRequestLabels(t);
+  const environmentLabel = text.environment;
+  const requestNameLabel = text.requestName;
+  const requestNameRequired = text.requestNameRequired;
+  const missingVariableLabel = text.missingVariable;
+  const renameCollectionLabel = text.renameCollection;
+  const stopLabel = text.stop;
+  const deleteRequestConfirmation = text.deleteRequestConfirmation;
   const [collections, setCollections] = useState<Collection[]>(() =>
     normalizeCollections(projectData.read<Collection[]>("collections", [])),
   );
@@ -1848,9 +1649,8 @@ function ProjectRequestWorkspace() {
       }),
     );
   }
-  const addFolderLabel = locale === "zh-CN" ? "新建文件夹" : locale === "zh-TW" ? "新增資料夾" : "New folder";
-  const renameFolderLabel =
-    locale === "zh-CN" ? "重命名文件夹" : locale === "zh-TW" ? "重新命名資料夾" : "Rename folder";
+  const addFolderLabel = text.addFolder;
+  const renameFolderLabel = text.renameFolder;
   function toggleCollectionItem(key: string) {
     setOpenCollectionItems((current) => {
       const next = new Set(current);
@@ -1871,6 +1671,12 @@ function ProjectRequestWorkspace() {
         active={selectedRequest?.collectionId === collection.id && selectedRequest.requestId === request.id}
         actions={
           <>
+            <Menu.Item
+              onClick={() => copySavedRequest(collection, request)}
+              leftSection={<Copy size={16} />}
+            >
+              {text.copyRequest}
+            </Menu.Item>
             <Menu.Item
               onClick={() => setDeleteRequestTarget({ collectionId: collection.id, requestId: request.id })}
               leftSection={<Trash2 size={16} />}
@@ -1897,6 +1703,37 @@ function ProjectRequestWorkspace() {
         onSelect={() => openSaved(collection.id, request)}
       ></Branch>
     );
+  }
+  function copySavedRequest(collection: Collection, request: SavedRequest) {
+    const existingNames = new Set(collection.requests.map((item) => item.name));
+    const baseName = `${request.name} (${text.copySuffix})`;
+    let name = baseName;
+    for (let suffix = 2; existingNames.has(name); suffix++)
+      name = `${request.name} (${text.copySuffix} ${suffix})`;
+
+    const copied: SavedRequest = {
+      ...request,
+      id: makeId(),
+      name,
+      savedAt: new Date().toISOString(),
+      pathParams: request.pathParams.map((item) => ({ ...item, id: makeId() })),
+      params: request.params.map((item) => ({ ...item, id: makeId() })),
+      headers: request.headers.map((item) => ({ ...item, id: makeId() })),
+      formParams: request.formParams.map((item) => ({ ...item, id: makeId() })),
+    };
+    const siblings = collection.requests
+      .filter((item) => item.folderId === request.folderId)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const originalIndex = siblings.findIndex((item) => item.id === request.id);
+    siblings.splice(originalIndex + 1, 0, copied);
+    const reordered = new Map(siblings.map((item, order) => [item.id, { ...item, order }]));
+    updateCollection(collection.id, (current) =>
+      normalizeCollectionOrder({
+        ...current,
+        requests: [...current.requests.map((item) => reordered.get(item.id) ?? item), copied],
+      }),
+    );
+    toast.success(text.requestCopied);
   }
   function renderFolder(collection: Collection, folder: RequestFolder): React.ReactNode {
     const folders = collection.folders ?? [];
@@ -1970,7 +1807,7 @@ function ProjectRequestWorkspace() {
       collections.find((item) => item.id === selectedCollectionId) ??
       collections[0] ?? {
         id: makeId(),
-        name: locale === "zh-CN" ? "请求" : locale === "zh-TW" ? "請求" : "Requests",
+        name: text.defaultCollectionName,
         requests: [],
         settings: emptyCollectionSettings(),
       };
@@ -2344,7 +2181,7 @@ function ProjectRequestWorkspace() {
       return;
     }
     if (requestFile && requestFile.size > 10 * 1024 * 1024) {
-      toast.error("Request body is larger than 10 MB");
+      toast.error(text.requestBodyTooLarge);
       return;
     }
     if (
@@ -2366,7 +2203,7 @@ function ProjectRequestWorkspace() {
         ) >
         10 * 1024 * 1024
     ) {
-      toast.error("File upload is larger than 10 MB");
+      toast.error(text.fileUploadTooLarge);
       return;
     }
     const prepared = prepareRequestUrl(draft, variables);
@@ -2901,9 +2738,9 @@ function ProjectRequestWorkspace() {
               size="sm"
               variant="subtle"
               aria-label={
-                locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"
+                text.environmentSettings
               }
-              title={locale === "zh-CN" ? "环境设置" : locale === "zh-TW" ? "環境設定" : "Environment settings"}
+              title={text.environmentSettings}
               onClick={() => navigate("/http/environments")}
             >
               <Settings2 size={16} />
@@ -3278,7 +3115,7 @@ function ProjectRequestWorkspace() {
                         >
                           {response.status} {response.statusText}
                         </Badge>
-                        <span className="text-xs">{response.durationMs} ms</span>
+                        <span className="text-xs">{response.durationMs} {text.milliseconds}</span>
                         <span className="text-xs">{formatBytes(response.size)}</span>
                       </div>
                     )}
@@ -3397,7 +3234,7 @@ function ProjectRequestWorkspace() {
         initialUrl={openApiDialog?.url}
         initialBasicAuth={openApiDialog?.basicAuth}
         collections={importTargets}
-        locale={locale}
+        text={text}
         onClose={() => setOpenApiDialog(null)}
         onApply={applyOpenApiImport}
       />
@@ -3423,7 +3260,7 @@ function OpenApiImportDialog({
   initialUrl,
   initialBasicAuth,
   collections,
-  locale,
+  text,
   onClose,
   onApply,
 }: {
@@ -3433,11 +3270,10 @@ function OpenApiImportDialog({
   initialUrl?: string;
   initialBasicAuth?: { username: string; password: string };
   collections: Collection[];
-  locale: string;
+  text: Labels;
   onClose: () => void;
   onApply: (collection: Collection, result: ImportResult, baseUrl?: string) => void;
 }) {
-  const text = labels[(locale in labels ? locale : "zh-CN") as keyof typeof labels];
   const [collectionId, setCollectionId] = useState(initialCollectionId ?? collections[0]?.id ?? "");
   const [folderId, setFolderId] = useState(initialFolderId ?? "");
   const [url, setUrl] = useState(initialUrl ?? "");
@@ -3533,14 +3369,13 @@ function OpenApiImportDialog({
             const referencedFile = folderFiles.find(
               (item) => (item.webkitRelativePath || item.name).replace(/\\/g, "/") === relativePath,
             );
-            if (!referencedFile)
-              throw new Error(`Referenced file was not included in the selected folder: ${relativePath}`);
+            if (!referencedFile) throw new Error(text.referencedFileMissing.replace("{{path}}", relativePath));
             referenceDocuments[referenceUrl] = await referencedFile.text();
             return;
           }
           referenceDocuments[referenceUrl] = await fetchOpenApiDocument(referenceUrl, sourceUrl);
         }));
-        if (attempts === 64) throw new Error("Too many external OpenAPI documents");
+        if (attempts === 64) throw new Error(text.tooManyOpenApiDocuments);
       }
       const auth =
         sourceUrl && basicAuthEnabled ? { username: basicUsername, password: basicPassword } : undefined;
@@ -3745,11 +3580,7 @@ function OpenApiImportDialog({
           >
             {(props) => (
               <Button {...props} variant="subtle" size="xs" disabled={loading}>
-                {locale === "zh-CN"
-                  ? "选择 OpenAPI 文件夹"
-                  : locale === "zh-TW"
-                    ? "選擇 OpenAPI 資料夾"
-                    : "Choose OpenAPI folder"}
+                {text.chooseOpenApiFolder}
               </Button>
             )}
           </FileButton>
@@ -3845,20 +3676,19 @@ export function EnvironmentSettingsPage() {
 }
 
 function EnvironmentSettingsWorkspace() {
-  const { locale } = usePreferences();
+  const { t } = usePreferences();
   const projectData = useProjectData();
-  const title = locale === "zh-CN" ? "环境配置" : locale === "zh-TW" ? "環境設定" : "Environment settings";
-  const variablesLabel =
-    locale === "zh-CN" ? "环境变量" : locale === "zh-TW" ? "環境變數" : "Environment variables";
-  const addLabel = locale === "zh-CN" ? "新建环境" : locale === "zh-TW" ? "新增環境" : "New environment";
-  const deleteLabel = locale === "zh-CN" ? "删除环境" : locale === "zh-TW" ? "刪除環境" : "Delete environment";
-  const importLabel = locale === "zh-CN" ? "导入环境" : locale === "zh-TW" ? "匯入環境" : "Import environment";
-  const exportLabel = locale === "zh-CN" ? "导出环境" : locale === "zh-TW" ? "匯出環境" : "Export environment";
-  const nameLabel = locale === "zh-CN" ? "环境名称" : locale === "zh-TW" ? "環境名稱" : "Environment name";
-  const sendLocationLabel =
-    locale === "zh-CN" ? "请求发送位置" : locale === "zh-TW" ? "請求傳送位置" : "Send requests from";
-  const browserLabel = locale === "zh-CN" ? "浏览器" : locale === "zh-TW" ? "瀏覽器" : "Browser";
-  const serverLabel = locale === "zh-CN" ? "服务端" : locale === "zh-TW" ? "伺服器" : "Server";
+  const text = createHttpRequestLabels(t);
+  const title = text.environmentTitle;
+  const variablesLabel = text.environmentVariables;
+  const addLabel = text.newEnvironment;
+  const deleteLabel = text.deleteEnvironment;
+  const importLabel = text.importEnvironment;
+  const exportLabel = text.exportEnvironment;
+  const nameLabel = text.environmentName;
+  const sendLocationLabel = text.sendLocation;
+  const browserLabel = text.browser;
+  const serverLabel = text.server;
   const [environments, setEnvironments] = useState<Environment[]>(() =>
     projectData.read<Environment[]>("environments", []),
   );
@@ -3867,8 +3697,7 @@ function EnvironmentSettingsWorkspace() {
   const [deleteTarget, setDeleteTarget] = useState<Environment | null>(null);
   const active = environments.find((environment) => environment.id === activeId) ?? environments[0];
   const [activeName, setActiveName] = useState(active?.name ?? "");
-  const duplicateNameMessage =
-    locale === "zh-CN" ? "环境名称已存在" : locale === "zh-TW" ? "環境名稱已存在" : "Environment name already exists";
+  const duplicateNameMessage = text.duplicateEnvironmentName;
 
   useEffect(() => {
     setActiveName(active?.name ?? "");
@@ -3876,7 +3705,12 @@ function EnvironmentSettingsWorkspace() {
 
   useEffect(() => {
     if (!environments.length) {
-      const environment: Environment = { id: makeId(), name: "Development", variables: [], sendLocation: "server" };
+      const environment: Environment = {
+        id: makeId(),
+        name: text.defaultEnvironmentName,
+        variables: [],
+        sendLocation: "server",
+      };
       setEnvironments([environment]);
       setActiveId(environment.id);
       projectData.write("environments", [environment]);
@@ -3911,7 +3745,7 @@ function EnvironmentSettingsWorkspace() {
     if (!active) return;
     const name = activeName.trim();
     if (!name) {
-      toast.error(locale === "zh-CN" ? "请输入环境名称" : locale === "zh-TW" ? "請輸入環境名稱" : "Enter an environment name");
+      toast.error(text.environmentNameRequired);
       setActiveName(active.name);
       return;
     }
@@ -3938,7 +3772,8 @@ function EnvironmentSettingsWorkspace() {
   function confirmDelete() {
     if (!deleteTarget) return;
     let next = environments.filter((environment) => environment.id !== deleteTarget.id);
-    if (!next.length) next = [{ id: makeId(), name: "Development", variables: [], sendLocation: "server" }];
+    if (!next.length)
+      next = [{ id: makeId(), name: text.defaultEnvironmentName, variables: [], sendLocation: "server" }];
     persist(next);
     if (active?.id === deleteTarget.id) {
       setActiveId(next[0].id);
@@ -3978,7 +3813,7 @@ function EnvironmentSettingsWorkspace() {
           sendLocation?: "browser" | "server";
           values?: Array<{ key?: string; value?: string; enabled?: boolean; description?: string }>;
         };
-        if (!Array.isArray(data.values)) throw new Error("Invalid environment file");
+        if (!Array.isArray(data.values)) throw new Error(text.invalidEnvironmentFile);
         const environment: Environment = {
           id: makeId(),
           name: (data.name || file.name.replace(/\.json$/i, "")).trim(),
@@ -4000,15 +3835,7 @@ function EnvironmentSettingsWorkspace() {
         setActiveId(environment.id);
         projectData.write("active-environment", environment.id);
       })
-      .catch(() =>
-        toast.error(
-          locale === "zh-CN"
-            ? "无法读取环境文件"
-            : locale === "zh-TW"
-              ? "無法讀取環境檔案"
-              : "Could not read environment file",
-        ),
-      );
+      .catch(() => toast.error(text.environmentFileReadFailed));
   }
 
   return (
@@ -4116,8 +3943,8 @@ function EnvironmentSettingsWorkspace() {
               <PairEditor
                 rows={active.variables}
                 label={variablesLabel}
-                addLabel={locale === "zh-CN" ? "添加变量" : locale === "zh-TW" ? "新增變數" : "Add variable"}
-                text={labels[locale]}
+                addLabel={text.addVariable}
+                text={text}
                 onChange={(variables) => updateActive({ variables })}
               />
             </div>
@@ -4130,7 +3957,7 @@ function EnvironmentSettingsWorkspace() {
         open={namePromptOpen}
         onOpenChange={setNamePromptOpen}
         title={addLabel}
-        submitLabel={locale === "zh-CN" ? "创建" : locale === "zh-TW" ? "建立" : "Create"}
+        submitLabel={text.create}
         onSubmit={addEnvironment}
       />
       <ConfirmDialog
@@ -4139,14 +3966,8 @@ function EnvironmentSettingsWorkspace() {
           if (!open) setDeleteTarget(null);
         }}
         title={deleteLabel}
-        description={
-          locale === "zh-CN"
-            ? `确定删除“${deleteTarget?.name ?? ""}”环境吗？`
-            : locale === "zh-TW"
-              ? `確定刪除「${deleteTarget?.name ?? ""}」環境嗎？`
-              : `Delete the “${deleteTarget?.name ?? ""}” environment?`
-        }
-        confirmLabel={locale === "zh-CN" ? "删除" : locale === "zh-TW" ? "刪除" : "Delete"}
+        description={t("httpRequest.environmentDeleteConfirmation", { name: deleteTarget?.name ?? "" })}
+        confirmLabel={t("common.delete")}
         destructive
         onConfirm={confirmDelete}
       />

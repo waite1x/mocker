@@ -8,6 +8,7 @@ export default defineConfig({
     output: "src/i18n/locales/{{language}}/{{namespace}}.json",
     defaultNS: "translation",
     primaryLanguage: "en",
+    removeUnusedKeys: false,
     useTranslationNames: ["useTranslation", "usePreferences"],
     acceptedAttributes: {
       option: ["!value"],

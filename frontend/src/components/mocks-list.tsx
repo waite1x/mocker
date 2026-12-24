@@ -31,7 +31,7 @@ import {
   GitBranch,
 } from "lucide-react";
 import { useMockProject } from "@/components/mock-project";
-import type { MockFolder, MockManagementTree, MockTreeEndpoint } from "@/lib/mock-types";
+import type { MockEndpoint, MockFolder, MockManagementTree, MockTreeEndpoint, MockVariant } from "@/lib/mock-types";
 import { EndpointEditor } from "@/components/endpoint-editor";
 import { VariantEditor } from "@/components/variant-editor";
 
@@ -48,9 +48,19 @@ type TreeSelection =
   | { type: "newEndpoint"; folderId: string }
   | { type: "newVariant"; endpointId: string; folderId?: string };
 
-type TreeAction = "folder" | "endpoint" | "variant" | "deleteEndpoint";
+type TreeAction = "folder" | "endpoint" | "variant" | "copyEndpoint" | "deleteEndpoint";
 type TreeDragNode = { type: "folder" | "endpoint" | "variant"; id: string; endpointId?: string };
 type TreeDropTarget = { type: "root" | "folder" | "endpoint"; id: string };
+
+function copiedNodeName(name: string, suffix: string, existingNames: Set<string>) {
+  for (let index = 1; ; index++) {
+    const marker = ` (${suffix}${index > 1 ? ` ${index}` : ""})`;
+    const trimmedName = Array.from(name).slice(0, 100 - Array.from(marker).length).join("");
+    const copiedName = `${trimmedName}${marker}`;
+    if (!existingNames.has(copiedName)) return copiedName;
+  }
+}
+
 const TreeDragContext = createContext<{
   tree: MockManagementTree;
   move: (source: TreeDragNode, target: TreeDropTarget) => void;
@@ -259,6 +269,46 @@ export function MocksList() {
     }
   }
 
+  async function copyEndpoint(endpoint: MockTreeEndpoint) {
+    const name = copiedNodeName(
+      endpoint.name,
+      t("common.copySuffix"),
+      new Set(tree.endpoints.map((item) => item.name)),
+    );
+    try {
+      const result = await api<{ data: MockEndpoint }>(`/endpoints/${endpoint.id}/copy`, {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      await reloadTree();
+      setSelection({ type: "endpoint", id: result.data.id });
+      toast.success(t("endpoint.endpointCopied", { path: result.data.path }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.copyFailed"));
+    }
+  }
+
+  async function copyVariant(endpointId: string, variant: MockTreeEndpoint["variants"][number]) {
+    const endpoint = tree.endpoints.find((item) => item.id === endpointId);
+    if (!endpoint) return;
+    const name = copiedNodeName(
+      variant.name,
+      t("common.copySuffix"),
+      new Set(endpoint.variants.map((item) => item.name)),
+    );
+    try {
+      const result = await api<{ data: MockVariant }>(
+        `/endpoints/${endpointId}/variants/${variant.id}/copy`,
+        { method: "POST", body: JSON.stringify({ name }) },
+      );
+      await reloadTree();
+      setSelection({ type: "variant", id: result.data.id, endpointId });
+      toast.success(t("endpoint.responseCopied"));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("endpoint.copyFailed"));
+    }
+  }
+
   async function performRemoveVariant(endpointId: string, variant: MockTreeEndpoint["variants"][number]) {
     try {
       await api(`/endpoints/${endpointId}/variants/${variant.id}`, { method: "DELETE" });
@@ -353,6 +403,11 @@ export function MocksList() {
   }
 
   function startAction(action: TreeAction, context: { folderId?: string; endpointId?: string } = {}) {
+    if (action === "copyEndpoint") {
+      const endpoint = tree.endpoints.find((item) => item.id === context.endpointId);
+      if (endpoint) void copyEndpoint(endpoint);
+      return;
+    }
     if (action === "deleteEndpoint") {
       const endpoint = tree.endpoints.find((item) => item.id === context.endpointId);
       if (endpoint) {
@@ -643,6 +698,7 @@ export function MocksList() {
                             onDelete={deleteFolder}
                             onToggleEndpoint={toggleEndpoint}
                             onToggleVariant={toggleVariant}
+                            onCopyVariant={copyVariant}
                             onRemoveVariant={removeVariant}
                             onMoveVariant={moveVariant}
                             t={t}
@@ -671,6 +727,7 @@ export function MocksList() {
                         onDelete={deleteFolder}
                         onToggleEndpoint={toggleEndpoint}
                         onToggleVariant={toggleVariant}
+                        onCopyVariant={copyVariant}
                         onRemoveVariant={removeVariant}
                         onMoveVariant={moveVariant}
                         t={t}
@@ -820,6 +877,7 @@ function FolderBranch({
   onDelete,
   onToggleEndpoint,
   onToggleVariant,
+  onCopyVariant,
   onRemoveVariant,
   onMoveVariant,
   t,
@@ -834,6 +892,7 @@ function FolderBranch({
   onDelete: (folder: MockFolder) => void;
   onToggleEndpoint: (endpoint: MockTreeEndpoint) => void;
   onToggleVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void;
+  onCopyVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void;
   onRemoveVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void;
   onMoveVariant: (endpoint: MockTreeEndpoint, variantId: string, offset: number) => void;
   t: ReturnType<typeof usePreferences>["t"];
@@ -910,6 +969,7 @@ function FolderBranch({
           onDelete={onDelete}
           onToggleEndpoint={onToggleEndpoint}
           onToggleVariant={onToggleVariant}
+          onCopyVariant={onCopyVariant}
           onRemoveVariant={onRemoveVariant}
           onMoveVariant={onMoveVariant}
           t={t}
@@ -928,6 +988,7 @@ function FolderBranch({
           onDelete={onDelete}
           onToggleEndpoint={onToggleEndpoint}
           onToggleVariant={onToggleVariant}
+          onCopyVariant={onCopyVariant}
           onRemoveVariant={onRemoveVariant}
           onMoveVariant={onMoveVariant}
           t={t}
@@ -946,6 +1007,7 @@ function FolderBranch({
               selected={selection.type === "variant" && selection.id === variant.id}
               onSelect={() => onSelect({ type: "variant", id: variant.id, endpointId: responseOwner.id })}
               onToggle={() => onToggleVariant(responseOwner.id, variant)}
+              onCopy={() => onCopyVariant(responseOwner.id, variant)}
               onDelete={() => onRemoveVariant(responseOwner.id, variant)}
               onMove={(offset) => onMoveVariant(responseOwner, variant.id, offset)}
               t={t}
@@ -967,6 +1029,7 @@ function EndpointBranch({
   onDelete,
   onToggleEndpoint,
   onToggleVariant,
+  onCopyVariant,
   onRemoveVariant,
   onMoveVariant,
   t,
@@ -981,18 +1044,18 @@ function EndpointBranch({
   onDelete: (folder: MockFolder) => void;
   onToggleEndpoint: (endpoint: MockTreeEndpoint) => void;
   onToggleVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void;
+  onCopyVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void;
   onRemoveVariant: (endpointId: string, variant: MockTreeEndpoint["variants"][number]) => void;
   onMoveVariant: (endpoint: MockTreeEndpoint, variantId: string, offset: number) => void;
   t: ReturnType<typeof usePreferences>["t"];
 }) {
   const { serviceUrl } = useMockProject();
-  const { locale } = usePreferences();
-  const copyLabel = locale === "zh-CN" ? "复制 API 地址" : locale === "zh-TW" ? "複製 API 位址" : "Copy API URL";
+  const copyLabel = t("endpoint.copyUrl");
   async function copyAddress() {
     const url = serviceUrl + endpoint.path;
     try {
       await navigator.clipboard.writeText(url);
-      toast.success(locale === "zh-CN" ? "API 地址已复制" : locale === "zh-TW" ? "已複製 API 位址" : "API URL copied");
+      toast.success(t("endpoint.apiUrlCopied"));
     } catch {
       window.prompt(copyLabel, url);
     }
@@ -1009,6 +1072,9 @@ function EndpointBranch({
       </Menu.Item>
       <Menu.Item onClick={() => onAction("variant", { endpointId: endpoint.id })} leftSection={<Plus size={16} />}>
         {t("common.addResponse")}
+      </Menu.Item>
+      <Menu.Item onClick={() => onAction("copyEndpoint", { endpointId: endpoint.id })} leftSection={<Copy size={16} />}>
+        {t("endpoint.copyEndpoint")}
       </Menu.Item>
       <Menu.Item onClick={() => void copyAddress()} leftSection={<Copy size={16} />}>
         {copyLabel}
@@ -1055,6 +1121,7 @@ function EndpointBranch({
           onDelete={onDelete}
           onToggleEndpoint={onToggleEndpoint}
           onToggleVariant={onToggleVariant}
+          onCopyVariant={onCopyVariant}
           onRemoveVariant={onRemoveVariant}
           onMoveVariant={onMoveVariant}
           t={t}
@@ -1074,6 +1141,7 @@ function EndpointBranch({
               selected={selection.type === "variant" && selection.id === variant.id}
               onSelect={() => onSelect({ type: "variant", id: variant.id, endpointId: endpoint.id })}
               onToggle={() => onToggleVariant(endpoint.id, variant)}
+              onCopy={() => onCopyVariant(endpoint.id, variant)}
               onDelete={() => onRemoveVariant(endpoint.id, variant)}
               onMove={(offset) => onMoveVariant(endpoint, variant.id, offset)}
               t={t}
@@ -1092,6 +1160,7 @@ function VariantBranch({
   selected,
   onSelect,
   onToggle,
+  onCopy,
   onDelete,
   onMove,
   t,
@@ -1103,6 +1172,7 @@ function VariantBranch({
   selected: boolean;
   onSelect: () => void;
   onToggle: () => void;
+  onCopy: () => void;
   onDelete: () => void;
   onMove: (offset: number) => void;
   t: ReturnType<typeof usePreferences>["t"];
@@ -1110,6 +1180,9 @@ function VariantBranch({
   const actions = (
     <>
       <Menu.Item onClick={onToggle}>{t(variant.enabled ? "common.disable" : "common.enable")}</Menu.Item>
+      <Menu.Item onClick={onCopy} leftSection={<Copy size={16} />}>
+        {t("endpoint.copyResponse")}
+      </Menu.Item>
       <Menu.Item disabled={index === 0} onClick={() => onMove(-1)}>
         {t("endpoint.moveUp")}
       </Menu.Item>

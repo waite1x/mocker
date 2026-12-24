@@ -5,7 +5,8 @@ import { Center, createTheme, Loader, MantineProvider, NavLink } from "@mantine/
 import { api } from "@/lib/client-api";
 
 export type { Locale } from "@/i18n";
-export type Theme = "light" | "dark" | "system";
+export const themeOptions = ["light", "dark", "system"] as const;
+export type Theme = (typeof themeOptions)[number];
 
 type ThemePreferences = {
   theme: Theme;

@@ -104,7 +104,7 @@ export const CONTENT_TYPES: Record<ResponseType, string> = {
 };
 
 export const EMPTY_ENDPOINT = {
-  name: "新建 API",
+  name: "",
   description: "",
   enabled: true,
   method: "GET" as HttpMethod,
@@ -113,7 +113,7 @@ export const EMPTY_ENDPOINT = {
 };
 
 export const EMPTY_VARIANT = {
-  name: "默认响应",
+  name: "",
   enabled: true,
   query: [] as MatchCondition[],
   headers: [] as MatchCondition[],

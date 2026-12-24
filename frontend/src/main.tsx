@@ -60,15 +60,15 @@ function NotFound() {
 
 function AppLayout() {
   const location = useLocation();
-  const { t, locale } = usePreferences();
+  const { t } = usePreferences();
   const titles: Record<string, string> = {
     "/mocks": t("common.manageApis"),
     "/mocks/new": t("common.newMock"),
     "/requests": t("common.requestLogs"),
-    "/settings": locale === "zh-CN" ? "帮助" : locale === "zh-TW" ? "說明" : "Help",
-    "/projects": locale === "zh-CN" ? "项目管理" : locale === "zh-TW" ? "專案管理" : "Projects",
-    "/http": "HTTP Request",
-    "/http/environments": "Environment settings",
+    "/settings": t("app.help"),
+    "/projects": t("projects.title"),
+    "/http": t("app.httpRequest"),
+    "/http/environments": t("httpRequest.environmentSettings"),
   };
   const title =
     titles[location.pathname] ??
