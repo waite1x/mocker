@@ -116,7 +116,7 @@ jobs:
             CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
               go -C backend build -trimpath -ldflags="-s -w" \
               -o "dist/reqmocker-$goos-$goarch$extension" ./cmd/server
-            cp "dist/reqmocker-$goos-$goarch$extension" backend/dist/reqmocker$extension
+            cp "backend/dist/reqmocker-$goos-$goarch$extension" backend/dist/reqmocker$extension
             bash scripts/package-server-release.sh "$goos" "$goarch" "${{ needs.prepare.outputs.version }}"
           done
       - name: Upload portable archives for Docker
