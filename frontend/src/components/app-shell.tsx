@@ -28,7 +28,10 @@ import {
   Container,
   Box,
   Select,
-  ColorInput,
+  TextInput,
+  ColorPicker,
+  ColorSwatch,
+  Popover,
 } from "@mantine/core";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -47,6 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setActiveProjectId,
   } = usePreferences();
   const [opened, menu] = useDisclosure();
+  const [themeColorOpened, themeColorPopover] = useDisclosure();
   const [themeColorDraft, setThemeColorDraft] = useState(primaryColor);
   const httpWorkspace = pathname.startsWith("/http");
   const requestsWorkspace = pathname.startsWith("/requests");
@@ -69,6 +73,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   function changeThemeColor(value: string) {
     setThemeColorDraft(value);
     if (normalizeThemeColor(value)) setPrimaryColor(value);
+  }
+
+  function closeThemeColorPicker() {
+    themeColorPopover.close();
+    setThemeColorDraft(primaryColor);
+  }
+
+  function toggleThemeColorPicker() {
+    if (themeColorOpened) setThemeColorDraft(primaryColor);
+    themeColorPopover.toggle();
+  }
+
+  function finishThemeColorInput() {
+    const normalized = normalizeThemeColor(themeColorDraft);
+    if (!normalized) {
+      setThemeColorDraft(primaryColor);
+      return;
+    }
+    setThemeColorDraft(normalized);
+    setPrimaryColor(normalized);
   }
 
   const navItems = [
@@ -99,7 +123,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {t("app.name")}
             </Button>
           </Group>
-          <Group gap={0} wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
             <LocalDownloads />
             <Select
               size="sm"
@@ -137,21 +161,54 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ))}
               </Menu.Dropdown>
             </Menu>
-            <ColorInput
-              size="sm"
-              w={{ base: 104, sm: 148 }}
-              aria-label={t("app.themeColor")}
-              title={t("app.themeColor")}
-              placeholder={defaultPrimaryColor}
-              value={themeColorDraft}
-              onChange={changeThemeColor}
-              format="hex"
-              swatches={themeColorPresets}
-              swatchesPerRow={6}
-              closeOnColorSwatchClick
-              withEyeDropper={false}
-              popoverProps={{ withinPortal: true }}
-            />
+            <Popover
+              opened={themeColorOpened}
+              onChange={(nextOpened) => {
+                if (nextOpened) themeColorPopover.open();
+                else closeThemeColorPicker();
+              }}
+              position="bottom-end"
+              width={248}
+              shadow="md"
+              withinPortal
+              closeOnClickOutside
+              closeOnEscape
+            >
+              <Popover.Target>
+                <ActionIcon
+                  variant="subtle"
+                  color="gray"
+                  size="lg"
+                  radius="xl"
+                  aria-label={t("app.themeColor")}
+                  title={t("app.themeColor")}
+                  onClick={toggleThemeColorPicker}
+                >
+                  <ColorSwatch color={primaryColor} size={22} radius="xl" />
+                </ActionIcon>
+              </Popover.Target>
+              <Popover.Dropdown p="sm">
+                <Stack gap="sm">
+                  <TextInput
+                    size="sm"
+                    label={t("app.themeColorCustom")}
+                    placeholder={defaultPrimaryColor}
+                    value={themeColorDraft}
+                    onChange={(event) => changeThemeColor(event.currentTarget.value)}
+                    onBlur={finishThemeColorInput}
+                  />
+                  <ColorPicker
+                    value={primaryColor}
+                    onChange={changeThemeColor}
+                    format="hex"
+                    swatches={themeColorPresets}
+                    swatchesPerRow={6}
+                    size="sm"
+                    fullWidth
+                  />
+                </Stack>
+              </Popover.Dropdown>
+            </Popover>
             <Menu position="bottom-end" width={180}>
               <Menu.Target>
                 <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.theme")}>
