@@ -76,6 +76,7 @@ import { readBrowserStorage, writeBrowserStorage } from "@/lib/browser-storage";
 import { usePreferences } from "@/lib/preferences";
 import { SyntaxCode, SyntaxTextarea, type BodySyntax } from "@/components/syntax-code";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
+import { useFloatingTabs } from "@/components/floating-tabs";
 import { HttpMethodText } from "@/components/http-method-text";
 import type { OpenApiImportSource } from "@/lib/openapi-import";
 
@@ -805,6 +806,7 @@ function uniqueRequestTabs(tabs: RequestTab[], preferredTabId = "") {
     })
     .map((tab) => (tab.savedRef && tab.sourceHistoryId ? { ...tab, sourceHistoryId: undefined } : tab));
 }
+
 function arrayBufferToBase64(buffer: ArrayBuffer) {
   const bytes = new Uint8Array(buffer);
   let binary = "";
@@ -1428,6 +1430,10 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
 
   const tabStrip = useRef<HTMLDivElement>(null);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
+  const sidebarFloatingTabs = useFloatingTabs(sidebarMode);
+  const requestFloatingTabs = useFloatingTabs(activeTab?.id ?? null);
+  const sectionFloatingTabs = useFloatingTabs(section);
+  const responseFloatingTabs = useFloatingTabs(responseSection);
   const selectedCollection = selectedContainer && !selectedContainer.folderId
     ? collections.find((collection) => collection.id === selectedContainer.collectionId)
     : undefined;
@@ -2558,16 +2564,28 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
             <X size={16} />
           </ActionIcon>
           <Tabs
+            variant="none"
             value={sidebarMode}
             onChange={(value) => value && setSidebarMode(value as "collections" | "history")}
           >
-            <Tabs.List>
-              <Tabs.Tab value="collections" leftSection={<Braces size={16} />}>
+            <Tabs.List ref={sidebarFloatingTabs.listRef} className="floating-tabs-list">
+              <Tabs.Tab
+                ref={sidebarFloatingTabs.tabRef("collections")}
+                className="floating-tabs-tab"
+                value="collections"
+                leftSection={<Braces size={16} />}
+              >
                 {text.collections}
               </Tabs.Tab>
-              <Tabs.Tab value="history" leftSection={<History size={16} />}>
+              <Tabs.Tab
+                ref={sidebarFloatingTabs.tabRef("history")}
+                className="floating-tabs-tab"
+                value="history"
+                leftSection={<History size={16} />}
+              >
                 {text.history}
               </Tabs.Tab>
+              {sidebarFloatingTabs.indicator}
             </Tabs.List>
           </Tabs>
           {sidebarMode === "collections" ? (
@@ -2731,6 +2749,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               />
               <SimpleGrid cols={2} spacing="xs">
                 <Select
+                  withAlignedLabels
+                  checkIconPosition="right"
                   size="xs"
                   w="100%"
                   aria-label={text.method}
@@ -2744,6 +2764,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                   comboboxProps={{ withinPortal: true }}
                 />
                 <Select
+                  withAlignedLabels
+                  checkIconPosition="right"
                   size="xs"
                   w="100%"
                   aria-label={text.status}
@@ -2759,6 +2781,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               </SimpleGrid>
               <Group gap="xs" wrap="nowrap">
                 <Select
+                  withAlignedLabels
+                  checkIconPosition="right"
                   size="xs"
                   flex={1}
                   miw={0}
@@ -2884,6 +2908,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
           </ActionIcon>
           <Group ref={tabStrip} gap={4} wrap="nowrap" className="min-w-32 flex-1 overflow-x-auto">
             <Tabs
+              variant="none"
               miw="max-content"
               value={activeTab?.id ?? null}
               onChange={(value) => {
@@ -2892,11 +2917,17 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                 setActiveTabId(value as string);
               }}
             >
-              <Tabs.List className="flex-nowrap!">
+              <Tabs.List ref={requestFloatingTabs.listRef} className="floating-tabs-list flex-nowrap!">
                 {tabs.map((tab) => {
                   const label = tab.request.name || text.requestTab;
                   return (
-                    <Tabs.Tab key={tab.id} value={tab.id} title={label}>
+                    <Tabs.Tab
+                      key={tab.id}
+                      ref={requestFloatingTabs.tabRef(tab.id)}
+                      className="floating-tabs-tab"
+                      value={tab.id}
+                      title={label}
+                    >
                       <span className="inline-flex max-w-44 items-center gap-1">
                         <Text component="span" size="sm" truncate maw={150}>
                           {label}
@@ -2927,6 +2958,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     </Tabs.Tab>
                   );
                 })}
+                {requestFloatingTabs.indicator}
               </Tabs.List>
             </Tabs>
             <ActionIcon
@@ -2942,6 +2974,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
           </Group>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Select
+              withAlignedLabels
+              checkIconPosition="right"
               allowDeselect={false}
               className="w-40 shrink-0"
               aria-label={environmentLabel}
@@ -3045,6 +3079,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                       />
                     )}
                     <Select
+                      withAlignedLabels
+                      checkIconPosition="right"
                       allowDeselect={false}
                       className="w-full sm:w-32"
                       value={methods.includes(draft.method) ? draft.method : "CUSTOM"}
@@ -3081,11 +3117,12 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     </Button>
                   </div>
                   <Tabs
+                    variant="none"
                     className="mt-4"
                     value={section}
                     onChange={(value) => value && setSection(value as typeof section)}
                   >
-                    <Tabs.List>
+                    <Tabs.List ref={sectionFloatingTabs.listRef} className="floating-tabs-list">
                       {(
                         [
                           { id: "params", label: text.params },
@@ -3094,7 +3131,12 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                           { id: "body", label: text.body },
                         ] as const
                       ).map((item) => (
-                        <Tabs.Tab key={item.id} value={item.id}>
+                        <Tabs.Tab
+                          key={item.id}
+                          ref={sectionFloatingTabs.tabRef(item.id)}
+                          className="floating-tabs-tab"
+                          value={item.id}
+                        >
                           {item.label}
                           {item.id === "params" && paramCount ? ` (${paramCount})` : ""}
                           {item.id === "headers" && draft.headers.filter((pair) => pair.enabled && pair.key).length
@@ -3102,6 +3144,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                             : ""}
                         </Tabs.Tab>
                       ))}
+                      {sectionFloatingTabs.indicator}
                     </Tabs.List>
                   </Tabs>
                   <div className="min-h-44 pt-3">
@@ -3148,6 +3191,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                       <div className="max-w-2xl space-y-3">
                         <label className="block text-xs font-medium">{text.auth}</label>
                         <Select
+                          withAlignedLabels
+                          checkIconPosition="right"
                           allowDeselect={false}
                           className="w-full max-w-sm"
                           value={draft.auth}
@@ -3218,6 +3263,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                               onChange={(event) => updateDraft({ apiKeyValue: event.target.value })}
                             />
                             <Select
+                              withAlignedLabels
+                              checkIconPosition="right"
                               allowDeselect={false}
                               className="w-32 shrink-0"
                               value={draft.apiKeyLocation}
@@ -3237,6 +3284,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     {section === "body" && (
                       <div className="space-y-2">
                         <Select
+                          withAlignedLabels
+                          checkIconPosition="right"
                           allowDeselect={false}
                           className="w-full max-w-sm"
                           value={draft.bodyMode}
@@ -3364,20 +3413,27 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                 {response ? (
                   <>
                     <Tabs
+                      variant="none"
                       value={responseSection}
                       onChange={(value) => value && setResponseSection(value as typeof responseSection)}
                     >
-                      <Tabs.List>
+                      <Tabs.List ref={responseFloatingTabs.listRef} className="floating-tabs-list">
                         {(
                           [
                             { id: "body", label: text.responseBody },
                             { id: "headers", label: text.responseHeaders },
                           ] as const
                         ).map((item) => (
-                          <Tabs.Tab key={item.id} value={item.id}>
+                          <Tabs.Tab
+                            key={item.id}
+                            ref={responseFloatingTabs.tabRef(item.id)}
+                            className="floating-tabs-tab"
+                            value={item.id}
+                          >
                             {item.label}
                           </Tabs.Tab>
                         ))}
+                        {responseFloatingTabs.indicator}
                       </Tabs.List>
                     </Tabs>
                     <div className="min-h-32 flex-1 overflow-auto pt-3">
@@ -3665,6 +3721,8 @@ function OpenApiImportDialog({
       <Stack>
         <Input.Wrapper label={text.openApiCollection}>
           <Select
+            withAlignedLabels
+            checkIconPosition="right"
             allowDeselect={false}
             className="w-full"
             disabled={loading}
@@ -3681,6 +3739,8 @@ function OpenApiImportDialog({
         </Input.Wrapper>
         <Input.Wrapper label={text.openApiFolder}>
           <Select
+            withAlignedLabels
+            checkIconPosition="right"
             allowDeselect={false}
             className="w-full"
             disabled={loading}
@@ -3807,6 +3867,8 @@ function OpenApiImportDialog({
           </FileButton>
           {folderFiles.length > 0 && (
             <Select
+              withAlignedLabels
+              checkIconPosition="right"
               allowDeselect={false}
               className="w-full"
               disabled={loading}
@@ -4148,6 +4210,8 @@ function EnvironmentSettingsWorkspace() {
               </div>
               <Input.Wrapper label={sendLocationLabel}>
                 <Select
+                  withAlignedLabels
+                  checkIconPosition="right"
                   allowDeselect={false}
                   className="w-full max-w-sm"
                   value={active.sendLocation ?? "server"}
@@ -4322,6 +4386,8 @@ function PairEditor({
               )}
               {typed && (
                 <Select
+                  withAlignedLabels
+                  checkIconPosition="right"
                   aria-label={text.paramType}
                   data={types}
                   value={formType(row)}
@@ -4468,6 +4534,7 @@ function CollectionSettingsPanel({
   onChange: (settings: CollectionSettings) => void;
 }) {
   const [section, setSection] = useState<"headers" | "auth">("headers");
+  const floatingTabs = useFloatingTabs(section);
   const settings = normalizeCollectionSettings(collection.settings);
   const updateAuth = (update: Partial<CollectionAuth>) =>
     onChange({
@@ -4495,15 +4562,30 @@ function CollectionSettingsPanel({
             {text.collectionSettingsHint}
           </Text>
         </div>
-        <Tabs value={section} onChange={(value) => value && setSection(value as typeof section)}>
-          <Tabs.List>
-            <Tabs.Tab value="headers">
+        <Tabs
+          variant="none"
+          value={section}
+          onChange={(value) => value && setSection(value as typeof section)}
+        >
+          <Tabs.List ref={floatingTabs.listRef} className="floating-tabs-list">
+            <Tabs.Tab
+              ref={floatingTabs.tabRef("headers")}
+              className="floating-tabs-tab"
+              value="headers"
+            >
               {text.headers}
               {settings.headers.filter((header) => header.enabled && header.key).length
                 ? ` (${settings.headers.filter((header) => header.enabled && header.key).length})`
                 : ""}
             </Tabs.Tab>
-            <Tabs.Tab value="auth">{text.auth}</Tabs.Tab>
+            <Tabs.Tab
+              ref={floatingTabs.tabRef("auth")}
+              className="floating-tabs-tab"
+              value="auth"
+            >
+              {text.auth}
+            </Tabs.Tab>
+            {floatingTabs.indicator}
           </Tabs.List>
         </Tabs>
         {section === "headers" ? (
@@ -4522,6 +4604,8 @@ function CollectionSettingsPanel({
           <div className="max-w-2xl space-y-3">
             <label className="block text-xs font-medium">{text.auth}</label>
             <Select
+              withAlignedLabels
+              checkIconPosition="right"
               allowDeselect={false}
               className="w-full max-w-sm"
               value={settings.auth.type}
@@ -4586,6 +4670,8 @@ function CollectionSettingsPanel({
                   onChange={(event) => updateAuth({ apiKeyValue: event.target.value })}
                 />
                 <Select
+                  withAlignedLabels
+                  checkIconPosition="right"
                   allowDeselect={false}
                   className="w-32 shrink-0"
                   value={settings.auth.apiKeyLocation}

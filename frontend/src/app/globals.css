@@ -1,2 +1,34 @@
 @layer theme, base, mantine, components, utilities;
 @import "tailwindcss";
+
+.floating-tabs-list {
+  position: relative;
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--mantine-radius-md);
+  background-color: var(--mantine-color-default-hover);
+}
+
+.floating-tabs-list > .floating-tabs-tab {
+  position: relative;
+  z-index: 1;
+  flex-shrink: 0;
+  border-radius: var(--mantine-radius-sm);
+  color: var(--mantine-color-dimmed);
+  transition: color 150ms ease;
+}
+
+.floating-tabs-list > .floating-tabs-tab[data-active],
+.floating-tabs-list > .floating-tabs-tab:not([data-disabled]):hover {
+  color: var(--mantine-color-text);
+}
+
+.floating-tabs-list > .floating-tabs-indicator {
+  border-radius: var(--mantine-radius-sm);
+  background-color: var(--mantine-color-body);
+  box-shadow: var(--mantine-shadow-xs);
+}

@@ -606,6 +606,8 @@ export function MocksList() {
                 <Popover.Dropdown>
                   <Stack gap="sm">
                     <Select
+                      withAlignedLabels
+                      checkIconPosition="right"
                       comboboxProps={{ withinPortal: false }}
                       allowDeselect={false}
                       label={t("common.method")}
@@ -624,6 +626,8 @@ export function MocksList() {
                       ]}
                     />
                     <Select
+                      withAlignedLabels
+                      checkIconPosition="right"
                       comboboxProps={{ withinPortal: false }}
                       allowDeselect={false}
                       label={t("common.status")}

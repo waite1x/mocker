@@ -203,6 +203,8 @@ export function VariantEditor({
           {responseFolders.length > 0 && (
             <Field label={t("folders.title")}>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full"
                 value={selectedResponseFolderId}
@@ -251,6 +253,8 @@ export function VariantEditor({
                 <h3 className="text-sm font-medium">{t("variant.requestBody")}</h3>
               </div>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-28"
                 value={form.bodyFormat}
@@ -293,6 +297,8 @@ export function VariantEditor({
             </Field>
             <Field label={t("variant.responseType")}>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full"
                 value={selectedResponseType}

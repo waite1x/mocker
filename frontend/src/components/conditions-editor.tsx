@@ -62,6 +62,8 @@ export function ConditionsEditor({
                 onChange={(event) => update(index, { key: event.target.value })}
               />
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full"
                 value={condition.operator}

@@ -126,6 +126,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Group gap="xs" wrap="nowrap">
             <LocalDownloads />
             <Select
+              withAlignedLabels
+              checkIconPosition="right"
               size="sm"
               w={{ base: 110, sm: 180 }}
               aria-label={t("app.project")}

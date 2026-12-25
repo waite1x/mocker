@@ -10,6 +10,7 @@ import { PageHeading } from "@/components/page-heading";
 import { MethodBadge } from "@/components/method-badge";
 import { usePreferences } from "@/lib/preferences";
 import { SyntaxCode, type BodySyntax } from "@/components/syntax-code";
+import { useFloatingTabs } from "@/components/floating-tabs";
 
 import { ConfirmDialog } from "./managed-dialog";
 type Result = { logs: RequestLog[]; total: number; page: number; limit: number };
@@ -29,6 +30,7 @@ export function RequestsPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailTab, setDetailTab] = useState("request");
   const detailController = useRef<AbortController | null>(null);
+  const floatingTabs = useFloatingTabs(detailTab);
 
   useEffect(() => () => detailController.current?.abort(), []);
 
@@ -153,6 +155,8 @@ export function RequestsPage() {
                 />
               </div>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full sm:w-44 sm:shrink-0"
                 value={method}
@@ -174,6 +178,8 @@ export function RequestsPage() {
                 ]}
               />
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full sm:w-44 sm:shrink-0"
                 value={status}
@@ -313,14 +319,30 @@ export function RequestsPage() {
             </ActionIcon>
           </Group>
           <Tabs
+            variant="none"
             value={detailTab}
             onChange={(value) => value && setDetailTab(value)}
             className="flex min-h-0 flex-1 flex-col"
           >
-            <Tabs.List className="shrink-0">
-              <Tabs.Tab value="request">{t("requests.detailRequest")}</Tabs.Tab>
-              <Tabs.Tab value="response">{t("requests.detailResponse")}</Tabs.Tab>
-              <Tabs.Tab value="match">{t("requests.matchConditions")}</Tabs.Tab>
+            <Tabs.List ref={floatingTabs.listRef} className="floating-tabs-list shrink-0">
+              <Tabs.Tab
+                ref={floatingTabs.tabRef("request")}
+                className="floating-tabs-tab"
+                value="request"
+              >
+                {t("requests.detailRequest")}
+              </Tabs.Tab>
+              <Tabs.Tab
+                ref={floatingTabs.tabRef("response")}
+                className="floating-tabs-tab"
+                value="response"
+              >
+                {t("requests.detailResponse")}
+              </Tabs.Tab>
+              <Tabs.Tab ref={floatingTabs.tabRef("match")} className="floating-tabs-tab" value="match">
+                {t("requests.matchConditions")}
+              </Tabs.Tab>
+              {floatingTabs.indicator}
             </Tabs.List>
             {detailLoading ? (
               <div className="flex min-h-0 flex-1 items-center justify-center gap-2">

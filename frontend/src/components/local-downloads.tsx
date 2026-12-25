@@ -77,6 +77,8 @@ export function LocalDownloads() {
           ) : (
             <>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 label={t("downloads.system")}
                 value={system || null}
                 onChange={(value) => setSystem((value as Package["os"] | null) ?? "")}
@@ -87,6 +89,8 @@ export function LocalDownloads() {
                 allowDeselect={false}
               />
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 label={t("downloads.architecture")}
                 value={selectedArch || null}
                 onChange={(value) => setArch(value ?? "")}

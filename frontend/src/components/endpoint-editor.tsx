@@ -243,6 +243,8 @@ export function EndpointEditor({
             </Field>
             <Field label={t("common.method")}>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full"
                 value={selectedMethod}
@@ -263,6 +265,8 @@ export function EndpointEditor({
             </Field>
             <Field label={t("folders.title")}>
               <Select
+                withAlignedLabels
+                checkIconPosition="right"
                 allowDeselect={false}
                 className="w-full"
                 value={selectedFolderId}
