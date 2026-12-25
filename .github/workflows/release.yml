@@ -68,20 +68,16 @@ jobs:
     needs:
       - prepare
       - draft-release
-    name: Server ${{ matrix.target }}
+    name: Server ${{ matrix.runner }}
     env:
       APP_SLUG: reqmocker
-    runs-on: ${{ inputs.tag && matrix.goos == 'darwin' && 'macos-15-intel' || matrix.os }}
+    runs-on: ${{ inputs.tag && matrix.runner == 'macos-latest' && 'macos-15-intel' || matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { target: macos-arm64, os: macos-latest, goos: darwin, goarch: arm64 }
-          - { target: macos-amd64, os: macos-latest, goos: darwin, goarch: amd64 }
-          - { target: windows-amd64, os: ubuntu-latest, goos: windows, goarch: amd64 }
-          - { target: windows-arm64, os: ubuntu-latest, goos: windows, goarch: arm64 }
-          - { target: linux-amd64, os: ubuntu-latest, goos: linux, goarch: amd64 }
-          - { target: linux-arm64, os: ubuntu-latest, goos: linux, goarch: arm64 }
+          - { runner: macos-latest, platforms: 'darwin/arm64 darwin/amd64' }
+          - { runner: ubuntu-latest, platforms: 'windows/amd64 windows/arm64 linux/amd64 linux/arm64' }
     steps:
       - uses: actions/checkout@v7
         with:
@@ -101,11 +97,11 @@ jobs:
       - name: Build web frontend
         run: pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
       - name: Install server packaging tools
-        if: matrix.goos != 'darwin'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           packages=(zip)
-          if [[ "${{ matrix.goos }}" == "windows" ]]; then packages+=(nsis); fi
+          packages+=(nsis)
           sudo apt-get install -y "${packages[@]}"
       - name: Build server
         env:
@@ -113,17 +109,20 @@ jobs:
         run: |
           mkdir -p backend/web/dist backend/dist
           cp -R frontend/dist/. backend/web/dist/
-          extension=""
-          if [[ "${{ matrix.goos }}" == "windows" ]]; then extension=".exe"; fi
-          CGO_ENABLED=0 GOOS="${{ matrix.goos }}" GOARCH="${{ matrix.goarch }}" \
-            go -C backend build -trimpath -ldflags="-s -w" \
-            -o "dist/reqmocker$extension" ./cmd/server
-      - name: Package server archives and installers
-        run: bash scripts/package-server-release.sh "${{ matrix.goos }}" "${{ matrix.goarch }}" "${{ needs.prepare.outputs.version }}"
+          for platform in ${{ matrix.platforms }}; do
+            IFS=/ read -r goos goarch <<< "$platform"
+            extension=""
+            if [[ "$goos" == windows ]]; then extension=".exe"; fi
+            CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+              go -C backend build -trimpath -ldflags="-s -w" \
+              -o "dist/reqmocker-$goos-$goarch$extension" ./cmd/server
+            cp "dist/reqmocker-$goos-$goarch$extension" backend/dist/reqmocker$extension
+            bash scripts/package-server-release.sh "$goos" "$goarch" "${{ needs.prepare.outputs.version }}"
+          done
       - name: Upload portable archives for Docker
         uses: actions/upload-artifact@v7
         with:
-          name: reqmocker-${{ needs.prepare.outputs.version }}-${{ matrix.target }}
+          name: reqmocker-${{ needs.prepare.outputs.version }}-${{ matrix.runner }}
           path: |
             release/*.zip
             release/*.tar.gz
