@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, type ComponentProps, type UIEvent } from "react";
-import { Textarea } from "@mantine/core";
+import { Button, Textarea } from "@mantine/core";
+import { AlignLeft } from "lucide-react";
 import hljs from "highlight.js/lib/core";
 import json from "highlight.js/lib/languages/json";
 import xml from "highlight.js/lib/languages/xml";
 import "highlight.js/styles/github.css";
 import "./syntax-code.css";
+import { usePreferences } from "@/lib/preferences";
 
 export type BodySyntax = "json" | "xml" | "text";
 
@@ -48,9 +50,30 @@ export function SyntaxCode({
   );
 }
 
-type SyntaxTextareaProps = ComponentProps<typeof Textarea> & { syntax: Exclude<BodySyntax, "text"> };
+export function formatSyntaxText(value: string, syntax: Exclude<BodySyntax, "text">) {
+  if (syntax === "json") {
+    try { return JSON.stringify(JSON.parse(value), null, 2); } catch { return value; }
+  }
+  const tokens = value.trim().match(/<!--[^]*?-->|<!\[CDATA\[[^]*?\]\]>|<[^>]+>|[^<]+/g) ?? [];
+  let depth = 0;
+  const lines: string[] = [];
+  for (const token of tokens) {
+    const part = token.trim();
+    if (!part) continue;
+    if (/^<\//.test(part)) depth = Math.max(0, depth - 1);
+    lines.push(`${"  ".repeat(depth)}${part}`);
+    if (/^<[^!?/][^>]*>$/.test(part) && !/\/>$/.test(part)) depth += 1;
+  }
+  return lines.join("\n");
+}
 
-export function SyntaxTextarea({ syntax, value, onScroll, ...props }: SyntaxTextareaProps) {
+type SyntaxTextareaProps = ComponentProps<typeof Textarea> & {
+  syntax: Exclude<BodySyntax, "text">;
+  onFormat?: (value: string) => void;
+};
+
+export function SyntaxTextarea({ syntax, value, onScroll, onFormat, ...props }: SyntaxTextareaProps) {
+  const { t } = usePreferences();
   const highlightRef = useRef<HTMLPreElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
@@ -80,6 +103,13 @@ export function SyntaxTextarea({ syntax, value, onScroll, ...props }: SyntaxText
 
   return (
     <div className="syntax-editor-surface relative">
+      {onFormat && (
+        <div className="mb-1 flex justify-end">
+          <Button size="xs" variant="subtle" leftSection={<AlignLeft size={14} />} onClick={() => onFormat(formatSyntaxText(text, syntax))}>
+            {t("httpRequest.format")}
+          </Button>
+        </div>
+      )}
       <pre
         ref={highlightRef}
         aria-hidden="true"

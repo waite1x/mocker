@@ -90,6 +90,20 @@ func checkCondition(values []string, condition MatchCondition) bool {
 	if condition.Operator == "exists" {
 		return len(values) > 0
 	}
+	if condition.Operator == "not_exists" {
+		return len(values) == 0
+	}
+	if condition.Operator == "not_equals" || condition.Operator == "not_contains" {
+		for _, value := range values {
+			if condition.Operator == "not_equals" && value == condition.Value {
+				return false
+			}
+			if condition.Operator == "not_contains" && strings.Contains(value, condition.Value) {
+				return false
+			}
+		}
+		return len(values) > 0
+	}
 	for _, value := range values {
 		switch condition.Operator {
 		case "equals":
@@ -197,6 +211,46 @@ func stringValue(value any) string {
 		return fmt.Sprint(value)
 	}
 	return string(encoded)
+}
+
+var responseBodyPlaceholder = regexp.MustCompile(`\{\{\s*request\.body\.(.*?)\((json|xml)\)\s*\}\}|\{\{\s*request\.header\.([^{}]+?)\s*\}\}`)
+
+func renderResponseTemplate(template string, request MatchRequest) string {
+	var jsonBody, xmlBody any
+	var jsonParsed, xmlParsed bool
+	return responseBodyPlaceholder.ReplaceAllStringFunc(template, func(placeholder string) string {
+		parts := responseBodyPlaceholder.FindStringSubmatch(placeholder)
+		if len(parts) != 4 {
+			return placeholder
+		}
+		if parts[3] != "" {
+			for name, values := range request.Headers {
+				if strings.EqualFold(name, strings.TrimSpace(parts[3])) && len(values) > 0 {
+					return values[0]
+				}
+			}
+			return placeholder
+		}
+		var root any
+		if parts[2] == "json" {
+			if !jsonParsed {
+				_ = json.Unmarshal([]byte(request.BodyText), &jsonBody)
+				jsonParsed = true
+			}
+			root = jsonBody
+		} else {
+			if !xmlParsed {
+				xmlBody, _ = parseXML(request.BodyText)
+				xmlParsed = true
+			}
+			root = xmlBody
+		}
+		values := getValues(root, parts[1], parts[2] == "xml")
+		if len(values) == 0 {
+			return placeholder
+		}
+		return values[0]
+	})
 }
 
 type xmlNode struct {

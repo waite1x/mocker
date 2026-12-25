@@ -20,9 +20,12 @@ export function ConditionsEditor({
   const { t } = usePreferences();
   const operators: Array<{ value: MatchOperator; label: string }> = [
     { value: "equals", label: t("conditions.equals") },
+    { value: "not_equals", label: t("conditions.notEquals") },
     { value: "contains", label: t("conditions.contains") },
+    { value: "not_contains", label: t("conditions.notContains") },
     { value: "regex", label: t("conditions.matchesRegex") },
     { value: "exists", label: t("conditions.exists") },
+    { value: "not_exists", label: t("conditions.notExists") },
   ];
   function update(index: number, patch: Partial<MatchCondition>) {
     onChange(value.map((condition, i) => (i === index ? { ...condition, ...patch } : condition)));
@@ -73,7 +76,7 @@ export function ConditionsEditor({
                 placeholder={
                   condition.operator === "regex" ? t("conditions.regularExpression") : t("conditions.matchValue")
                 }
-                disabled={condition.operator === "exists"}
+                disabled={condition.operator === "exists" || condition.operator === "not_exists"}
                 value={condition.value ?? ""}
                 onChange={(event) => update(index, { value: event.target.value })}
               />

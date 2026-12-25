@@ -203,7 +203,7 @@ func (s *Server) runtime(c *gin.Context) {
 	} else if variant == nil {
 		c.JSON(status, gin.H{"error": "No mock API matched this request", "method": method, "path": mockPath})
 	} else {
-		responseBody := []byte(variant.ResponseBody)
+		responseBody := []byte(renderResponseTemplate(variant.ResponseBody, request))
 		for key, value := range variant.ResponseHeaders {
 			c.Header(key, value)
 		}

@@ -820,11 +820,11 @@ func (input *VariantInput) Validate() error {
 				return validationFailure("conditions", "Condition keys must contain 1 to 500 characters")
 			}
 			switch condition.Operator {
-			case "equals", "contains", "regex", "exists":
+			case "equals", "not_equals", "contains", "not_contains", "regex", "exists", "not_exists":
 			default:
 				return validationFailure("conditions", "Unsupported condition operator")
 			}
-			if condition.Operator != "exists" && utf8.RuneCountInString(condition.Value) > 2000 {
+			if condition.Operator != "exists" && condition.Operator != "not_exists" && utf8.RuneCountInString(condition.Value) > 2000 {
 				return validationFailure("conditions", "Condition values must be at most 2000 characters")
 			}
 			if condition.Operator == "regex" {

@@ -49,12 +49,23 @@ function getValues(root: unknown, rawPath: string): unknown[] {
 
 function checkCondition(values: unknown[], condition: { operator: string; value?: string }) {
   if (condition.operator === "exists") return values.some((value) => value !== undefined && value !== null);
+  if (condition.operator === "not_exists") return values.every((value) => value === undefined || value === null);
   if (!values.length) return false;
+  if (condition.operator === "not_equals" || condition.operator === "not_contains") {
+    const present = values.filter((value) => value !== undefined && value !== null);
+    if (!present.length) return false;
+    return present.every((value) => {
+      const actual = typeof value === "string" ? value : JSON.stringify(value);
+      return condition.operator === "not_equals" ? actual !== (condition.value ?? "") : !actual.includes(condition.value ?? "");
+    });
+  }
   return values.filter((value) => value !== undefined && value !== null).some((value) => {
     const actual = typeof value === "string" ? value : JSON.stringify(value);
     const expected = condition.value ?? "";
     if (condition.operator === "equals") return actual === expected;
+    if (condition.operator === "not_equals") return actual !== expected;
     if (condition.operator === "contains") return actual.includes(expected);
+    if (condition.operator === "not_contains") return !actual.includes(expected);
     if (condition.operator === "regex") { try { return new RegExp(expected).test(actual); } catch { return false; } }
     return false;
   });

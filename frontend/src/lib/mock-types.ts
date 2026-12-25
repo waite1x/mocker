@@ -1,5 +1,5 @@
 export type HttpMethod = "ANY" | "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
-export type MatchOperator = "equals" | "contains" | "exists" | "regex";
+export type MatchOperator = "equals" | "not_equals" | "contains" | "not_contains" | "exists" | "not_exists" | "regex";
 export type MatchCondition = { key: string; operator: MatchOperator; value?: string };
 export type ResponseType = "json" | "xml" | "text" | "file" | "empty";
 

@@ -332,8 +332,8 @@ func conditionFields(label string, initial []mockapi.MatchCondition, match bool)
 			ui.Row().Style(layout.Width(layout.Fill), layout.Gap(6), layout.Align(layout.Center)).Children(func() {
 				ui.TextInput(item.key).Placeholder(label+tr("字段")).Style(layout.Width(0), layout.Grow(1))
 				if match {
-					ui.SelectNamed(item.operator, []string{"equals", "contains", "regex", "exists"}, func(value string) string {
-						return map[string]string{"equals": tr("等于"), "contains": tr("包含"), "regex": tr("正则匹配"), "exists": tr("存在")}[value]
+				ui.SelectNamed(item.operator, []string{"equals", "not_equals", "contains", "not_contains", "regex", "exists", "not_exists"}, func(value string) string {
+					return map[string]string{"equals": tr("等于"), "not_equals": tr("不等于"), "contains": tr("包含"), "not_contains": tr("不包含"), "regex": tr("正则匹配"), "exists": tr("存在"), "not_exists": tr("不存在")}[value]
 					}).Style(layout.Width(105))
 				}
 				ui.TextInput(item.value).Placeholder(label+tr("值")).Style(layout.Width(0), layout.Grow(1)).Disabled(func() bool { return item.operator.Get() == "exists" })
@@ -348,7 +348,7 @@ func conditionFields(label string, initial []mockapi.MatchCondition, match bool)
 		result := make([]mockapi.MatchCondition, 0, len(rows))
 		for _, item := range rows {
 			condition := mockapi.MatchCondition{Key: strings.TrimSpace(item.key.Get()), Operator: item.operator.Get(), Value: item.value.Get()}
-			if condition.Operator == "exists" {
+			if condition.Operator == "exists" || condition.Operator == "not_exists" {
 				condition.Value = ""
 			}
 			result = append(result, condition)

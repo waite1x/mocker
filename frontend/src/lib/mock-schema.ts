@@ -3,10 +3,10 @@ import { XMLValidator } from "fast-xml-parser";
 
 const condition = z.object({
   key: z.string().trim().min(1, "匹配路径不能为空").max(500),
-  operator: z.enum(["equals", "contains", "exists", "regex"]),
+  operator: z.enum(["equals", "not_equals", "contains", "not_contains", "exists", "not_exists", "regex"]),
   value: z.string().max(2000).optional(),
 }).superRefine((item, context) => {
-  if (item.operator !== "exists" && item.value === undefined) context.addIssue({ code: "custom", path: ["value"], message: "此匹配方式需要填写匹配值" });
+  if (item.operator !== "exists" && item.operator !== "not_exists" && item.value === undefined) context.addIssue({ code: "custom", path: ["value"], message: "此匹配方式需要填写匹配值" });
 });
 
 export const endpointSchema = z.object({

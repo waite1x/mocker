@@ -996,12 +996,16 @@ function VariableTextarea({
   variables,
   missingVariableLabel,
   syntax,
+  onFormat,
   ...props
-}: ComponentProps<typeof Textarea> & Variables & { syntax?: Exclude<BodySyntax, "text"> }) {
+}: ComponentProps<typeof Textarea> & Variables & {
+  syntax?: Exclude<BodySyntax, "text">;
+  onFormat?: (formatted: string) => void;
+}) {
   return (
     <VariableHint content={variableFieldHint(props.value, variables, missingVariableLabel).title}>
       {syntax ? (
-        <SyntaxTextarea resize="vertical" {...props} syntax={syntax} />
+        <SyntaxTextarea resize="vertical" {...props} syntax={syntax} onFormat={onFormat} />
       ) : (
         <Textarea resize="vertical" {...props} />
       )}
@@ -3087,6 +3091,7 @@ function ProjectRequestWorkspace() {
                             missingVariableLabel={missingVariableLabel}
                             value={draft.body}
                             onChange={(event) => updateDraft({ body: event.target.value })}
+                            onFormat={(formatted) => updateDraft({ body: formatted })}
                             placeholder={
                               draft.bodyMode === "json"
                                 ? '{\n  "name": "example"\n}'
