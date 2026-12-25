@@ -1,4 +1,4 @@
-import { useRef, type ComponentProps, type UIEvent } from "react";
+import { useLayoutEffect, useRef, type ComponentProps, type UIEvent } from "react";
 import { Textarea } from "@mantine/core";
 import hljs from "highlight.js/lib/core";
 import json from "highlight.js/lib/languages/json";
@@ -52,6 +52,23 @@ type SyntaxTextareaProps = ComponentProps<typeof Textarea> & { syntax: Exclude<B
 
 export function SyntaxTextarea({ syntax, value, onScroll, ...props }: SyntaxTextareaProps) {
   const highlightRef = useRef<HTMLPreElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    const layer = highlightRef.current;
+    if (!input || !layer) return;
+    // Match the editable viewport even when a scrollbar takes up space.
+    const align = () => {
+      layer.style.width = `${input.clientWidth}px`;
+      layer.style.height = `${input.clientHeight}px`;
+      layer.scrollTop = input.scrollTop;
+      layer.scrollLeft = input.scrollLeft;
+    };
+    align();
+    const observer = new ResizeObserver(align);
+    observer.observe(input);
+    return () => observer.disconnect();
+  }, []);
   const text = typeof value === "string" ? value : String(value ?? "");
   function syncScroll(event: UIEvent<HTMLTextAreaElement>) {
     if (highlightRef.current) {
@@ -66,13 +83,14 @@ export function SyntaxTextarea({ syntax, value, onScroll, ...props }: SyntaxText
       <pre
         ref={highlightRef}
         aria-hidden="true"
-        className="pointer-events-none absolute inset-px z-0 m-0 overflow-hidden whitespace-pre-wrap break-words rounded bg-transparent px-3 py-2 font-mono text-xs leading-6"
+        className="pointer-events-none absolute top-px left-px z-0 m-0 select-none overflow-hidden rounded bg-transparent"
       >
         <SyntaxMarkup value={text} syntax={syntax} />
         {text.endsWith("\n") ? " " : null}
       </pre>
       <Textarea
         {...props}
+        ref={inputRef}
         value={value}
         onScroll={syncScroll}
         className={`relative z-10 ${props.className ?? ""}`}
@@ -82,10 +100,6 @@ export function SyntaxTextarea({ syntax, value, onScroll, ...props }: SyntaxText
             WebkitTextFillColor: "transparent",
             caretColor: "var(--mantine-color-text)",
             backgroundColor: "transparent",
-            fontFamily: "monospace",
-            fontSize: "12px",
-            lineHeight: "24px",
-            padding: "8px 12px",
           },
         }}
       />

@@ -9,6 +9,29 @@
   background-color: #ffffff;
 }
 
+.syntax-editor-surface > pre,
+.syntax-editor-surface textarea {
+  box-sizing: border-box;
+  font: 12px/24px var(--font-mono, monospace);
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  tab-size: 4;
+}
+
+.syntax-editor-surface .syntax-highlight,
+.syntax-editor-surface .syntax-highlight span {
+  font: inherit;
+  font-variant-ligatures: none;
+}
+
+.syntax-editor-surface textarea::selection {
+  color: transparent;
+  background-color: rgb(66 153 255 / 35%);
+}
+
 .syntax-highlight.hljs {
   display: inline;
   padding: 0;
