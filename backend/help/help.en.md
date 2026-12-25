@@ -6,7 +6,7 @@ Use the Mock Server sidebar to create, switch or rename a project. Click **ID** 
 
 ## Creating a Mock API
 
-Each Mock API is identified by a unique HTTP method and path. Paths support literal segments, `:parameters`, `*` for one segment, and `**` for multiple segments. For example, `/users/:id` matches `/users/42`.
+Mock APIs can share an HTTP method and path. Matching checks endpoints in creation order and returns the first enabled response whose conditions match. Paths support literal segments, `:parameters`, `*` for one segment, and `**` for multiple segments. For example, `/users/:id` matches `/users/42`.
 
 An API can have multiple response variants. Variants are checked in list order. Every query, header, and body condition in a variant must match. A variant without conditions can serve as the default response.
 

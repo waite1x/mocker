@@ -1,10 +1,18 @@
+import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Activity, Braces, Server, Send, Layers as Layers3, CircleHelp as HelpIcon } from "lucide-react";
 import { Check, Globe, Languages, Monitor, Moon, Settings2, Sun } from "lucide-react";
 import { mockServicePath } from "@/lib/utils";
 import { LocalDownloads } from "@/components/local-downloads";
 import { useDisclosure } from "@mantine/hooks";
-import { themeOptions, usePreferences, type Theme } from "@/lib/preferences";
+import {
+  defaultPrimaryColor,
+  normalizeThemeColor,
+  themeColorPresets,
+  themeOptions,
+  usePreferences,
+  type Theme,
+} from "@/lib/preferences";
 import { locales } from "@/i18n";
 import {
   AppShell as Shell,
@@ -20,13 +28,26 @@ import {
   Container,
   Box,
   Select,
+  ColorInput,
 } from "@mantine/core";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const { locale, setLocale, theme, setTheme, t, projects, activeProjectId, setActiveProjectId } = usePreferences();
+  const {
+    locale,
+    setLocale,
+    theme,
+    setTheme,
+    primaryColor,
+    setPrimaryColor,
+    t,
+    projects,
+    activeProjectId,
+    setActiveProjectId,
+  } = usePreferences();
   const [opened, menu] = useDisclosure();
+  const [themeColorDraft, setThemeColorDraft] = useState(primaryColor);
   const httpWorkspace = pathname.startsWith("/http");
   const requestsWorkspace = pathname.startsWith("/requests");
   const endpoint = mockServicePath(activeProjectId);
@@ -44,6 +65,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { href: "/mocks", label: t("common.manageApis"), icon: Braces },
     { href: "/requests", label: t("common.requestLogs"), icon: Activity },
   ];
+
+  function changeThemeColor(value: string) {
+    setThemeColorDraft(value);
+    if (normalizeThemeColor(value)) setPrimaryColor(value);
+  }
+
   const navItems = [
     { href: "/projects", label: t("projects.title"), icon: Layers3 },
     {
@@ -110,6 +137,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ))}
               </Menu.Dropdown>
             </Menu>
+            <ColorInput
+              size="sm"
+              w={{ base: 104, sm: 148 }}
+              aria-label={t("app.themeColor")}
+              title={t("app.themeColor")}
+              placeholder={defaultPrimaryColor}
+              value={themeColorDraft}
+              onChange={changeThemeColor}
+              format="hex"
+              swatches={themeColorPresets}
+              swatchesPerRow={6}
+              closeOnColorSwatchClick
+              withEyeDropper={false}
+              popoverProps={{ withinPortal: true }}
+            />
             <Menu position="bottom-end" width={180}>
               <Menu.Target>
                 <ActionIcon variant="subtle" color="gray" size="lg" aria-label={t("app.theme")}>

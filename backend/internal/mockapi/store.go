@@ -69,7 +69,7 @@ func (s *Store) initialize() error {
 	statements := []string{
 		`PRAGMA foreign_keys = ON`,
 		`PRAGMA busy_timeout = 5000`,
-		`CREATE TABLE IF NOT EXISTS mock_endpoints (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, method TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(project_id, method, path))`,
+		`CREATE TABLE IF NOT EXISTS mock_endpoints (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, method TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_mock_endpoints_order ON mock_endpoints(created_at ASC)`,
 		`CREATE TABLE IF NOT EXISTS mock_folders (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', parent_id TEXT REFERENCES mock_folders(id) ON DELETE SET NULL, name TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`,
 		`CREATE INDEX IF NOT EXISTS idx_mock_folders_parent ON mock_folders(parent_id,name)`,
@@ -836,10 +836,7 @@ func (s *Store) CopyEndpoint(sourceID, name string) (Endpoint, bool, error) {
 		source.FolderID = &folderID.String
 	}
 
-	path, err := uniqueCopiedEndpointPath(tx, s.projectID, source.Method, source.Path)
-	if err != nil {
-		return Endpoint{}, false, err
-	}
+	path := source.Path
 	now, endpointID := nowString(), uuid.NewString()
 	if _, err := tx.Exec(`INSERT INTO mock_endpoints(project_id,id,name,description,enabled,method,path,folder_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
 		s.projectID, endpointID, name, source.Description, source.Enabled, source.Method, path, nullableID(source.FolderID), now, now); err != nil {
@@ -970,29 +967,6 @@ func (s *Store) CopyEndpoint(sourceID, name string) (Endpoint, bool, error) {
 		VariantCount: len(variants), EnabledVariantCount: enabledVariants,
 		CreatedAt: mustTime(now), UpdatedAt: mustTime(now),
 	}, true, nil
-}
-
-func uniqueCopiedEndpointPath(tx *sql.Tx, projectID, method, sourcePath string) (string, error) {
-	for index := 1; index <= 10000; index++ {
-		suffix := "-copy"
-		if index > 1 {
-			suffix = fmt.Sprintf("-copy-%d", index)
-		}
-		base := []rune(sourcePath)
-		maxBaseLength := 500 - len([]rune(suffix))
-		if len(base) > maxBaseLength {
-			base = base[:maxBaseLength]
-		}
-		path := normalizeEndpointPath(string(base) + suffix)
-		var exists int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM mock_endpoints WHERE project_id=? AND method=? AND path=?`, projectID, method, path).Scan(&exists); err != nil {
-			return "", err
-		}
-		if exists == 0 {
-			return path, nil
-		}
-	}
-	return "", errors.New("could not generate a unique endpoint path")
 }
 
 func (s *Store) UpdateEndpoint(id string, input EndpointInput) (Endpoint, bool, error) {

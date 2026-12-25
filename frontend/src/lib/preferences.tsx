@@ -1,16 +1,36 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import i18n, { locales, type Locale } from "@/i18n";
-import { Center, createTheme, Loader, MantineProvider, NavLink } from "@mantine/core";
+import { Center, createTheme, Loader, MantineProvider, NavLink, type MantineColorsTuple } from "@mantine/core";
 import { api } from "@/lib/client-api";
+import { readBrowserStorage, writeBrowserStorage } from "@/lib/browser-storage";
 
 export type { Locale } from "@/i18n";
 export const themeOptions = ["light", "dark", "system"] as const;
 export type Theme = (typeof themeOptions)[number];
 
+const primaryColorStorageKey = "reqmocker:primary-color";
+export const defaultPrimaryColor = "#228be6";
+export const themeColorPresets = [
+  "#228be6",
+  "#15aabf",
+  "#12b886",
+  "#40c057",
+  "#82c91e",
+  "#fab005",
+  "#fd7e14",
+  "#fa5252",
+  "#e64980",
+  "#be4bdb",
+  "#7950f2",
+  "#495057",
+];
+
 type ThemePreferences = {
   theme: Theme;
   setTheme: (theme: Theme) => void;
+  primaryColor: string;
+  setPrimaryColor: (color: string) => void;
   settings: Record<string, string>;
   saveSetting: (key: string, value: string) => void;
   activeProjectId: string;
@@ -23,27 +43,69 @@ type ColorScheme = "light" | "dark" | "auto";
 
 const colorSchemeManager = {
   get: (defaultValue: ColorScheme) => defaultValue,
-  set: (_value: ColorScheme) => undefined,
-  subscribe: (_onUpdate: (value: ColorScheme) => void) => undefined,
+  set: () => undefined,
+  subscribe: () => undefined,
   unsubscribe: () => undefined,
   clear: () => undefined,
 };
 
-const appTheme = createTheme({
-  components: {
-    NavLink: NavLink.extend({
-      styles: { root: { borderRadius: "var(--mantine-radius-default)" } },
-    }),
-  },
-  primaryColor: "blue",
-  primaryShade: { light: 4, dark: 5 },
-  autoContrast: true,
-});
+export function normalizeThemeColor(value: string) {
+  const match = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+  if (!match) return null;
+  const hex = match[1].length === 3
+    ? match[1].split("").map((character) => character.repeat(2)).join("")
+    : match[1];
+  return `#${hex.toLowerCase()}`;
+}
+
+function mixHex(base: string, target: [number, number, number], amount: number) {
+  const channels = [1, 3, 5].map((offset) => Number.parseInt(base.slice(offset, offset + 2), 16));
+  return `#${channels
+    .map((channel, index) => Math.round(channel + (target[index] - channel) * amount).toString(16).padStart(2, "0"))
+    .join("")}`;
+}
+
+function createPrimaryPalette(color: string): MantineColorsTuple {
+  const white: [number, number, number] = [255, 255, 255];
+  const black: [number, number, number] = [0, 0, 0];
+  return [
+    mixHex(color, white, 0.92),
+    mixHex(color, white, 0.82),
+    mixHex(color, white, 0.68),
+    mixHex(color, white, 0.48),
+    mixHex(color, white, 0.24),
+    color,
+    mixHex(color, black, 0.14),
+    mixHex(color, black, 0.28),
+    mixHex(color, black, 0.42),
+    mixHex(color, black, 0.56),
+  ];
+}
+
+function createAppTheme(primaryColor: string) {
+  return createTheme({
+    components: {
+      NavLink: NavLink.extend({
+        styles: { root: { borderRadius: "var(--mantine-radius-default)" } },
+      }),
+    },
+    colors: {
+      appPrimary: createPrimaryPalette(primaryColor),
+    },
+    primaryColor: "appPrimary",
+    primaryShade: 5,
+    autoContrast: true,
+  });
+}
 
 const ThemeContext = createContext<ThemePreferences | null>(null);
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>("light");
+  const [primaryColor, setPrimaryColorState] = useState(() => {
+    const stored = readBrowserStorage<unknown>(primaryColorStorageKey, defaultPrimaryColor);
+    return typeof stored === "string" ? normalizeThemeColor(stored) ?? defaultPrimaryColor : defaultPrimaryColor;
+  });
   const [settings, setSettings] = useState<Record<string, string>>({});
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [projectsLoaded, setProjectsLoaded] = useState(false);
@@ -104,6 +166,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     saveSetting("theme", nextTheme);
   }, [saveSetting]);
 
+  const setPrimaryColor = useCallback((color: string) => {
+    const normalized = normalizeThemeColor(color);
+    if (!normalized) return;
+    setPrimaryColorState(normalized);
+    writeBrowserStorage(primaryColorStorageKey, normalized);
+  }, []);
+
   const activeProjectId = settings["active-project"] ?? settings["mock-active-project"] ?? settings["http-active-project"] ?? "";
   const setActiveProjectId = useCallback((id: string) => {
     setSettings((current) => ({ ...current, "active-project": id }));
@@ -131,6 +200,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     () => ({
       theme,
       setTheme,
+      primaryColor,
+      setPrimaryColor,
       settings,
       saveSetting,
       activeProjectId,
@@ -138,10 +209,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       projects,
       setProjects,
     }),
-    [theme, setTheme, settings, saveSetting, activeProjectId, setActiveProjectId, projects],
+    [theme, setTheme, primaryColor, setPrimaryColor, settings, saveSetting, activeProjectId, setActiveProjectId, projects],
   );
 
   const resolvedTheme = theme === "system" ? (systemDark ? "dark" : "light") : theme;
+  const appTheme = useMemo(() => createAppTheme(primaryColor), [primaryColor]);
   return (
     <MantineProvider
       theme={appTheme}

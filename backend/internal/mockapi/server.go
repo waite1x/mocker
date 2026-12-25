@@ -869,7 +869,7 @@ func writeFailure(c *gin.Context, err error) {
 
 func writeStoreError(c *gin.Context, err error) {
 	if strings.Contains(strings.ToLower(err.Error()), "unique constraint") {
-		c.JSON(409, gin.H{"error": "An endpoint with this method and path already exists"})
+		c.JSON(409, gin.H{"error": "A conflicting record already exists"})
 		return
 	}
 	c.JSON(500, gin.H{"error": "Database operation failed"})

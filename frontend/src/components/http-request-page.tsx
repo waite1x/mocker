@@ -20,9 +20,15 @@ import {
   Modal,
   Stack,
   Splitter,
+  Pagination,
   Box,
   ActionIcon,
   Input,
+  Paper,
+  ScrollArea,
+  SimpleGrid,
+  Tooltip,
+  UnstyledButton,
 } from "@mantine/core";
 import { toast } from "@/components/toast";
 import {
@@ -60,14 +66,17 @@ import {
   Trash2,
   Library,
   Folder,
+  RotateCcw,
+  Search,
   X,
 } from "lucide-react";
 import { api } from "@/lib/client-api";
 import { extractPathParameterNames, resolvePathParameters } from "@/lib/http-path-params";
-import { httpMethodBadge } from "@/lib/http-method-badge";
+import { readBrowserStorage, writeBrowserStorage } from "@/lib/browser-storage";
 import { usePreferences } from "@/lib/preferences";
 import { SyntaxCode, SyntaxTextarea, type BodySyntax } from "@/components/syntax-code";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
+import { HttpMethodText } from "@/components/http-method-text";
 import type { OpenApiImportSource } from "@/lib/openapi-import";
 
 type Pair = {
@@ -243,7 +252,6 @@ function applyImportResult(
 }
 
 type Environment = { id: string; name: string; variables: Pair[]; sendLocation?: "browser" | "server" };
-type Project = { id: string; name: string };
 type ResponseData = {
   status: number;
   statusText: string;
@@ -254,7 +262,31 @@ type ResponseData = {
   truncated: boolean;
   finalUrl: string;
 };
-type HistoryEntry = { id: string; request: Draft; response: ResponseData; createdAt: string };
+type RequestExecutionSnapshot = {
+  sendLocation: "browser" | "server";
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string;
+  bodyMode: Draft["bodyMode"];
+  bodyBase64: string;
+  bodyContentType: string;
+  formData: Array<{
+    key: string;
+    value: string;
+    isFile: boolean;
+    fileName: string;
+    fileContentType: string;
+    fileBase64: string;
+  }>;
+};
+type HistoryEntry = {
+  id: string;
+  request: Draft;
+  execution?: RequestExecutionSnapshot;
+  response: ResponseData;
+  createdAt: string;
+};
 type RequestTab = {
   id: string;
   request: Draft;
@@ -309,33 +341,10 @@ type PostmanAuth = NonNullable<NonNullable<ImportedItem["request"]>["auth"]>;
 type PostmanNode = { name: string; item?: PostmanNode[]; request?: unknown };
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"];
-function methodBadge(method: string) {
-  const badge = httpMethodBadge(method);
-  return (
-    <span
-      aria-label={badge.fullLabel}
-      title={badge.fullLabel}
-      style={{
-        width: 36,
-        height: 20,
-        flex: "0 0 36px",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        textAlign: "center",
-        color: badge.color,
-        fontFamily: "inherit",
-        fontSize: "var(--mantine-font-size-xs)",
-        fontWeight: 700,
-        lineHeight: 1,
-        whiteSpace: "nowrap",
-        boxSizing: "border-box",
-      }}
-    >
-      {badge.label}
-    </span>
-  );
-}
+const historyPageSize = 20;
+const historyStatusFilters = ["all", "2xx", "3xx", "4xx", "5xx"] as const;
+type HistoryStatusFilter = (typeof historyStatusFilters)[number];
+type HistoryTimeFilter = "all" | "hour" | "today" | "week" | "month";
 const commonHeaders = [
   "Accept",
   "Accept-CH",
@@ -506,6 +515,14 @@ function createHttpRequestLabels(t: ReturnType<typeof usePreferences>["t"]): Lab
     newCollection: t("httpRequest.newCollection"),
     emptyCollections: t("httpRequest.emptyCollections"),
     emptyHistory: t("httpRequest.emptyHistory"),
+    noMatchingHistory: t("httpRequest.noMatchingHistory"),
+    searchHistory: t("httpRequest.searchHistory"),
+    resetHistoryFilters: t("httpRequest.resetHistoryFilters"),
+    allTime: t("httpRequest.allTime"),
+    lastHour: t("httpRequest.lastHour"),
+    today: t("httpRequest.today"),
+    last7Days: t("httpRequest.last7Days"),
+    last30Days: t("httpRequest.last30Days"),
     emptyRows: t("httpRequest.emptyRows"),
     method: t("httpRequest.method"),
     customMethod: t("httpRequest.customMethod"),
@@ -1313,15 +1330,17 @@ function ProjectLayout({ children }: { children: (projectId: string) => React.Re
 export function HttpRequestPage() {
   return (
     <ProjectLayout>
-      {(projectId) => <ProjectRequestWorkspace key={projectId} />}
+      {(projectId) => <ProjectRequestWorkspace key={projectId} projectId={projectId} />}
     </ProjectLayout>
   );
 }
 
-function ProjectRequestWorkspace() {
+function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   const { locale, t } = usePreferences();
   const navigate = useNavigate();
   const projectData = useProjectData();
+  const tabsStorageKey = `reqmocker:http:${projectId}:tabs`;
+  const activeTabStorageKey = `reqmocker:http:${projectId}:active-tab`;
   const text = createHttpRequestLabels(t);
   const environmentLabel = text.environment;
   const requestNameLabel = text.requestName;
@@ -1350,12 +1369,18 @@ function ProjectRequestWorkspace() {
       .read<HistoryEntry[]>("history", [])
       .map((entry) => ({ ...entry, request: normalizeDraft(entry.request) })),
   );
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyMethodFilter, setHistoryMethodFilter] = useState("all");
+  const [historyStatusFilter, setHistoryStatusFilter] = useState<HistoryStatusFilter>("all");
+  const [historyTimeFilter, setHistoryTimeFilter] = useState<HistoryTimeFilter>("all");
   const [tabs, setTabs] = useState<RequestTab[]>(() =>
     uniqueRequestTabs(
-      projectData
-        .read<RequestTab[]>("tabs", [])
-        .map((tab) => ({ ...tab, request: normalizeDraft(tab.request) })),
-      projectData.read("active-tab", ""),
+      readBrowserStorage<RequestTab[]>(tabsStorageKey, []).map((tab) => ({
+        ...tab,
+        request: normalizeDraft(tab.request),
+      })),
+      readBrowserStorage(activeTabStorageKey, ""),
     ),
   );
   const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLDivElement>();
@@ -1363,7 +1388,7 @@ function ProjectRequestWorkspace() {
   const [binaryFiles, setBinaryFiles] = useState<Record<string, File>>({});
   const [formFiles, setFormFiles] = useState<Record<string, File[]>>({});
   const requestControllerRef = useRef<AbortController | null>(null);
-  const [activeTabId, setActiveTabId] = useState(() => projectData.read("active-tab", ""));
+  const [activeTabId, setActiveTabId] = useState(() => readBrowserStorage(activeTabStorageKey, ""));
   const [section, setSection] = useState<"params" | "headers" | "auth" | "body">("params");
   const [responseSection, setResponseSection] = useState<"body" | "headers">("body");
   const [responseMode, setResponseMode] = useState<"pretty" | "raw">("pretty");
@@ -1446,11 +1471,80 @@ function ProjectRequestWorkspace() {
       ),
     [activeEnvironment],
   );
+  const observedHistoryMethods = Array.from(
+    new Set(history.map((entry) => entry.request.method.toUpperCase())),
+  ).sort((left, right) => {
+    const leftIndex = methods.indexOf(left);
+    const rightIndex = methods.indexOf(right);
+    if (leftIndex >= 0 && rightIndex >= 0) return leftIndex - rightIndex;
+    if (leftIndex >= 0) return -1;
+    if (rightIndex >= 0) return 1;
+    return left.localeCompare(right);
+  });
+  const historyMethodOptions = [
+    { value: "all", label: t("common.allMethods") },
+    ...observedHistoryMethods.map((method) => ({ value: method, label: method })),
+  ];
+  const historyStatusOptions = historyStatusFilters.map((value) => ({
+    value,
+    label: value === "all" ? t("common.allStatuses") : value,
+  }));
+  const historyTimeOptions = [
+    { value: "all", label: text.allTime },
+    { value: "hour", label: text.lastHour },
+    { value: "today", label: text.today },
+    { value: "week", label: text.last7Days },
+    { value: "month", label: text.last30Days },
+  ];
+  const historyFiltersActive =
+    historySearch.trim() !== "" ||
+    historyMethodFilter !== "all" ||
+    historyStatusFilter !== "all" ||
+    historyTimeFilter !== "all";
+  const filteredHistory = useMemo(() => {
+    const query = historySearch.trim().toLowerCase();
+    const now = new Date();
+    let cutoff: number | undefined;
+    if (historyTimeFilter === "hour") cutoff = now.getTime() - 60 * 60 * 1000;
+    if (historyTimeFilter === "today") {
+      cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    }
+    if (historyTimeFilter === "week") cutoff = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+    if (historyTimeFilter === "month") cutoff = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+
+    return history.filter((entry) => {
+      const method = entry.request.method.toUpperCase();
+      if (historyMethodFilter !== "all" && method !== historyMethodFilter) return false;
+      if (historyStatusFilter !== "all" && `${Math.floor(entry.response.status / 100)}xx` !== historyStatusFilter) {
+        return false;
+      }
+      if (cutoff !== undefined) {
+        const createdAt = Date.parse(entry.createdAt);
+        if (!Number.isFinite(createdAt) || createdAt < cutoff) return false;
+      }
+      if (!query) return true;
+      return [
+        entry.request.name,
+        entry.request.url,
+        entry.request.description,
+        method,
+        String(entry.response.status),
+        entry.response.statusText,
+        entry.response.finalUrl,
+      ].some((value) => value?.toLowerCase().includes(query));
+    });
+  }, [
+    history,
+    historyMethodFilter,
+    historySearch,
+    historyStatusFilter,
+    historyTimeFilter,
+  ]);
 
   useEffect(() => {
-    projectData.write("tabs", tabs);
-    projectData.write("active-tab", activeTabId);
-  }, [tabs, activeTabId, projectData.write]);
+    writeBrowserStorage(tabsStorageKey, tabs);
+    writeBrowserStorage(activeTabStorageKey, activeTabId);
+  }, [tabs, activeTabId, tabsStorageKey, activeTabStorageKey]);
 
   function persistCollections(next: Collection[]) {
     setCollections(next);
@@ -1459,6 +1553,13 @@ function ProjectRequestWorkspace() {
   function persistHistory(next: HistoryEntry[]) {
     setHistory(next);
     projectData.write("history", next);
+  }
+  function resetHistoryFilters() {
+    setHistorySearch("");
+    setHistoryMethodFilter("all");
+    setHistoryStatusFilter("all");
+    setHistoryTimeFilter("all");
+    setHistoryPage(1);
   }
   function updateDraft(update: Partial<Draft>) {
     if (!activeTab) return;
@@ -1668,7 +1769,7 @@ function ProjectRequestWorkspace() {
       <Branch
         key={request.id}
         label={request.name}
-        icon={methodBadge(request.method)}
+        icon={<HttpMethodText method={request.method} />}
         iconGap={2}
         dropPosition={treeDropIndicator?.key === `request:${request.id}` ? treeDropIndicator.position : undefined}
         title={`${request.method} ${request.url}`}
@@ -2336,11 +2437,16 @@ function ProjectRequestWorkspace() {
       }
       const entry: HistoryEntry = {
         id: makeId(),
-        request: requestDraft,
-        response: result,
+        request: JSON.parse(JSON.stringify(requestDraft)) as Draft,
+        execution: JSON.parse(JSON.stringify({
+          ...executionInput,
+          sendLocation: activeEnvironment?.sendLocation ?? "server",
+        })) as RequestExecutionSnapshot,
+        response: JSON.parse(JSON.stringify(result)) as ResponseData,
         createdAt: new Date().toISOString(),
       };
       persistHistory([entry, ...history].slice(0, 100));
+      setHistoryPage(1);
       setTabs((current) => current.map((tab) => (tab.id === activeTab?.id ? { ...tab, response: result } : tab)));
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "AbortError"))
@@ -2518,6 +2624,7 @@ function ProjectRequestWorkspace() {
               title={text.remove}
               onClick={() => {
                 persistHistory([]);
+                setHistoryPage(1);
               }}
               disabled={!history.length}
             >
@@ -2610,25 +2717,134 @@ function ProjectRequestWorkspace() {
             {!collections.length && <p className="px-2 py-4 text-xs ">{text.emptyCollections}</p>}
           </div>
         ) : (
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            {history.map((entry) => (
-              <Button
-                key={entry.id}
-                variant="subtle"
-                className="mb-1 flex w-full items-start justify-start gap-2"
-                onClick={() => openHistory(entry)}
-              >
-                <span className="w-12 shrink-0 font-mono text-[10px] font-bold">{entry.request.method}</span>
-                <span className="min-w-0 flex-1 text-left">
-                  <span className="block truncate text-xs">{entry.request.url}</span>
-                  <span className="mt-1 block text-[10px]">
-                    {entry.response.status} · {new Date(entry.createdAt).toLocaleString(locale)}
-                  </span>
-                </span>
-              </Button>
-            ))}
-            {!history.length && <p className="px-2 py-4 text-xs">{text.emptyHistory}</p>}
-          </div>
+          <Stack flex={1} miw={0} mih={0} p="xs" gap="xs">
+            <Stack gap="xs">
+              <TextInput
+                size="xs"
+                placeholder={text.searchHistory}
+                leftSection={<Search size={14} />}
+                value={historySearch}
+                onChange={(event) => {
+                  setHistorySearch(event.target.value);
+                  setHistoryPage(1);
+                }}
+              />
+              <SimpleGrid cols={2} spacing="xs">
+                <Select
+                  size="xs"
+                  w="100%"
+                  aria-label={text.method}
+                  value={historyMethodFilter}
+                  data={historyMethodOptions}
+                  allowDeselect={false}
+                  onChange={(value) => {
+                    setHistoryMethodFilter(value ?? "all");
+                    setHistoryPage(1);
+                  }}
+                  comboboxProps={{ withinPortal: true }}
+                />
+                <Select
+                  size="xs"
+                  w="100%"
+                  aria-label={text.status}
+                  value={historyStatusFilter}
+                  data={historyStatusOptions}
+                  allowDeselect={false}
+                  onChange={(value) => {
+                    setHistoryStatusFilter((value as HistoryStatusFilter | null) ?? "all");
+                    setHistoryPage(1);
+                  }}
+                  comboboxProps={{ withinPortal: true }}
+                />
+              </SimpleGrid>
+              <Group gap="xs" wrap="nowrap">
+                <Select
+                  size="xs"
+                  flex={1}
+                  miw={0}
+                  aria-label={text.time}
+                  value={historyTimeFilter}
+                  data={historyTimeOptions}
+                  allowDeselect={false}
+                  onChange={(value) => {
+                    setHistoryTimeFilter((value as HistoryTimeFilter | null) ?? "all");
+                    setHistoryPage(1);
+                  }}
+                  comboboxProps={{ withinPortal: true }}
+                />
+                {historyFiltersActive && (
+                  <Tooltip label={text.resetHistoryFilters}>
+                    <ActionIcon
+                      variant="light"
+                      size="md"
+                      aria-label={text.resetHistoryFilters}
+                      onClick={resetHistoryFilters}
+                    >
+                      <RotateCcw size={14} />
+                    </ActionIcon>
+                  </Tooltip>
+                )}
+              </Group>
+            </Stack>
+            <ScrollArea flex={1} miw={0} mih={0} type="auto">
+              <Stack gap="xs" pr="xs">
+                {filteredHistory.slice((historyPage - 1) * historyPageSize, historyPage * historyPageSize).map((entry) => (
+                  <UnstyledButton
+                    key={entry.id}
+                    w="100%"
+                    onClick={() => openHistory(entry)}
+                    aria-label={`${entry.request.name || text.requestTab} ${entry.request.method} ${entry.request.url}`}
+                  >
+                    <Paper withBorder p="xs" radius="sm">
+                      <Group align="flex-start" wrap="nowrap" gap="sm">
+                        <HttpMethodText method={entry.request.method} />
+                        <Stack gap={4} flex={1} miw={0}>
+                          <Group justify="space-between" wrap="nowrap" gap="xs">
+                            <Text size="sm" fw={600} truncate flex={1} miw={0}>
+                              {entry.request.name || text.requestTab}
+                            </Text>
+                            <Badge
+                              size="xs"
+                              variant="light"
+                              color={entry.response.status >= 400 ? "red" : "teal"}
+                            >
+                              {entry.response.status}
+                            </Badge>
+                          </Group>
+                          <Text size="xs" c="dimmed" truncate title={entry.request.url}>
+                            {entry.request.url}
+                          </Text>
+                          <Text size="xs" c="dimmed">
+                            {new Date(entry.createdAt).toLocaleString(locale)}
+                          </Text>
+                        </Stack>
+                      </Group>
+                    </Paper>
+                  </UnstyledButton>
+                ))}
+                {!history.length && (
+                  <Text size="xs" c="dimmed" p="sm">
+                    {text.emptyHistory}
+                  </Text>
+                )}
+                {history.length > 0 && !filteredHistory.length && (
+                  <Text size="xs" c="dimmed" p="sm">
+                    {text.noMatchingHistory}
+                  </Text>
+                )}
+              </Stack>
+            </ScrollArea>
+            {filteredHistory.length > historyPageSize && (
+              <Center pt="xs">
+                <Pagination
+                  size="xs"
+                  total={Math.ceil(filteredHistory.length / historyPageSize)}
+                  value={historyPage}
+                  onChange={setHistoryPage}
+                />
+              </Center>
+            )}
+          </Stack>
         )}
       </Card>
       <div
@@ -2777,7 +2993,7 @@ function ProjectRequestWorkspace() {
             mih={0}
             miw={0}
             orientation={sideBySide ? "horizontal" : "vertical"}
-            lineSize={12}
+            lineSize={8}
             getHandleProps={() => ({ "aria-label": `${text.requestTab} / ${text.response}` })}
           >
             <Splitter.Pane defaultSize={56} min={30} miw={0} mih={0}>

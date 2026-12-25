@@ -61,7 +61,7 @@ func (s *Store) migrateProjectColumns() error {
 			return err
 		}
 	}
-	if _, err = tx.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_mock_endpoint_project_method_path ON mock_endpoints(project_id,method,path)"); err != nil {
+	if _, err = tx.Exec("DROP INDEX IF EXISTS idx_mock_endpoint_project_method_path"); err != nil {
 		return err
 	}
 	if _, err = tx.Exec("CREATE INDEX IF NOT EXISTS idx_mock_endpoints_project ON mock_endpoints(project_id,created_at)"); err != nil {
@@ -76,7 +76,85 @@ func (s *Store) migrateProjectColumns() error {
 	if _, err = tx.Exec("CREATE INDEX IF NOT EXISTS idx_request_logs_project ON request_logs(project_id,created_at DESC)"); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if err := s.migrateDuplicateEndpointPaths(); err != nil {
+		return err
+	}
+	_, err = s.db.Exec("CREATE INDEX IF NOT EXISTS idx_mock_endpoints_method_path ON mock_endpoints(project_id,method,path)")
+	return err
+}
+
+func (s *Store) migrateDuplicateEndpointPaths() error {
+	var migrated int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM schema_migrations WHERE version=6`).Scan(&migrated); err != nil {
+		return err
+	}
+	if migrated > 0 {
+		return nil
+	}
+
+	indexes, err := s.db.Query(`PRAGMA index_list(mock_endpoints)`)
+	if err != nil {
+		return err
+	}
+	hasTableUnique := false
+	for indexes.Next() {
+		var sequence, unique, partial int
+		var name, origin string
+		if err := indexes.Scan(&sequence, &name, &unique, &origin, &partial); err != nil {
+			indexes.Close()
+			return err
+		}
+		if unique != 0 && origin == "u" {
+			hasTableUnique = true
+		}
+	}
+	if err := indexes.Err(); err != nil {
+		indexes.Close()
+		return err
+	}
+	if err := indexes.Close(); err != nil {
+		return err
+	}
+
+	if hasTableUnique {
+		if _, err := s.db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+			return err
+		}
+		defer func() { _, _ = s.db.Exec(`PRAGMA foreign_keys=ON`) }()
+
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		statements := []string{
+			`CREATE TABLE mock_endpoints_new (id TEXT PRIMARY KEY, project_id TEXT NOT NULL DEFAULT '', name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, method TEXT NOT NULL, path TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, folder_id TEXT REFERENCES mock_folders(id) ON DELETE SET NULL)`,
+			`INSERT INTO mock_endpoints_new(rowid,id,project_id,name,description,enabled,method,path,created_at,updated_at,folder_id) SELECT rowid,id,project_id,name,description,enabled,method,path,created_at,updated_at,folder_id FROM mock_endpoints`,
+			`DROP TABLE mock_endpoints`,
+			`ALTER TABLE mock_endpoints_new RENAME TO mock_endpoints`,
+			`CREATE INDEX IF NOT EXISTS idx_mock_endpoints_order ON mock_endpoints(created_at ASC)`,
+			`CREATE INDEX IF NOT EXISTS idx_mock_endpoints_folder ON mock_endpoints(folder_id,created_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_mock_endpoints_project ON mock_endpoints(project_id,created_at)`,
+		}
+		for _, statement := range statements {
+			if _, err := tx.Exec(statement); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version,applied_at) VALUES(6,?)`, nowString()); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		return nil
+	}
+
+	_, err = s.db.Exec(`INSERT INTO schema_migrations(version,applied_at) VALUES(6,?)`, nowString())
+	return err
 }
 
 func (s *Store) initHttpData() error {

@@ -29,11 +29,15 @@ import {
   Trash2,
   Folder,
   GitBranch,
+  ArrowDown,
+  ArrowUp,
+  Power,
 } from "lucide-react";
 import { useMockProject } from "@/components/mock-project";
 import type { MockEndpoint, MockFolder, MockManagementTree, MockTreeEndpoint, MockVariant } from "@/lib/mock-types";
 import { EndpointEditor } from "@/components/endpoint-editor";
 import { VariantEditor } from "@/components/variant-editor";
+import { HttpMethodText } from "@/components/http-method-text";
 
 import { usePreferences } from "@/lib/preferences";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
@@ -1100,10 +1104,10 @@ function EndpointBranch({
       dropTarget={{ type: "endpoint", id: endpoint.id }}
       tooltip={`${endpoint.method} ${endpoint.path}`}
       actions={actions}
-      icon={<Braces size={16} />}
+      icon={<HttpMethodText method={endpoint.method} />}
       label={
         <Text component="span" size="sm" c={endpoint.enabled ? undefined : "dimmed"}>
-          {endpoint.method} · {endpoint.name}
+          {endpoint.name}
           {!endpoint.enabled && ` (${t("common.disabled")})`}
         </Text>
       }
@@ -1179,14 +1183,16 @@ function VariantBranch({
 }) {
   const actions = (
     <>
-      <Menu.Item onClick={onToggle}>{t(variant.enabled ? "common.disable" : "common.enable")}</Menu.Item>
+      <Menu.Item onClick={onToggle} leftSection={<Power size={16} />}>
+        {t(variant.enabled ? "common.disable" : "common.enable")}
+      </Menu.Item>
       <Menu.Item onClick={onCopy} leftSection={<Copy size={16} />}>
         {t("endpoint.copyResponse")}
       </Menu.Item>
-      <Menu.Item disabled={index === 0} onClick={() => onMove(-1)}>
+      <Menu.Item disabled={index === 0} onClick={() => onMove(-1)} leftSection={<ArrowUp size={16} />}>
         {t("endpoint.moveUp")}
       </Menu.Item>
-      <Menu.Item disabled={index === count - 1} onClick={() => onMove(1)}>
+      <Menu.Item disabled={index === count - 1} onClick={() => onMove(1)} leftSection={<ArrowDown size={16} />}>
         {t("endpoint.moveDown")}
       </Menu.Item>
       <Menu.Item onClick={onDelete} leftSection={<Trash2 size={16} />}>

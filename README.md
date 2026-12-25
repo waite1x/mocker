@@ -87,7 +87,7 @@ For a subpath deployment, set `WEB_SUB_PATH` and `MOCK_API_PREFIX` when starting
 ## Features
 
 - Create, edit, enable/disable, search and filter first-level endpoints.
-- Enforce a unique `(method, path)` pair. Each endpoint has independently ordered and toggleable conditional responses.
+- Allow multiple endpoints to share a `(method, path)` pair. Matching checks endpoints in creation order and uses the first enabled matching response.
 - Import and export nested endpoint and response sets as JSON.
 - Match method, path, query parameters, case-insensitive request headers, and JSON or XML request body fields.
 - Path syntax: `:id` or `*` matches one segment; `**` matches zero or more segments.
@@ -118,7 +118,7 @@ Update legacy management URLs as shown below. Runtime URLs now include the proje
 `tests/http/xml-matching.http` contains a REST Client request sequence for importing a sample XML mock and checking strict matches, fallback matches, body mismatches, and invalid XML. Run the import request once, then run the runtime requests individually. The sample endpoint uses the reserved path `/__http-test__/xml-orders`.
 
 - `GET /api/projects/:projectId/endpoints`: list endpoints; filters: `search`, `method`, `enabled`.
-- `POST /api/projects/:projectId/endpoints`: create a unique method/path endpoint; duplicates return 409.
+- `POST /api/projects/:projectId/endpoints`: create an endpoint; endpoints with the same method and path are allowed.
 - `GET /api/projects/:projectId/endpoints/:id`, `PUT /api/projects/:projectId/endpoints/:id`, `DELETE /api/projects/:projectId/endpoints/:id`.
 - `PATCH /api/projects/:projectId/endpoints/:id/toggle`: `{ "enabled": false }`.
 - `POST /api/projects/:projectId/endpoints/:id/variants`: add a condition response.

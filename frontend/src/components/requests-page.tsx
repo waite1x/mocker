@@ -215,7 +215,8 @@ export function RequestsPage() {
                           key={log.id}
                           tabIndex={0}
                           aria-selected={selectedLog?.id === log.id}
-                          className={`cursor-pointer ${selectedLog?.id === log.id ? "bg-blue-50" : ""}`}
+                          bg={selectedLog?.id === log.id ? "var(--mantine-primary-color-light)" : undefined}
+                          className="cursor-pointer"
                           onClick={() => void openDetails(log)}
                           onKeyDown={(event) => {
                             if (event.key === "Enter" || event.key === " ") {

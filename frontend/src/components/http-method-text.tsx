@@ -1,0 +1,20 @@
+import { Center, Text } from "@mantine/core";
+import { httpMethodBadge } from "@/lib/http-method-badge";
+
+export function HttpMethodText({ method }: { method: string }) {
+  const badge = httpMethodBadge(method);
+  return (
+    <Center
+      component="span"
+      w={36}
+      h={20}
+      flex="0 0 36px"
+      aria-label={badge.fullLabel}
+      title={badge.fullLabel}
+    >
+      <Text component="span" size="xs" fw={700} lh={1} c={badge.color}>
+        {badge.label}
+      </Text>
+    </Center>
+  );
+}
