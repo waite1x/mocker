@@ -71,12 +71,11 @@ jobs:
     name: Server ${{ matrix.runner }}
     env:
       APP_SLUG: reqmocker
-    runs-on: ${{ inputs.tag && matrix.runner == 'macos-latest' && 'macos-15-intel' || matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { runner: macos-latest, platforms: 'darwin/arm64 darwin/amd64' }
           - { runner: ubuntu-latest, platforms: 'windows/amd64 windows/arm64 linux/amd64 linux/arm64' }
     steps:
       - uses: actions/checkout@v7
@@ -152,7 +151,7 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           for arch in amd64 arm64; do
-            for package in linux-$arch.tar.gz macos-$arch.tar.gz windows-$arch.zip; do
+            for package in linux-$arch.tar.gz windows-$arch.zip; do
               test -s "downloads/reqmocker-$VERSION-$package" || { echo "Missing $package"; exit 1; }
             done
           done
