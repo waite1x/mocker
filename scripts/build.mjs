@@ -22,17 +22,15 @@ const tray = process.argv.includes("--tray");
 if (desktop && tray) {
   throw new Error("Choose either --desktop or --tray");
 }
-if (!desktop) {
-  run("pnpm", ["--dir", "frontend", "build"]);
+run("pnpm", ["--dir", "frontend", "build"]);
 
-  mkdirSync(embeddedDist, { recursive: true });
-  for (const name of readdirSync(embeddedDist)) {
-    if (name !== "placeholder.txt") {
-      rmSync(resolve(embeddedDist, name), { recursive: true, force: true });
-    }
+mkdirSync(embeddedDist, { recursive: true });
+for (const name of readdirSync(embeddedDist)) {
+  if (name !== "placeholder.txt") {
+    rmSync(resolve(embeddedDist, name), { recursive: true, force: true });
   }
-  cpSync(frontendDist, embeddedDist, { recursive: true });
 }
+cpSync(frontendDist, embeddedDist, { recursive: true });
 const output = desktop ? "mock-desktop" : tray ? "ReqMocker" : "mock-api";
 const buildTags = tray ? ["-tags", "tray"] : [];
 

@@ -3,8 +3,10 @@ package application
 import (
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -88,4 +90,61 @@ func TestSharedRuntime(t *testing.T) {
 	if err := direct.ReadWorkspace("active-tab", &tab); err != nil || tab != "from-web" {
 		t.Fatalf("workspace mismatch: %q %v", tab, err)
 	}
+}
+
+func TestDesktopRuntimeUsesAvailablePortAndHonorsExplicitPort(t *testing.T) {
+	start := func(name string) *Application {
+		t.Helper()
+		t.Setenv("REQMOCKER_HOST", "127.0.0.1")
+		t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), name+".sqlite"))
+		app, err := StartDesktop(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if err := app.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		return app
+	}
+
+	t.Run("default is ephemeral", func(t *testing.T) {
+		t.Setenv("PORT", "")
+		app := start("ephemeral")
+		if app.Config.Port == "3000" || app.Config.Port == "0" || app.Config.Port == "" {
+			t.Fatalf("desktop port = %q, want an assigned available port", app.Config.Port)
+		}
+		response, err := http.Get("http://127.0.0.1:" + app.Config.Port + "/api/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			t.Fatalf("embedded health status = %d", response.StatusCode)
+		}
+	})
+
+	t.Run("explicit port is preserved", func(t *testing.T) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, rawPort, err := net.SplitHostPort(listener.Addr().String())
+		if closeErr := listener.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		port, err := strconv.Atoi(rawPort)
+		if err != nil || port < 1 {
+			t.Fatalf("invalid test port %q: %v", rawPort, err)
+		}
+		t.Setenv("PORT", rawPort)
+		app := start("explicit")
+		if app.Config.Port != rawPort {
+			t.Fatalf("desktop port = %q, want configured port %q", app.Config.Port, rawPort)
+		}
+	})
 }

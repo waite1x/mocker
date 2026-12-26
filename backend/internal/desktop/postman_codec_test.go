@@ -25,7 +25,7 @@ func TestPostmanWorkspaceRoundTrip(t *testing.T) {
 		t.Fatal("incorrect folder hierarchy")
 	}
 	read, create, upload := group.Requests[0], group.Requests[1], group.Requests[2]
-	if read.URL != "https://example.org/orders#anchor" || read.Description != "Read orders" || read.Params[0].Enabled || read.AuthValue != "{{token}}" || read.Headers[0].Value != "42" {
+	if read.URL != "https://example.org/orders#anchor" || read.Description != "Read orders" || read.Params[0].Enabled || read.Auth != "inherit" || group.Settings.Auth.AuthValue != "{{token}}" || group.Settings.Auth.Type != "bearer" || read.Headers[0].Value != "42" {
 		t.Fatal("query, header or inherited auth lost")
 	}
 	if create.Description != "Create an order" || create.AuthPassword != "secret" || create.AuthValue != "name" || create.BodyMode != "json" || create.Body != "{}" {

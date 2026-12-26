@@ -1,6 +1,6 @@
 # ReqMocker
 
-ReqMocker runs a Gin management API and mock server. Use the embedded React frontend in a browser, start the optional system tray build, or use the native MyGo desktop window.
+ReqMocker runs a Gin management API and mock server. Use the embedded React frontend in a browser, start the optional system tray build, or use the native NSGo desktop window.
 
 | Mode | Development | Build | Executable |
 | --- | --- | --- | --- |
@@ -10,7 +10,17 @@ ReqMocker runs a Gin management API and mock server. Use the embedded React fron
 
 Windows executables have the `.exe` suffix. The tray build opens the Web interface in the default browser and keeps the service in the system tray. Its menu opens the page again or shuts down ReqMocker cleanly. When no graphical desktop is available, it runs as an HTTP service without trying to create a tray icon or open a browser. Set `REQMOCKER_HEADLESS=1` to force this mode. Building the tray target requires CGO and a C compiler. The tray library uses the Linux StatusNotifierItem/D-Bus interface, which some desktop environments may hide unless a tray extension is installed.
 
-The native desktop app also runs with Go alone via `go -C backend run ./cmd/desktop`. It starts the API and mock listener in the window process and shuts them down on exit. Use Refresh to see edits from external API clients. Save environment edits before refreshing. Outbound requests run directly on the desktop computer. The environment's browser/server option applies to Web clients.
+Run the NSGo desktop app with `pnpm start:desktop`, which uses `nsgo dev`. It starts the API and mock listener in the same process and shuts them down on exit. The default desktop listener uses loopback and asks the OS for an available port; an explicit `PORT` value is preserved. Set `REQMOCKER_HOST` to override the address. Under 服务连接 enter the server URL including any Web subpath, such as `https://example.org/reqmocker`. The client adds `/api` and saves a verified address beside the database in `desktop-server`. Use 使用本机服务 to switch back.
+
+HTTP requests use the local API by default. The server option routes execution through the selected server, subject to its loopback restriction. Both modes save request and response history to the selected project. Only connect to a server you trust. Press Ctrl+T for a new request, Ctrl+Enter to send, Ctrl+W to close a tab, Ctrl+S to save, and Ctrl+R to refresh. Use Command on macOS.
+
+The release workflow packages Windows and macOS ZIP archives and Linux tarballs for AMD64 and ARM64. Extract the entire archive to a writable folder and keep the `portable` marker beside the executable or macOS app. Relative paths including the default SQLite database resolve from this folder. The macOS bundle uses an ad hoc signature and is not notarized.
+
+In 请求集合, right-click a collection to manage folders, default authentication and shared headers. Drag a request onto a folder to move it or onto a sibling to reorder it. Choose 导入或同步 OpenAPI to preview changes from a URL, JSON or YAML before applying them. On desktop, choose one file or a folder of documents; folder imports let you pick the main JSON or YAML document and resolve local references under the selected folder. Single-file imports resolve local references beside that file. The in-process API parses the specification and the selected server prepares the import. Enabling Basic Auth for a linked source saves its credentials in the project on that server.
+
+Open request tabs and responses are saved locally under `desktop-server.tabs` beside the database when switching projects or exiting. This data can include request credentials. File uploads require reselecting files after restart. Treat the extracted data directory as private.
+
+Press F1 for the offline guide or Ctrl+, for Preferences (Command+, on macOS). Language, appearance and the active project follow the connected server's Web settings. The accent color stays on this device. The project picker in the toolbar switches projects while keeping the current page open. In the Mock folder tree, drag endpoints and responses between compatible folders, right-click a row to move, duplicate and reorder them. Access logs link captured match conditions to the corresponding response editor.
 
 All three modes use the same database schema. Run one mode at a time on a given port. Set an absolute `DATABASE_PATH` to share data when switching between development commands (working directory `backend/`) and binaries started elsewhere.
 
@@ -21,11 +31,11 @@ All three modes use the same database schema. Run one mode at a time on a given 
 - `backend/internal/application` owns configuration, the listener, the SQLite store and shutdown.
 - `backend/internal/mockapi` contains project-scoped storage, validation, matching, outgoing HTTP execution, OpenAPI merging and Gin handlers. Native views call Go methods directly. Both clients use the same workspace JSON format.
 
-Run `go -C backend test ./...` for the Go suite, including MyGo interaction tests and API integration checks.
+Run `go -C backend test ./...` for the Go suite, including NSGo interaction tests and API integration checks.
 
 ## Run locally
 
-Use Go 1.27.4 or later. The Web build also requires Node.js 22.13+ and pnpm.
+Use Go 1.27.5 or later. The Web build also requires Node.js 22.13+ and pnpm.
 
 ```sh
 pnpm --dir frontend install --frozen-lockfile

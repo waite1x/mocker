@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"mime"
@@ -14,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/waite1x/mocker/internal/mockapi"
@@ -43,6 +41,7 @@ type environment struct {
 }
 
 type draft struct {
+	defaults       *collectionSettings
 	Name           string `json:"name"`
 	Method         string `json:"method"`
 	URL            string `json:"url"`
@@ -71,14 +70,20 @@ type requestTab struct {
 }
 
 func newTab() requestTab {
-	return requestTab{ID: uuid.NewString(), Request: draft{Name: tr("新请求"), Method: "GET", Auth: "none", APIKeyLocation: "header", BodyMode: "none", PathParams: []pair{}, Params: []pair{}, Headers: []pair{}, FormParams: []pair{}}}
+	return requestTab{ID: uuid.NewString(), Request: draft{Name: tr("新请求"), Method: "GET", Auth: "inherit", APIKeyLocation: "header", BodyMode: "none", PathParams: []pair{}, Params: []pair{}, Headers: []pair{}, FormParams: []pair{}}}
 }
 
 type historyEntry struct {
 	ID        string               `json:"id"`
 	Request   draft                `json:"request"`
+	Execution *requestExecution    `json:"execution,omitempty"`
 	Response  mockapi.HTTPResponse `json:"response"`
 	CreatedAt string               `json:"createdAt"`
+}
+
+type requestExecution struct {
+	mockapi.HTTPRequest
+	SendLocation string `json:"sendLocation"`
 }
 
 func splitQuery(address string, existing []pair) (string, []pair, error) {
@@ -103,14 +108,7 @@ func splitQuery(address string, existing []pair) (string, []pair, error) {
 			continue
 		}
 		name, value, _ := strings.Cut(field, "=")
-		key, err := url.QueryUnescape(name)
-		if err != nil {
-			return address, existing, err
-		}
-		decoded, err := url.QueryUnescape(value)
-		if err != nil {
-			return address, existing, err
-		}
+		key, decoded := formUnescape(name), formUnescape(value)
 		k := parameter{key, decoded}
 		seen[k] = true
 		if items := matches[k]; len(items) > 0 {
@@ -128,17 +126,42 @@ func splitQuery(address string, existing []pair) (string, []pair, error) {
 	return base, result, nil
 }
 
-func record(store *mockapi.Store, request draft, response mockapi.HTTPResponse) error {
-	var entries []json.RawMessage
-	if err := store.ReadWorkspace("history", &entries); err != nil {
-		return err
+// formUnescape matches URLSearchParams' forgiving application/x-www-form-urlencoded
+// decoder: malformed percent escapes remain literal and invalid UTF-8 is replaced.
+func formUnescape(value string) string {
+	decodeHex := func(b byte) (byte, bool) {
+		switch {
+		case b >= '0' && b <= '9':
+			return b - '0', true
+		case b >= 'a' && b <= 'f':
+			return b - 'a' + 10, true
+		case b >= 'A' && b <= 'F':
+			return b - 'A' + 10, true
+		default:
+			return 0, false
+		}
 	}
-	raw, err := json.Marshal(historyEntry{uuid.NewString(), request, response, time.Now().UTC().Format(time.RFC3339Nano)})
-	if err != nil {
-		return err
+	decoded := make([]byte, 0, len(value))
+	for i := 0; i < len(value); i++ {
+		switch value[i] {
+		case '+':
+			decoded = append(decoded, ' ')
+		case '%':
+			if i+2 < len(value) {
+				hi, highOK := decodeHex(value[i+1])
+				lo, lowOK := decodeHex(value[i+2])
+				if highOK && lowOK {
+					decoded = append(decoded, hi<<4|lo)
+					i += 2
+					continue
+				}
+			}
+			decoded = append(decoded, '%')
+		default:
+			decoded = append(decoded, value[i])
+		}
 	}
-	entries = append([]json.RawMessage{raw}, entries...)
-	return store.WriteWorkspace("history", entries[:min(100, len(entries))])
+	return strings.ToValidUTF8(string(decoded), "\uFFFD")
 }
 
 var variable = regexp.MustCompile(`\{\{\s*([^{}]+?)\s*\}\}`)
@@ -159,10 +182,16 @@ func applyPathParameters(target *url.URL, parameters []pair, expand func(string)
 		}
 		token := "{" + parameter.Key + "}"
 		path = strings.ReplaceAll(path, token, value)
-		escaped = strings.ReplaceAll(escaped, url.PathEscape(token), url.PathEscape(value))
+		escaped = strings.ReplaceAll(escaped, url.PathEscape(token), encodeURIComponent(value))
 	}
 	target.Path = path
 	target.RawPath = escaped
+}
+
+// encodeURIComponent matches the browser URL path-parameter encoder.
+func encodeURIComponent(value string) string {
+	escaped := strings.ReplaceAll(url.QueryEscape(value), "+", "%20")
+	return strings.NewReplacer("%21", "!", "%27", "'", "%28", "(", "%29", ")", "%2A", "*").Replace(escaped)
 }
 
 func (data draft) curl(env environment, files map[string][]string) (string, error) {
@@ -211,6 +240,60 @@ func (data draft) curl(env environment, files map[string][]string) (string, erro
 var integerPattern = regexp.MustCompile(`^[+-]?[0-9]+$`)
 var numberPattern = regexp.MustCompile(`^[+-]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$`)
 
+type queryValue struct{ key, value string }
+
+func setQueryValue(raw string, additions []queryValue, key, value string) string {
+	parts := []string{}
+	if raw != "" {
+		for _, part := range strings.Split(raw, "&") {
+			if part != "" {
+				parts = append(parts, part)
+			}
+		}
+	}
+	for _, item := range additions {
+		parts = append(parts, formEscape(item.key)+"="+formEscape(item.value))
+	}
+	replacement := formEscape(key) + "=" + formEscape(value)
+	result := make([]string, 0, len(parts)+1)
+	replaced := false
+	for _, part := range parts {
+		name, _, _ := strings.Cut(part, "=")
+		if formUnescape(name) == key {
+			if !replaced {
+				result = append(result, replacement)
+				replaced = true
+			}
+			continue
+		}
+		result = append(result, part)
+	}
+	if !replaced {
+		result = append(result, replacement)
+	}
+	return strings.Join(result, "&")
+}
+
+func hasQueryKey(raw, key string) bool {
+	for _, part := range strings.Split(raw, "&") {
+		if part == "" {
+			continue
+		}
+		name, _, _ := strings.Cut(part, "=")
+		if formUnescape(name) == key {
+			return true
+		}
+	}
+	return false
+}
+
+// formEscape matches URLSearchParams' application/x-www-form-urlencoded
+// serializer, including its treatment of '*' and '~'.
+func formEscape(value string) string {
+	escaped := strings.ReplaceAll(url.QueryEscape(value), "%2A", "*")
+	return strings.ReplaceAll(escaped, "~", "%7E")
+}
+
 func (p pair) validValue(expanded string) bool {
 	if p.FieldType == "file" || (!p.Required && p.Value == "") {
 		return true
@@ -243,44 +326,79 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 			return match
 		})
 	}
-	input := mockapi.HTTPRequest{Method: data.Method, BodyMode: data.BodyMode, Headers: map[string]string{}}
-	target, err := url.Parse(expand(data.URL))
+	input := mockapi.HTTPRequest{Method: strings.ToUpper(data.Method), BodyMode: data.BodyMode, Headers: map[string]string{}}
+	address, params, err := splitQuery(expand(strings.TrimSpace(data.URL)), data.Params)
+	if err != nil {
+		return input, err
+	}
+	target, err := url.Parse(address)
 	if err != nil {
 		return input, err
 	}
 	applyPathParameters(target, data.PathParams, expand)
-	var query []string
+	var query []queryValue
 	addQuery := func(key, value string) {
-		query = append(query, url.QueryEscape(expand(key))+"="+url.QueryEscape(expand(value)))
+		query = append(query, queryValue{key: expand(key), value: expand(value)})
 	}
-	for _, param := range data.Params {
-		if param.Enabled && param.Key != "" {
-			addQuery(param.Key, param.Value)
-		}
-	}
+
 	headers := http.Header{}
-	for _, header := range data.Headers {
-		if header.Enabled && header.Key != "" {
-			headers.Set(expand(header.Key), expand(header.Value))
+	applyHeaders := func(items []pair) {
+		for _, h := range items {
+			if h.Enabled && h.Key != "" {
+				headers.Set(expand(h.Key), expand(h.Value))
+			}
 		}
 	}
-	switch data.Auth {
-	case "basic":
-		headers.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(expand(data.AuthValue)+":"+expand(data.AuthPassword))))
-	case "bearer":
-		headers.Set("Authorization", "Bearer "+expand(data.AuthValue))
-	case "api-key":
-		if data.APIKeyLocation == "query" {
-			addQuery(data.APIKeyName, data.APIKeyValue)
-		} else {
-			headers.Set(expand(data.APIKeyName), expand(data.APIKeyValue))
+	applyAuth := func(auth draft, inherited bool) {
+		switch auth.Auth {
+		case "basic":
+			headers.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(expand(auth.AuthValue)+":"+expand(auth.AuthPassword))))
+		case "bearer":
+			headers.Set("Authorization", "Bearer "+expand(auth.AuthValue))
+		case "api-key":
+			if auth.APIKeyName == "" {
+				return
+			}
+			if auth.APIKeyLocation == "query" {
+				key := expand(auth.APIKeyName)
+				if inherited && (hasQueryKey(target.RawQuery, key) || slices.ContainsFunc(params, func(p pair) bool { return p.Enabled && expand(p.Key) == key })) {
+					return
+				}
+				if inherited {
+					addQuery(auth.APIKeyName, auth.APIKeyValue)
+				} else {
+					target.RawQuery = setQueryValue(target.RawQuery, query, key, expand(auth.APIKeyValue))
+					query = nil
+				}
+			} else {
+				headers.Set(expand(auth.APIKeyName), expand(auth.APIKeyValue))
+			}
 		}
+	}
+	if data.defaults != nil {
+		applyHeaders(data.defaults.Headers)
+		if data.Auth == "inherit" {
+			applyAuth(data.defaults.Auth.request(), true)
+		}
+	}
+	for _, p := range params {
+		if p.Enabled && p.Key != "" {
+			addQuery(p.Key, p.Value)
+		}
+	}
+	applyHeaders(data.Headers)
+	if data.Auth != "inherit" {
+		applyAuth(data, false)
 	}
 	if len(query) > 0 {
 		if target.RawQuery != "" {
 			target.RawQuery += "&"
 		}
-		target.RawQuery += strings.Join(query, "&")
+		values := make([]string, len(query))
+		for i, item := range query {
+			values[i] = formEscape(item.key) + "=" + formEscape(item.value)
+		}
+		target.RawQuery += strings.Join(values, "&")
 	}
 	input.URL = target.String()
 	remaining := int64(10 << 20)
@@ -313,7 +431,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 			return input, err
 		}
 	case "form-urlencoded", "form-data":
-		form := url.Values{}
+		var form []string
 		for _, field := range data.FormParams {
 			if !field.Enabled || field.Key == "" || (data.BodyMode == "form-urlencoded" && field.FieldType == "file") {
 				continue
@@ -323,7 +441,7 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 				return input, fmt.Errorf(tr("字段 %s 的值不符合类型 %s"), key, field.ValueType)
 			}
 			if data.BodyMode == "form-urlencoded" {
-				form.Add(key, value)
+				form = append(form, formEscape(key)+"="+formEscape(value))
 				continue
 			}
 			if field.FieldType != "file" {
@@ -344,11 +462,17 @@ func (data draft) prepare(env environment, files map[string][]string) (mockapi.H
 				input.FormData = append(input.FormData, mockapi.FormField{Key: key, IsFile: true, FileBase64: encoded, FileContentType: kind, FileName: filepath.Base(path)})
 			}
 		}
-		input.Body = form.Encode()
+		input.Body = strings.Join(form, "&")
 	case "text", "json", "xml":
 		input.Body = expand(data.Body)
 	}
-	types := map[string]string{"json": "application/json", "xml": "application/xml", "text": "text/plain", "form-urlencoded": "application/x-www-form-urlencoded"}
+	types := map[string]string{"xml": "application/xml; charset=utf-8", "form-urlencoded": "application/x-www-form-urlencoded"}
+	if data.BodyMode == "json" && data.Body != "" {
+		types["json"] = "application/json"
+	}
+	if data.BodyMode == "text" && env.SendLocation == "browser" {
+		types["text"] = "text/plain;charset=UTF-8"
+	}
 	if kind := types[data.BodyMode]; kind != "" && headers.Get("Content-Type") == "" {
 		headers.Set("Content-Type", kind)
 	}

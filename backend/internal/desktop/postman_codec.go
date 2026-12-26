@@ -145,6 +145,8 @@ func (req postmanRequest) toDraft(name string, inherited *postmanAuth) draft {
 	}
 	if auth != nil {
 		switch auth.Type {
+		case "noauth":
+			data.Auth = "none"
 		case "basic":
 			data.Auth = "basic"
 			data.AuthValue = fieldValue(auth.Basic, "username")
@@ -220,7 +222,12 @@ func importPostman(filename string, raw []byte) (collection, error) {
 			}
 		}
 	}
-	visit(doc.Items, "", doc.Auth)
+	group.Settings = groupSettings(nil)
+	if doc.Auth != nil {
+		d := postmanRequest{Auth: doc.Auth}.toDraft("", nil)
+		group.Settings.Auth = collectionAuth{Type: d.Auth, AuthValue: d.AuthValue, AuthPassword: d.AuthPassword, APIKeyLocation: d.APIKeyLocation, APIKeyName: d.APIKeyName, APIKeyValue: d.APIKeyValue}
+	}
+	visit(doc.Items, "", nil)
 	return group, nil
 }
 
@@ -236,6 +243,8 @@ func (data draft) postman() *postmanRequest {
 	field := func(key, value string) postmanField { return postmanField{Key: key, Value: value, Type: "string"} }
 	auth := &postmanAuth{Type: "noauth"}
 	switch data.Auth {
+	case "inherit":
+		auth = nil
 	case "basic":
 		auth.Type = "basic"
 		auth.Basic = []postmanField{field("username", data.AuthValue), field("password", data.AuthPassword)}
@@ -263,6 +272,7 @@ func (data draft) postman() *postmanRequest {
 func (group collection) exportPostman() (postmanCollection, error) {
 	var doc postmanCollection
 	doc.Info.Name = group.Name
+	doc.Auth = group.Settings.Auth.request().postman().Auth
 	doc.Info.Schema = "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
 	type ordered struct {
 		order    int
@@ -306,4 +316,30 @@ func (group collection) exportPostman() (postmanCollection, error) {
 		return doc, errors.New(tr("存在无效的目录引用"))
 	}
 	return doc, nil
+}
+
+type savedRequest struct {
+	draft
+	Identity string `json:"openApiIdentity,omitempty"`
+	ID       string `json:"id"`
+	FolderID string `json:"folderId,omitempty"`
+	Order    int    `json:"order"`
+	SavedAt  string `json:"savedAt"`
+}
+
+type requestFolder struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	ParentID string          `json:"parentId,omitempty"`
+	Order    int             `json:"order"`
+	Source   json.RawMessage `json:"openApiSource,omitempty"`
+}
+
+type collection struct {
+	Settings collectionSettings `json:"settings"`
+	ID       string             `json:"id"`
+	Name     string             `json:"name"`
+	Folders  []requestFolder    `json:"folders,omitempty"`
+	Requests []savedRequest     `json:"requests"`
+	Source   json.RawMessage    `json:"openApiSource,omitempty"`
 }

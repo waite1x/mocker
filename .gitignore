@@ -58,3 +58,5 @@ yarn-error.log*
 /mock-desktop.exe
 /mock-desktop
 debug.log
+.nsgo
+backend/data

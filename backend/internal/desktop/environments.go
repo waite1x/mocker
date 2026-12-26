@@ -1,304 +1,196 @@
 package desktop
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
-	"path/filepath"
-	"reflect"
+	"slices"
 	"strings"
+	"time"
 
-	"github.com/egoist/mygo"
-	layout "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 	"github.com/google/uuid"
-	"github.com/waite1x/mocker/internal/mockapi"
 )
 
-func pairSignal(items []pair) *ui.Signal[[]pair] {
-	return ui.NewSignalFunc(items, func(left, right []pair) bool { return reflect.DeepEqual(left, right) })
+func defaultEnv() environment {
+	return environment{ID: uuid.NewString(), Name: tr("开发环境"), Variables: []pair{}, SendLocation: "server"}
 }
 
-func hasDuplicateEnvironmentNames(list []environment) bool {
-	seen := make(map[string]struct{}, len(list))
-	for _, item := range list {
-		name := strings.ToLower(strings.TrimSpace(item.Name))
-		if name == "" {
-			continue
-		}
-		if _, exists := seen[name]; exists {
-			return true
-		}
-		seen[name] = struct{}{}
+func importEnv(raw string, fallbackName ...string) (environment, error) {
+	var doc object
+	env := defaultEnv()
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return env, err
 	}
-	return false
+	values, ok := doc["values"].([]any)
+	if !ok || len(values) != len(list(values)) {
+		return env, errors.New(tr("无效的 Postman 环境文件"))
+	}
+	if name := strings.TrimSpace(str(doc, "name")); name != "" {
+		env.Name = name
+	} else if len(fallbackName) > 0 && strings.TrimSpace(fallbackName[0]) != "" {
+		env.Name = strings.TrimSpace(fallbackName[0])
+	}
+	if doc["sendLocation"] == "browser" {
+		env.SendLocation = "browser"
+	}
+	for _, v := range list(values) {
+		env.Variables = append(env.Variables, pair{ID: uuid.NewString(), Key: str(v, "key"), Value: str(v, "value"), Description: str(v, "description"), Enabled: v["enabled"] != false})
+	}
+	return env, nil
 }
 
-func readEnvironments(store *mockapi.Store) ([]environment, string, error) {
-	var list []environment
+func exportEnv(env environment) string {
+	values := []object{}
+	for _, v := range env.Variables {
+		values = append(values, object{"key": v.Key, "value": v.Value, "enabled": v.Enabled, "type": "default", "description": v.Description})
+	}
+	if env.SendLocation == "" {
+		env.SendLocation = "server"
+	}
+	return pretty(object{"name": env.Name, "values": values, "sendLocation": env.SendLocation, "_postman_variable_scope": "environment", "_postman_exported_at": time.Now().UTC().Format(time.RFC3339Nano), "_postman_exported_using": "ReqMocker"})
+}
+
+func (w *workspace) environments() ([]environment, string, error) {
+	var envs []environment
 	var active string
-	if err := store.ReadWorkspace("environments", &list); err != nil {
-		return nil, "", err
+	if e := json.Unmarshal([]byte(w.read("environments")), &envs); e != nil {
+		return nil, "", e
 	}
-	if err := store.ReadWorkspace("active-environment", &active); err != nil {
-		return nil, "", err
+	json.Unmarshal([]byte(w.read("active-environment")), &active)
+	if len(envs) > 0 && !slices.ContainsFunc(envs, func(e environment) bool { return e.ID == active }) {
+		active = envs[0].ID
 	}
-	if len(list) == 0 {
-		list = []environment{{uuid.NewString(), "Development", []pair{}, "server"}}
-		if err := store.WriteWorkspace("environments", list); err != nil {
-			return nil, "", err
-		}
-	}
-	for _, item := range list {
-		if item.ID == active {
-			return list, active, nil
-		}
-	}
-	return list, list[0].ID, nil
+	return envs, active, nil
 }
 
-func pickFiles(multiple bool, message *ui.Signal[string], apply func([]string)) {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Multiple: multiple})
+func (w *workspace) syncEnvironment() {
+	envs, active, err := w.environments()
 	if err != nil {
-		message.Set(err.Error())
+		w.message.Set(err.Error())
 		return
 	}
-	if len(paths) > 0 {
-		apply(paths)
-	}
-}
-
-func pairs(values *ui.Signal[[]pair], files map[string][]string, message *ui.Signal[string]) {
-	pairEditor(values, files, message, false)
-}
-
-func pairEditor(values *ui.Signal[[]pair], files map[string][]string, message *ui.Signal[string], typed bool) {
-	add := func(kind string) {
-		values.Set(append(values.Peek(), pair{ID: uuid.NewString(), Enabled: true, FieldType: kind, Required: kind == "file", Multiple: kind == "file"}))
-	}
-	row(func() {
-		ui.Button(tr("添加字段")).OnClick(func() { add("text") })
-		if files != nil {
-			ui.Button(tr("添加文件")).OnClick(func() { add("file") })
+	chosen := environment{}
+	for _, env := range envs {
+		if env.ID == active {
+			chosen = env
+			break
 		}
-	})
-	typesChanged := ui.NewSignal(0)
-	ui.DynamicOn(func() [2]int { return [2]int{len(values.Get()), typesChanged.Get()} }, func([2]int) {
-		for index, item := range values.Peek() {
-			if typed && files == nil && item.FieldType == "file" {
-				continue
+	}
+	for _, c := range w.tabs {
+		if c.env.ID != chosen.ID || c.env.SendLocation != chosen.SendLocation {
+			c.remote = chosen.ID != "" && chosen.SendLocation != "browser"
+		}
+		c.env = chosen
+	}
+}
+
+func (w *workspace) selectEnv(id string) {
+	w.api("PUT", w.base()+"/http-data/active-environment", object{"value": pretty(id)}, func(object) {
+		current, _ := w.data["data"].(object)
+		if current != nil {
+			current["active-environment"] = pretty(id)
+		}
+		w.detail = nil
+		w.syncEnvironment()
+		if w.page == "environments" {
+			if envs, _, err := w.environments(); err == nil {
+				if env := lookupEnv(envs, id); env != nil {
+					w.environmentEditor(*env)
+				}
 			}
-			ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
-				enabled, key, value, description := ui.NewSignal(item.Enabled), ui.NewSignal(item.Key), ui.NewSignal(item.Value), ui.NewSignal(item.Description)
-				update := func() {
-					next := append([]pair{}, values.Peek()...)
-					next[index].Enabled = enabled.Peek()
-					next[index].Key = key.Peek()
-					next[index].Value = value.Peek()
-					next[index].Description = description.Peek()
-					values.Set(next)
-				}
-				ui.Checkbox(enabled, "").OnChange(update)
-				ui.TextInput(key).Placeholder(tr("名称")).Style(layout.Width(0), layout.Grow(1)).OnChange(update)
-				if typed {
-					kind := item.ValueType
-					if item.FieldType == "file" {
-						kind = "file"
-					} else if kind == "" {
-						kind = "string"
-					}
-					selected := ui.NewSignal(kind)
-					options := []string{"string", "integer", "number", "boolean"}
-					if files != nil {
-						options = append(options, "file")
-					}
-					ui.Select(selected, options).OnChange(func() {
-						next := append([]pair{}, values.Peek()...)
-						p := &next[index]
-						p.FieldType, p.ValueType = "text", selected.Peek()
-						if kind == "file" || selected.Peek() == "file" {
-							delete(files, item.ID)
-							p.FileName, p.FileContentType, p.Value = "", "", ""
-							p.Multiple, p.Required = false, false
-						}
-						if selected.Peek() == "file" {
-							p.FieldType, p.ValueType = "file", "string"
-							p.Multiple, p.Required = true, true
-						}
-						values.Set(next)
-						typesChanged.Update(func(n int) int { return n + 1 })
-					})
-				}
-				if files != nil && item.FieldType == "file" {
-					label := ui.NewSignal(item.FileName)
-					ui.Button(tr("选择文件")).OnClick(func() {
-						pickFiles(item.Multiple, message, func(paths []string) {
-							files[item.ID] = paths
-							var names []string
-							for _, path := range paths {
-								names = append(names, filepath.Base(path))
-							}
-							label.Set(strings.Join(names, ", "))
-							next := append([]pair{}, values.Peek()...)
-							next[index].FileName = label.Peek()
-							values.Set(next)
-						})
-					})
-					ui.Text(label)
-				} else {
-					var choices []string
-					for _, option := range item.Enum {
-						choices = append(choices, fmt.Sprint(option))
-					}
-					if typed && item.ValueType == "boolean" && len(choices) == 0 {
-						choices = []string{"true", "false"}
-					}
-					if len(choices) > 0 {
-						ui.Autocomplete(value, choices).Placeholder(tr("值")).Style(layout.Width(0), layout.Grow(2)).OnChange(update)
-					} else {
-						ui.TextInput(value).Placeholder(tr("值")).Style(layout.Width(0), layout.Grow(2)).OnChange(update)
-					}
-				}
-				ui.TextInput(description).Placeholder(tr("说明")).Style(layout.Width(0), layout.Grow(1)).OnChange(update)
-				ui.Button(tr("移除")).OnClick(func() {
-					delete(files, item.ID)
-					current := values.Peek()
-					values.Set(append(append([]pair{}, current[:index]...), current[index+1:]...))
-				})
-			})
 		}
 	})
 }
 
-func environments(store *mockapi.Store, message *ui.Signal[string]) {
-	list, active, err := readEnvironments(store)
-	if err != nil {
-		ui.Text(err.Error())
+func (w *workspace) saveEnvs(envs []environment, active string) {
+	data, ok := w.data["data"].(object)
+	if !ok {
+		w.message.Set(tr("请先加载项目数据"))
 		return
 	}
-	revision := ui.NewSignal(0)
-	persist := func(next []environment, selected string) bool {
-		if hasDuplicateEnvironmentNames(next) {
-			message.Set(tr("\u73af\u5883\u540d\u79f0\u5df2\u5b58\u5728"))
-			return false
-		}
-		if err := store.WriteWorkspace("environments", next); err != nil {
-			message.Set(err.Error())
-			return false
-		}
-		list = next
-		active = selected
-		if err := store.WriteWorkspace("active-environment", active); err != nil {
-			message.Set(err.Error())
-			return false
-		}
-		message.Set(tr("环境已保存"))
-		revision.Update(func(value int) int { return value + 1 })
-		return true
+	if len(envs) == 0 {
+		envs = append(envs, defaultEnv())
+		active = envs[0].ID
 	}
-	saveCurrent := func() bool { return true }
-	ui.DynamicOn(revision.Get, func(int) {
-		selected := ui.NewSignal(active)
-		ui.Toolbar(func() {
-			ui.Text(tr("环境")).Style(layout.FontSize(20))
-			ui.Spacer()
-			ui.Button(tr("新增环境")).OnClick(func() {
-				if !saveCurrent() {
-					return
+	names := map[string]bool{}
+	for i := range envs {
+		envs[i].Name = strings.TrimSpace(envs[i].Name)
+		name := strings.ToLower(envs[i].Name)
+		if name == "" {
+			w.message.Set(tr("请输入环境名称"))
+			return
+		}
+		if names[name] {
+			w.message.Set(fmt.Sprintf(tr("环境名称 %q 已存在"), envs[i].Name))
+			return
+		}
+		names[name] = true
+	}
+	raw := pretty(envs)
+	w.api("PUT", w.base()+"/http-data/environments", object{"value": raw}, func(object) {
+		data["environments"] = raw
+		if str(data, "active-environment") != pretty(active) {
+			w.selectEnv(active)
+		} else {
+			w.detail = nil
+			w.syncEnvironment()
+			if w.page == "environments" {
+				if env := lookupEnv(envs, active); env != nil {
+					w.environmentEditor(*env)
 				}
-				item := environment{uuid.NewString(), tr("新环境"), []pair{}, "server"}
-				persist(append(list, item), item.ID)
-			})
-			ui.Button(tr("导入环境")).OnClick(func() {
-				if !saveCurrent() {
-					return
-				}
-				importEnvironment(message, func(item environment) { persist(append(list, item), item.ID) })
-			})
-		}).Style(layout.Width(layout.Fill))
-		ui.Split(ui.NewSignal(float32(190)), func() {
-			ui.Sidebar(selected, func() {
-				for _, item := range list {
-					ui.SidebarItem(item.ID, settingsIcon, item.Name).Children(func() { ui.Badge(fmt.Sprint(len(item.Variables))) })
-				}
-			}).OnChange(func() {
-				if !saveCurrent() {
-					selected.Set(active)
-					return
-				}
-				active = selected.Peek()
-				if err := store.WriteWorkspace("active-environment", active); err != nil {
-					message.Set(err.Error())
-				}
-			}).Style(layout.Width(layout.Fill), layout.Height(layout.Fill))
-		}, func() {
-			ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Padding(6, 12), layout.Gap(12)).Children(func() {
-				ui.DynamicOn(selected.Get, func(id string) {
-					for index, item := range list {
-						if item.ID != id {
-							continue
-						}
-						name, variables, location := ui.NewSignal(item.Name), pairSignal(item.Variables), ui.NewSignal(item.SendLocation)
-						if item.SendLocation == "" {
-							location.Set("server")
-						}
-						saved := item
-						saved.SendLocation = location.Peek()
-						current := func() environment { return environment{id, name.Get(), variables.Get(), location.Get()} }
-						save := func() bool {
-							nextItem := current()
-							nextItem.Name = strings.TrimSpace(nextItem.Name)
-							if reflect.DeepEqual(saved, nextItem) {
-								return true
-							}
-							if strings.TrimSpace(nextItem.Name) == "" {
-								message.Set(tr("请输入环境名称"))
-								return false
-							}
-							next := append([]environment{}, list...)
-							next[index] = nextItem
-							if !persist(next, id) {
-								return false
-							}
-							saved = nextItem
-							return true
-						}
-						saveCurrent = save
-						ui.Toolbar(func() {
-							ui.Text(tr("环境变量")).Style(layout.FontSize(18))
-							ui.Spacer()
-							ui.Dynamic(func() {
-								current := current()
-								dirty := !reflect.DeepEqual(saved, current)
-								if dirty {
-									ui.Badge(tr("未保存更改"))
-								} else {
-									ui.Badge(tr("已保存"))
-								}
-								ui.PrimaryButton(tr("保存")).Disabled(!dirty).OnClick(func() { save() })
-							})
-							ui.Button(tr("导出 Postman 环境")).OnClick(func() {
-								saveJSON(message, "environment.postman_environment.json", map[string]any{"name": name.Get(), "sendLocation": location.Get(), "values": variables.Get(), "_postman_variable_scope": "environment"})
-							})
-						}).Style(layout.Width(layout.Fill))
-						ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
-							ui.TextInput(name).Placeholder(tr("环境名称")).Style(layout.Width(0), layout.Grow(1))
-							ui.Text(tr("Web 发送位置"))
-							ui.SelectNamed(location, []string{"server", "browser"}, func(value string) string {
-								return map[string]string{"server": tr("服务端"), "browser": tr("浏览器")}[value]
-							})
-						})
-						ui.Divider()
-						ui.ScrollView().Style(layout.Width(layout.Fill), layout.Grow(1), layout.Gap(8)).Children(func() { pairs(variables, nil, message) })
-						ui.Toolbar(func() {
-							if len(list) > 1 {
-								confirm(tr("删除环境"), func() {
-									next := append(append([]environment{}, list[:index]...), list[index+1:]...)
-									persist(next, next[0].ID)
-								})
-							}
-						})
-					}
-				})
-			})
-		}).Limits(ui.SplitLimits{FirstMin: 125, FirstMax: 300, SecondMin: 435}).Style(layout.Width(layout.Fill), layout.Grow(1))
+			}
+		}
 	})
+}
+
+func lookupEnv(envs []environment, id string) *environment {
+	for i := range envs {
+		if envs[i].ID == id {
+			return &envs[i]
+		}
+	}
+	return nil
+}
+
+func (w *workspace) environmentPage() []node {
+	envs, active, err := w.environments()
+	if err != nil {
+		return []node{label(err.Error())}
+	}
+	nodes := []node{row(btn(tr("新建环境"), func() { e := defaultEnv(); e.Name = ""; w.environmentEditor(e) }), btn(tr("导入 Postman 环境"), func() {
+		w.importDocument(tr("导入环境"), func(s, fileName string) {
+			env, err := importEnv(s, importedBaseName(fileName))
+			if err != nil {
+				w.message.Set(err.Error())
+				return
+			}
+			w.saveEnvs(append(envs, env), env.ID)
+		})
+	}))}
+	for i, env := range envs {
+		title := env.Name
+		if env.ID == active {
+			title = "● " + title
+		}
+		actions := []node{grow(btn(title, func() {
+			if env.ID == active {
+				w.environmentEditor(env)
+				return
+			}
+			w.selectEnv(env.ID)
+		}))}
+		actions = append(actions, btn(tr("导出"), func() {
+			w.document(env.Name, exportEnv(env), nil, postmanFilename(env.Name, ".postman_environment.json"))
+		}), btn(tr("删除"), func() {
+			w.confirmPrompt(tr("确认删除环境「")+env.Name+tr("」？"), func() {
+				next := slices.Delete(slices.Clone(envs), i, i+1)
+				if active == env.ID && len(next) > 0 {
+					active = next[0].ID
+				}
+				w.saveEnvs(next, active)
+			})
+		}))
+		nodes = append(nodes, row(actions...))
+	}
+	return nodes
 }

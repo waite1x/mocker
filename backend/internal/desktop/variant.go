@@ -1,0 +1,300 @@
+package desktop
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/waite1x/mocker/internal/mockapi"
+)
+
+type headerRow struct{ key, value string }
+
+// Preserve desktop defaults for a new response when fields are absent.
+type variantFields mockapi.VariantInput
+
+type variantForm struct {
+	mockapi.VariantInput
+	status, section string
+	rows            []headerRow
+	bodies          map[string]string
+}
+
+func newVariantForm(o object) (*variantForm, error) {
+	f := &variantForm{section: "响应", bodies: map[string]string{}, VariantInput: mockapi.VariantInput{
+		Name:         tr("默认响应"),
+		ResponseBody: "{\n  \"success\": true,\n  \"message\": \"Mock response\"\n}",
+	}}
+	f.Enabled = true
+	f.BodyFormat = "json"
+	f.ResponseType = "json"
+	f.Status = 200
+	b, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(b, (*variantFields)(&f.VariantInput)); err != nil {
+		return nil, err
+	}
+	f.status = strconv.Itoa(f.Status)
+	for _, k := range slices.Sorted(maps.Keys(f.ResponseHeaders)) {
+		f.rows = append(f.rows, headerRow{k, f.ResponseHeaders[k]})
+	}
+	return f, nil
+}
+
+func (f *variantForm) input() (mockapi.VariantInput, error) {
+	v := f.VariantInput
+	status, err := strconv.Atoi(strings.TrimSpace(f.status))
+	if err != nil {
+		return v, fmt.Errorf("%s", tr("状态码应为 200 至 599 的整数"))
+	}
+	v.Status = status
+	v.ResponseHeaders = map[string]string{}
+	for _, h := range f.rows {
+		key := http.CanonicalHeaderKey(strings.TrimSpace(h.key))
+		if key == "" && h.value == "" {
+			continue
+		}
+		if key == "" || len(key) > 256 || len(h.value) > 8192 || strings.ContainsAny(key, " \t:") {
+			return v, fmt.Errorf(tr("无效的响应头 %q"), key)
+		}
+		if _, dup := v.ResponseHeaders[key]; dup {
+			return v, fmt.Errorf(tr("响应头 %s 重复"), key)
+		}
+		v.ResponseHeaders[key] = h.value
+	}
+	if v.ResponseType == "empty" {
+		v.ResponseBody = ""
+	}
+	if v.ResponseType == "file" && v.ResponseBody == "" {
+		return v, fmt.Errorf("%s", tr("请选择响应文件"))
+	}
+	for _, group := range [][]mockapi.MatchCondition{v.Query, v.Headers, v.Body} {
+		for i := range group {
+			group[i].Key = strings.TrimSpace(group[i].Key)
+			if noValue(group[i].Operator) {
+				group[i].Value = ""
+			}
+		}
+	}
+	err = v.Validate()
+	return v, err
+}
+
+func noValue(op string) bool { return op == "exists" || op == "not_exists" }
+
+func (f *variantForm) file(file core.File) error {
+	const limit = 5 << 20
+	if file.Size > limit {
+		return fmt.Errorf("%s", tr("响应文件不能超过 5 MB"))
+	}
+	handle, err := os.Open(file.Path)
+	if err != nil {
+		return err
+	}
+	defer handle.Close()
+	data, err := io.ReadAll(io.LimitReader(handle, limit+1))
+	if err != nil {
+		return err
+	}
+	if len(data) > limit {
+		return fmt.Errorf("%s", tr("响应文件不能超过 5 MB"))
+	}
+	mime := file.MIME
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	encoded, err := json.Marshal(object{"name": file.Name, "mimeType": mime, "data": base64.StdEncoding.EncodeToString(data)})
+	if err == nil {
+		f.ResponseBody = string(encoded)
+	}
+	return err
+}
+
+func variantContentType(f *variantForm) string {
+	switch f.ResponseType {
+	case "json":
+		return "application/json; charset=utf-8"
+	case "xml":
+		return "application/xml; charset=utf-8"
+	case "text", "empty":
+		return "text/plain; charset=utf-8"
+	case "file":
+		var file struct {
+			MIMEType string `json:"mimeType"`
+		}
+		if json.Unmarshal([]byte(f.ResponseBody), &file) == nil && file.MIMEType != "" {
+			return file.MIMEType
+		}
+		return "application/octet-stream"
+	default:
+		return "application/octet-stream"
+	}
+}
+
+func (w *workspace) picker(value, options string, set func(string)) node {
+	var choices []ui.Option[string]
+	for _, key := range strings.Fields(options) {
+		choices = append(choices, ui.Option[string]{Value: key, Label: optionText(key)})
+	}
+	return ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Value: func() string { return value }, Options: choices, OnChange: func(next string) { set(next); w.redraw() }}
+}
+
+func (w *workspace) conditions(cx *core.Scope, group *[]mockapi.MatchCondition, hint string) []node {
+	nodes := []node{label(tr("所有条件均满足时匹配。留空表示不限。"))}
+	for i := range *group {
+		item := &(*group)[i]
+		nodes = append(nodes, row(grow(field(cx, &item.Key, hint, false)), grow(w.picker(item.Operator, "equals not_equals contains not_contains exists not_exists regex", func(op string) { item.Operator = op })), btn(tr("删除"), func() { *group = slices.Delete(*group, i, i+1); w.redraw() })))
+		if !noValue(item.Operator) {
+			nodes = append(nodes, field(cx, &item.Value, tr("匹配值"), false))
+		}
+	}
+	if len(*group) < 50 {
+		nodes = append(nodes, btn(tr("添加条件"), func() { *group = append(*group, mockapi.MatchCondition{Operator: "equals"}); w.redraw() }))
+	}
+	return nodes
+}
+
+func (w *workspace) folderPicker(endpoint, current string, set func(string)) node {
+	options := []ui.Option[string]{{Label: tr("根目录"), Value: ""}}
+	byID := map[string]object{}
+	for _, f := range w.folders {
+		byID[str(f, "id")] = f
+	}
+	found := current == ""
+	for _, f := range w.folders {
+		if str(f, "responseEndpointId") != endpoint {
+			continue
+		}
+		id := str(f, "id")
+		found = found || current == id
+		parts := []string{str(f, "name")}
+		for parent := byID[str(f, "parentId")]; parent != nil && len(parts) <= len(byID); parent = byID[str(parent, "parentId")] {
+			parts = append(parts, str(parent, "name"))
+		}
+		slices.Reverse(parts)
+		options = append(options, ui.Option[string]{Label: strings.Join(parts, " / "), Value: id})
+	}
+	if !found {
+		options = append(options, ui.Option[string]{Label: current, Value: current})
+	}
+	return ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Options: options, Value: func() string { return current }, OnChange: func(id string) { set(id); w.redraw() }}
+}
+
+func (w *workspace) editVariant(path string, o object) {
+	f, err := newVariantForm(o)
+	if err != nil {
+		w.message.Set(err.Error())
+		return
+	}
+	method := "POST"
+	base, _, _ := strings.Cut(path, "/variants")
+	endpoint := base[strings.LastIndex(base, "/")+1:]
+	if o["id"] != nil {
+		method = "PUT"
+	}
+	submit := func() {
+		v, e := f.input()
+		if e != nil {
+			w.message.Set(e.Error())
+			return
+		}
+		w.save(method, path, v)
+	}
+	w.detail = func(cx *core.Scope) node {
+		cx.OnKey("mod+s", submit)
+		nodes := []node{row(grow(field(cx, &f.Name, tr("响应名称"), false)), label(tr("启用")), ui.Switch{TestID: "variant-enabled", Label: tr("启用"), Checked: func() bool { return f.Enabled }, OnChange: func(enabled bool) { f.Enabled = enabled; w.redraw() }})}
+		conditionTab := func(name string, count int) ui.Option[string] {
+			title := tr(name)
+			if count > 0 {
+				title += fmt.Sprintf(" (%d)", count)
+			}
+			return ui.Option[string]{Value: name, Label: title}
+		}
+		tabs := []ui.Option[string]{
+			{Value: "响应", Label: tr("响应")},
+			{Value: "响应头", Label: tr("响应头")},
+			conditionTab("查询", len(f.Query)),
+			conditionTab("请求头", len(f.Headers)),
+			conditionTab("请求体", len(f.Body)),
+		}
+		nodes = append(nodes, ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("响应规则编辑器"), Options: tabs, Value: func() string { return f.section }, OnChange: func(name string) { f.section = name; w.redraw() }})
+		switch f.section {
+		case "查询":
+			nodes = append(nodes, w.conditions(cx, &f.Query, tr("查询参数名"))...)
+		case "请求头":
+			nodes = append(nodes, w.conditions(cx, &f.Headers, tr("请求头名称"))...)
+		case "请求体":
+			nodes = append(nodes, w.picker(f.BodyFormat, "json xml", func(v string) { f.BodyFormat = v }))
+			hint := "$.user.id"
+			if f.BodyFormat == "xml" {
+				hint = "order.id"
+			}
+			nodes = append(nodes, w.conditions(cx, &f.Body, hint)...)
+		case "响应头":
+			for i := range f.rows {
+				h := &f.rows[i]
+				nodes = append(nodes, row(grow(field(cx, &h.key, tr("响应头名称"), false)), grow(field(cx, &h.value, tr("值"), false)), btn(tr("删除"), func() { f.rows = slices.Delete(f.rows, i, i+1); w.redraw() })))
+			}
+			nodes = append(nodes, row(btn(tr("添加响应头"), func() { f.rows = append(f.rows, headerRow{}); w.redraw() })))
+		default:
+			folder := ""
+			if f.FolderID != nil {
+				folder = *f.FolderID
+			}
+			nodes = append(nodes, row(label(tr("响应目录")), grow(w.folderPicker(endpoint, folder, func(id string) {
+				if id == "" {
+					f.FolderID = nil
+				} else {
+					f.FolderID = &id
+				}
+			}))))
+			nodes = append(nodes, row(label(tr("状态码")), grow(field(cx, &f.status, "200", false)), grow(w.picker(f.ResponseType, "json xml text file empty", func(t string) {
+				f.bodies[f.ResponseType] = f.ResponseBody
+				f.ResponseType = t
+				f.ResponseBody = f.bodies[t]
+			}))))
+			nodes = append(nodes, row(label(tr("自动 Content-Type")), grow(label(variantContentType(f)))))
+			switch f.ResponseType {
+			case "file":
+				var file struct{ Name string }
+				json.Unmarshal([]byte(f.ResponseBody), &file)
+				nodes = append(nodes, label(file.Name), btn(tr("选择响应文件 · 最大 5 MB"), func() {
+					cx.PickFiles(core.PickFilesOptions{}, func(files []core.File, e error) {
+						if e == nil && len(files) > 0 {
+							e = f.file(files[0])
+						}
+						if e != nil {
+							w.message.Set(e.Error())
+							return
+						}
+						w.redraw()
+					})
+				}))
+			case "empty":
+				nodes = append(nodes, label(tr("不返回响应正文")))
+			default:
+				nodes = append(nodes, core.Text{Content: tr("请求模板使用双花括号引用请求内容，例如 {{request.body.$.user.id(json)}}、{{request.body.user.id(xml)}} 和 {{request.header.X-Token}}。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
+				if f.ResponseType == "json" || f.ResponseType == "xml" {
+					editor := codeEditorRange(&f.ResponseBody, tr("响应内容"), f.ResponseType, "response-body-editor", 5, 10)
+					nodes = append(nodes, editorWithFormat(editor, w.formatButton(f.ResponseType, &f.ResponseBody)))
+				} else {
+					nodes = append(nodes, field(cx, &f.ResponseBody, tr("响应内容"), true))
+				}
+			}
+		}
+		nodes = append(nodes, row(primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)))
+		return scroll(nodes...)
+	}
+	w.redrawDetail()
+}

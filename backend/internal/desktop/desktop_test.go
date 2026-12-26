@@ -1,0 +1,448 @@
+package desktop
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/waite1x/mocker/internal/application"
+)
+
+func startDesktop(t testing.TB, app func(*core.Scope) node, options ...nsgotest.Option) *nsgotest.App {
+	// Keep UI snapshots independent of whichever locale a prior connection loaded.
+	locale := "zh-CN"
+	language.Store(&locale)
+	options = append(options, nsgotest.Idiom(core.IdiomDesktop))
+	return nsgotest.Start(t, app, options...)
+}
+
+func TestNativeWorkspace(t *testing.T) {
+	w := &workspace{page: "projects", data: object{"data": []any{object{"id": "abc", "name": "Demo"}}}}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820))
+	a.Find("text:Demo")
+	a.Press("role:button 新建项目")
+	a.Find("role:button 保存")
+	a.Press("role:button 取消")
+	w.open("server")
+	a.WaitUntil(2*time.Second, func() bool { return w.page == "server" })
+	a.Find("role:button 连接并保存")
+}
+
+func TestNativeComposer(t *testing.T) {
+	request := newTab()
+	active := &composer{id: request.ID, draft: request.Request, section: "正文"}
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{active}, active: active}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820))
+	a.Find("id:http-environment-select")
+	a.Type("id:http-description", "List orders")
+	if w.active.Description != "List orders" {
+		t.Fatalf("description was not written to the request: %q", w.active.Description)
+	}
+	a.Press("role:tab 参数")
+	a.Press("role:button 添加参数")
+	a.Find("text:名称")
+	a.Press("role:tab 请求头")
+	a.Press("role:button 添加参数")
+	a.Press("role:button +")
+	a.Press("id:http-tab-close-" + w.active.id)
+	if len(w.tabs) != 1 || len(w.active.Params) != 1 || len(w.active.Headers) != 1 {
+		t.Fatal("tab lost its draft")
+	}
+}
+
+func TestClosingLastRequestShowsEmptyState(t *testing.T) {
+	request := newTab()
+	active := &composer{id: request.ID, draft: request.Request, section: "正文"}
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{active}, active: active}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
+	a.Press("id:http-tab-close-" + active.id)
+	a.Find("id:http-empty-request")
+	a.Find("id:http-environment-select")
+	if w.active != nil || len(w.tabs) != 0 {
+		t.Fatalf("closing the last request left active tabs: active=%v tabs=%d", w.active != nil, len(w.tabs))
+	}
+	a.Press("id:http-new-request-empty")
+	a.Find("id:http-send")
+	if w.active == nil || len(w.tabs) != 1 {
+		t.Fatalf("new request from the empty state did not create a tab: active=%v tabs=%d", w.active != nil, len(w.tabs))
+	}
+}
+
+func TestEnvironmentPickerUpdatesActiveRequestEnvironment(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut || r.URL.Path != "/api/projects/project/http-data/active-environment" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":{}}`))
+	}))
+	defer server.Close()
+	dev := environment{ID: "dev", Name: "Development", SendLocation: "browser"}
+	prod := environment{ID: "prod", Name: "Production", SendLocation: "server"}
+	request := newTab()
+	active := &composer{id: request.ID, draft: request.Request, section: "正文", env: dev}
+	w := &workspace{page: "client", project: "project", server: server.URL, local: server.URL, data: object{"data": object{
+		"environments":       pretty([]environment{dev, prod}),
+		"active-environment": pretty(dev.ID),
+	}}, tabs: []*composer{active}, active: active}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820))
+	a.Press("id:http-environment-select")
+	a.Find("text:Production")
+	a.Press("text:Production")
+	a.WaitUntil(2*time.Second, func() bool { return w.active.env.ID == prod.ID })
+	if !w.active.remote || w.active.env.Name != prod.Name {
+		t.Fatalf("selected environment did not update the active request: env=%+v remote=%v", w.active.env, w.active.remote)
+	}
+}
+
+func TestNativeBodyIncludesFormEditor(t *testing.T) {
+	c := &composer{draft: newTab().Request, section: "正文"}
+	c.BodyMode = "form-data"
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{c}, active: c}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820))
+	a.Find("role:tab 正文")
+	a.Press("role:button 添加文件")
+	if len(c.FormParams) != 1 || c.FormParams[0].FieldType != "file" {
+		t.Fatalf("form editor did not add a file field: %#v", c.FormParams)
+	}
+}
+
+func TestRequestTabsScrollInsideNarrowWindow(t *testing.T) {
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}}
+	for i := range 12 {
+		d := newTab().Request
+		d.Name = fmt.Sprintf("Long request title %02d", i)
+		c := &composer{draft: d, section: "正文"}
+		w.tabs = append(w.tabs, c)
+	}
+	w.active = w.tabs[0]
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(900, 680), nsgotest.Idiom(core.IdiomDesktop))
+
+	for _, selector := range []string{"id:request-tabs-scroll", "id:http-description", "id:http-send"} {
+		bounds := a.Find(selector).Bounds()
+		if bounds.Origin.X < 0 || bounds.Origin.X+bounds.Size.Width > 900 {
+			t.Fatalf("%s extends outside the window: %#v", selector, bounds)
+		}
+	}
+	workspace := a.Find("id:http-request-split").Bounds()
+	if workspace.Origin.X < 0 || workspace.Origin.X+workspace.Size.Width > 900 {
+		t.Fatalf("request workspace extends outside the window: %#v", workspace)
+	}
+	for _, selector := range []string{"id:http-request-library-panel", "id:http-request-editor-panel"} {
+		bounds := a.Find(selector).Bounds()
+		if bounds.Origin.X < workspace.Origin.X || bounds.Origin.X+bounds.Size.Width > workspace.Origin.X+workspace.Size.Width {
+			t.Fatalf("%s extends outside the request workspace: panel=%#v workspace=%#v", selector, bounds, workspace)
+		}
+	}
+	requestResponse := a.Find("id:http-request-response-split").Bounds()
+	for _, selector := range []string{"id:http-request-form-panel", "id:http-response-panel"} {
+		bounds := a.Find(selector).Bounds()
+		if bounds.Origin.X < requestResponse.Origin.X || bounds.Origin.X+bounds.Size.Width > requestResponse.Origin.X+requestResponse.Size.Width {
+			t.Fatalf("%s extends outside the editor: panel=%#v editor=%#v", selector, bounds, requestResponse)
+		}
+	}
+}
+
+func TestRequestWorkspacePanelsFitAtCompactWidths(t *testing.T) {
+	for _, width := range []int{640, 760, 900, 1000, 1200, 1280} {
+		t.Run(fmt.Sprintf("width-%d", width), func(t *testing.T) {
+			request := newTab()
+			active := &composer{id: request.ID, draft: request.Request, section: "正文"}
+			w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{active}, active: active}
+			a := startDesktop(t, func(cx *core.Scope) node {
+				w.cx = cx
+				w.tick = core.NewSignal(cx, 0)
+				w.message = core.NewSignal(cx, "")
+				return w.shell(cx)
+			}, nsgotest.Size(core.Points(width), 680), nsgotest.Idiom(core.IdiomDesktop))
+			workspace := a.Find("id:http-request-split").Bounds()
+			if workspace.Origin.X < 0 || workspace.Origin.X+workspace.Size.Width > core.Points(width) {
+				t.Fatalf("request workspace extends outside the window: %#v", workspace)
+			}
+			for _, selector := range []string{"id:http-request-library-panel", "id:http-request-editor-panel"} {
+				bounds := a.Find(selector).Bounds()
+				if bounds.Origin.X < workspace.Origin.X || bounds.Origin.X+bounds.Size.Width > workspace.Origin.X+workspace.Size.Width {
+					t.Fatalf("%s extends outside the request workspace: panel=%#v workspace=%#v", selector, bounds, workspace)
+				}
+			}
+			library := a.Find("id:http-request-library-panel").Bounds()
+			requestEditor := a.Find("id:http-request-editor-panel").Bounds()
+			if requestEditor.Origin.X <= library.Origin.X {
+				t.Fatalf("request editor should remain beside the library: library=%#v editor=%#v", library, requestEditor)
+			}
+			requestResponse := a.Find("id:http-request-response-split").Bounds()
+			for _, selector := range []string{"id:http-request-form-panel", "id:http-response-panel"} {
+				bounds := a.Find(selector).Bounds()
+				if bounds.Origin.X < requestResponse.Origin.X || bounds.Origin.X+bounds.Size.Width > requestResponse.Origin.X+requestResponse.Size.Width {
+					t.Fatalf("%s extends outside the editor: panel=%#v editor=%#v", selector, bounds, requestResponse)
+				}
+			}
+			requestForm := a.Find("id:http-request-form-panel").Bounds()
+			response := a.Find("id:http-response-panel").Bounds()
+			if response.Origin.X <= requestForm.Origin.X {
+				t.Fatalf("response should remain beside the request: request=%#v response=%#v", requestForm, response)
+			}
+		})
+	}
+}
+
+func TestRequestWorkspaceRespondsToLiveResize(t *testing.T) {
+	request := newTab()
+	active := &composer{id: request.ID, draft: request.Request, section: "正文"}
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{active}, active: active, httpPanelWidth: 288, requestPanelWidth: 420}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1400, 760), nsgotest.Idiom(core.IdiomDesktop))
+	assertAxis := func(id, first, second string, want base.Axis) {
+		left := a.Find("id:" + first).Bounds()
+		right := a.Find("id:" + second).Bounds()
+		axis := base.Horizontal
+		if right.Origin.Y > left.Origin.Y {
+			axis = base.Vertical
+		}
+		if axis != want {
+			t.Fatalf("%s axis = %v, want %v: first=%#v second=%#v", id, axis, want, left, right)
+		}
+	}
+	assertAxis("request library split", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
+	assertAxis("request response split", "http-request-form-panel", "http-response-panel", base.Horizontal)
+	a.Resize(1100, 760)
+	assertAxis("request library split at compact width", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
+	assertAxis("request response split at compact workspace width", "http-request-form-panel", "http-response-panel", base.Horizontal)
+	a.Resize(900, 760)
+	assertAxis("request library split at narrow width", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
+	assertAxis("request response split at narrow width", "http-request-form-panel", "http-response-panel", base.Horizontal)
+	a.Resize(1100, 760)
+	assertAxis("restored request library split", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
+	assertAxis("restored request response split", "http-request-form-panel", "http-response-panel", base.Horizontal)
+	a.Resize(1400, 760)
+	assertAxis("restored request library split", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
+	assertAxis("restored request response split", "http-request-form-panel", "http-response-panel", base.Horizontal)
+}
+
+func TestMockTreePanelsFitAtCompactWidths(t *testing.T) {
+	for _, width := range []int{640, 760, 900, 1280} {
+		t.Run(fmt.Sprintf("width-%d", width), func(t *testing.T) {
+			w := &workspace{page: "tree", project: "one", data: object{"data": object{"folders": []any{}, "endpoints": []any{object{"id": "e", "name": "Orders", "method": "GET", "path": "/orders", "enabled": true, "variants": []any{}}}}}, mockTreeWidth: 340}
+			a := startDesktop(t, func(cx *core.Scope) node {
+				w.cx = cx
+				w.tick = core.NewSignal(cx, 0)
+				w.message = core.NewSignal(cx, "")
+				return w.shell(cx)
+			}, nsgotest.Size(core.Points(width), 680), nsgotest.Idiom(core.IdiomDesktop))
+			split := a.Find("id:mock-tree-split").Bounds()
+			if split.Origin.X < 0 || split.Origin.X+split.Size.Width > core.Points(width) {
+				t.Fatalf("Mock tree split extends outside the window: %#v", split)
+			}
+			for _, selector := range []string{"id:mock-tree-panel", "id:mock-detail-panel"} {
+				bounds := a.Find(selector).Bounds()
+				if bounds.Origin.X < split.Origin.X || bounds.Origin.X+bounds.Size.Width > split.Origin.X+split.Size.Width {
+					t.Fatalf("%s extends outside the Mock tree split: panel=%#v split=%#v", selector, bounds, split)
+				}
+			}
+			treePanel := a.Find("id:mock-tree-panel").Bounds()
+			detailPanel := a.Find("id:mock-detail-panel").Bounds()
+			if detailPanel.Origin.X <= treePanel.Origin.X {
+				t.Fatalf("Mock detail panel should remain beside its tree: tree=%#v detail=%#v", treePanel, detailPanel)
+			}
+			row := a.Find("id:mock-endpoint-e").Bounds()
+			if row.Origin.X < treePanel.Origin.X || row.Origin.X+row.Size.Width > treePanel.Origin.X+treePanel.Size.Width {
+				t.Fatalf("Mock endpoint row extends outside its tree panel: row=%#v panel=%#v", row, treePanel)
+			}
+		})
+	}
+}
+
+func TestMockTreeRespondsToLiveResize(t *testing.T) {
+	w := &workspace{page: "tree", project: "one", data: object{"data": object{"folders": []any{}, "endpoints": []any{object{"id": "e", "name": "Orders", "method": "GET", "path": "/orders", "enabled": true, "variants": []any{}}}}}, mockTreeWidth: 340}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1400, 760), nsgotest.Idiom(core.IdiomDesktop))
+	assertAxis := func(want base.Axis) {
+		tree := a.Find("id:mock-tree-panel").Bounds()
+		detail := a.Find("id:mock-detail-panel").Bounds()
+		axis := base.Horizontal
+		if detail.Origin.Y > tree.Origin.Y {
+			axis = base.Vertical
+		}
+		if axis != want {
+			t.Fatalf("Mock tree axis = %v, want %v: tree=%#v detail=%#v", axis, want, tree, detail)
+		}
+	}
+	assertAxis(base.Horizontal)
+	a.Resize(900, 760)
+	assertAxis(base.Horizontal)
+	a.Resize(1400, 760)
+	assertAxis(base.Horizontal)
+}
+
+func TestRequestBodyUsesNativeSyntaxEditor(t *testing.T) {
+	c := &composer{draft: newTab().Request, section: "正文"}
+	c.BodyMode = "json"
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{c}, active: c}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 900))
+	a.Find("id:http-body-editor")
+	a.Type("id:http-body-editor", "true")
+	if c.Body != "true" {
+		t.Fatalf("native editor change was not saved to the draft: %q", c.Body)
+	}
+}
+
+func TestServerAddress(t *testing.T) {
+	if s, err := normalize(" https://example.org/test/ "); err != nil || s != "https://example.org/test" {
+		t.Fatal(s, err)
+	}
+	for _, raw := range []string{"file:///tmp", "http://user:password@example.org", "https://example.org/?token=1", "https://"} {
+		if _, err := normalize(raw); err == nil {
+			t.Fatal(raw)
+		}
+	}
+}
+
+func TestNativeServerConnectionSavesRemoteAddress(t *testing.T) {
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "remote.sqlite"))
+	t.Setenv("PORT", "0")
+	t.Setenv("REQMOCKER_HOST", "127.0.0.1")
+	t.Setenv("WEB_SUB_PATH", "/remote")
+	app, err := application.Start(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Close()
+	remote := "http://127.0.0.1:" + app.Config.Port + "/remote"
+	project, err := call(t.Context(), remote, "POST", "/projects", object{"name": "Remote"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID := str(project["data"].(object), "id")
+	if _, err = call(t.Context(), remote, "PUT", "/settings/active-project", object{"value": projectID}); err != nil {
+		t.Fatal(err)
+	}
+	config := filepath.Join(t.TempDir(), "settings", "desktop-server")
+	w := &workspace{page: "server", config: config, local: "http://127.0.0.1:1", hostLocale: "en"}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(960, 720))
+	a.Type("id:server-address", remote)
+	a.Press("id:server-connect")
+	a.WaitUntil(3*time.Second, func() bool { return w.server == remote && w.project == projectID })
+	if msg := w.message.GetUntracked(); msg != "" {
+		t.Fatal(msg)
+	}
+	if got, err := os.ReadFile(config); err != nil || string(got) != remote {
+		t.Fatalf("saved server address = %q, error = %v", got, err)
+	}
+}
+
+func TestLocalAPI(t *testing.T) {
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "data.sqlite"))
+	t.Setenv("PORT", "0")
+	t.Setenv("REQMOCKER_HOST", "127.0.0.1")
+	t.Setenv("WEB_SUB_PATH", "/sub")
+	t.Setenv("MOCK_API_PREFIX", "/demo")
+	app, e := application.Start(nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer app.Close()
+	root := "http://127.0.0.1:" + app.Config.Port + "/sub"
+	request := func(method, path string, v any) object {
+		result, e := call(t.Context(), root, method, path, v)
+		if e != nil {
+			t.Fatal(path, e)
+		}
+		return result
+	}
+	p := request("POST", "/projects", object{"name": "Demo"})["data"].(object)
+	prefix := "/projects/" + str(p, "id")
+	request("PUT", prefix+"/http-data/collections", object{"value": "[]"})
+	if request("GET", prefix+"/http-data", nil)["data"].(object)["collections"] != "[]" {
+		t.Fatal("workspace data lost")
+	}
+	ep := request("POST", prefix+"/endpoints", object{"name": "hello", "method": "GET", "path": "/hello", "enabled": true})["data"].(object)
+	path := prefix + "/endpoints/" + str(ep, "id")
+	form, err := newVariantForm(object{"name": "ok", "status": 201, "responseBody": "{}", "query": []any{object{"key": "mode", "operator": "equals", "value": "demo"}}, "responseHeaders": object{"X-Mode": "mock"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := form.input()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := request("POST", path+"/variants", input)["data"].(object)
+	variantPath := path + "/variants/" + str(saved, "id")
+	loaded, err := newVariantForm(request("GET", variantPath, nil)["data"].(object))
+	if err != nil || len(loaded.Query) != 1 || len(loaded.rows) != 1 {
+		t.Fatal(err, loaded)
+	}
+	loaded.status = "202"
+	updated, err := loaded.input()
+	if err != nil {
+		t.Fatal(err)
+	}
+	request("PUT", variantPath, updated)
+	mockURL := root + "/demo/" + str(p, "id") + "/hello?mode=demo"
+	response := request("POST", "/http/execute", object{"method": "GET", "url": mockURL})
+	if str(response, "status") != "202" || response["headers"].(object)["X-Mode"] != "mock" {
+		t.Fatal(response)
+	}
+	if len(list(request("GET", path, nil)["data"].(object)["variants"])) != 1 {
+		t.Fatal("missing variant")
+	}
+	if str(request("POST", "/http/execute", object{"url": root + "/api/health", "method": "GET"}), "status") != "200" {
+		t.Fatal("execute")
+	}
+	request("DELETE", prefix, nil)
+}

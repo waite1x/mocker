@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -21,8 +22,21 @@ type Application struct {
 }
 
 func Start(frontend fs.FS) (*Application, error) {
+	return start(frontend, false)
+}
+
+// StartDesktop starts the embedded desktop service on an available local port
+// unless PORT was configured explicitly.
+func StartDesktop(frontend fs.FS) (*Application, error) {
+	return start(frontend, true)
+}
+
+func start(frontend fs.FS, desktop bool) (*Application, error) {
 	_ = godotenv.Load("../.env.local", "../.env", ".env.local", ".env")
 	config := mockapi.LoadConfig()
+	if desktop && os.Getenv("PORT") == "" {
+		config.Port = "0"
+	}
 	config.Frontend = frontend
 	store, err := mockapi.OpenStore(config.DatabasePath)
 	if err != nil {

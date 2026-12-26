@@ -1,0 +1,85 @@
+package desktop
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/waite1x/mocker/internal/mockapi"
+)
+
+func TestResponseModes(t *testing.T) {
+	c := &composer{draft: newTab().Request, section: "正文"}
+	c.showResponse(&mockapi.HTTPResponse{Status: 200, Body: `{"large":9007199254740993}`, Headers: map[string]string{"content-type": "application/problem+json"}, Truncated: true})
+	w := workspace{page: "client", active: c, tabs: []*composer{c}}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 960))
+	a.Find("id:http-request-response-split")
+	requestPane := a.Find("id:http-request-form-panel").Bounds()
+	responsePane := a.Find("id:http-response-panel").Bounds()
+	if requestPane.Origin.X+requestPane.Size.Width > responsePane.Origin.X || responsePane.Origin.X+responsePane.Size.Width > 1280 {
+		t.Fatalf("request and response panes are not side by side: request=%#v response=%#v", requestPane, responsePane)
+	}
+	if !strings.Contains(c.responseText(), "\n") || !strings.Contains(c.responseText(), "9007199254740993") {
+		t.Fatal(c.responseText())
+	}
+	a.Press("role:button 原始内容")
+	if c.responseText() != c.response.Body {
+		t.Fatal(c.responseText())
+	}
+	a.Press("role:tab 响应头")
+	if !strings.Contains(c.responseText(), "application/problem+json") {
+		t.Fatal(c.responseText())
+	}
+	a.Find("text:当前内容已截断")
+}
+
+func TestEmptyResponsePane(t *testing.T) {
+	c := &composer{draft: newTab().Request, section: "正文"}
+	w := &workspace{page: "client", project: "one", data: object{"data": object{}}, tabs: []*composer{c}, active: c}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 960))
+	a.Find("id:http-response-empty")
+	a.Find("text:发送请求后，在此查看响应。")
+}
+
+func TestFormatResponseSize(t *testing.T) {
+	tests := []struct {
+		size int64
+		want string
+	}{
+		{0, "0 B"},
+		{1023, "1023 B"},
+		{1024, "1.0 KB"},
+		{1024 * 1024, "1.00 MB"},
+	}
+	for _, tt := range tests {
+		if got := formatResponseSize(tt.size); got != tt.want {
+			t.Errorf("formatResponseSize(%d) = %q, want %q", tt.size, got, tt.want)
+		}
+	}
+}
+
+func TestDiscoverRequestFields(t *testing.T) {
+	c := composer{draft: newTab().Request}
+	c.URL = "{{host}}/orders/{id}/items/{id}/{item}?limit=10&limit=20#section"
+	c.PathParams = []pair{{Key: "id", Enabled: true, Value: "a/b"}}
+	if err := c.syncURL(); err != nil {
+		t.Fatal(err)
+	}
+	if len(c.PathParams) != 2 || c.PathParams[0].Value != "a/b" || c.PathParams[1].Key != "item" || len(c.Params) != 2 || !strings.HasSuffix(c.URL, "#section") {
+		t.Fatal(c.draft)
+	}
+	if err := c.syncURL(); err != nil || len(c.Params) != 2 {
+		t.Fatal(err, c.Params)
+	}
+}

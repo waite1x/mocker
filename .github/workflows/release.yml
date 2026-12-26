@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing draft tag to rebuild on Intel macOS runners
+        description: Draft tag to rebuild all release assets and publish
         required: true
         type: string
   push:
@@ -131,6 +131,52 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
 
+  desktop:
+    needs: [prepare, draft-release]
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, os: windows, arch: amd64 }
+          - { runner: ubuntu-latest, os: windows, arch: arm64 }
+          - { runner: ubuntu-latest, os: linux, arch: amd64 }
+          - { runner: ubuntu-latest, os: linux, arch: arm64 }
+          - { runner: macos-15, os: darwin, arch: arm64 }
+          - { runner: macos-15-intel, os: darwin, arch: amd64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.RELEASE_TAG }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.1.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - name: Build embedded web frontend
+        run: pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
+      - name: Stage embedded web assets
+        run: |
+          mkdir -p backend/web/dist
+          cp -R frontend/dist/. backend/web/dist/
+      - run: bash scripts/package-desktop.sh "${{ matrix.os }}" "${{ matrix.arch }}" "${{ needs.prepare.outputs.version }}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
+          path: release/reqmocker-desktop-*
+          if-no-files-found: error
+      - name: Upload desktop portable package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" release/reqmocker-desktop-* --repo "$GITHUB_REPOSITORY" --clobber
+
   docker:
     needs:
       - prepare
@@ -200,6 +246,7 @@ jobs:
 
   publish:
     needs:
+      - desktop
       - prepare
       - server
       - docker

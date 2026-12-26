@@ -1,503 +1,524 @@
 package desktop
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"path/filepath"
+	"slices"
+	"strings"
+	"time"
 
-	layout "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
+	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/waite1x/mocker/internal/mockapi"
 )
 
-func requests(store *mockapi.Store, message *ui.Signal[string]) {
-	envs, active, err := readEnvironments(store)
-	if err != nil {
-		ui.Text(err.Error())
-		return
-	}
-	ids := []string{}
-	byID := map[string]environment{}
-	for _, env := range envs {
-		ids = append(ids, env.ID)
-		byID[env.ID] = env
-	}
-	selected := ui.NewSignal(active)
-	var tabs []requestTab
-	var current string
-	tabVersion, err := store.LoadWorkspace("tabs", &tabs)
-	if err != nil {
-		ui.Text(err.Error())
-		return
-	}
-	if err := store.ReadWorkspace("active-tab", &current); err != nil {
-		ui.Text(err.Error())
-		return
-	}
-	if len(tabs) == 0 {
-		tabs = append(tabs, newTab())
-	}
-	position := 0
-	for index, tab := range tabs {
-		if tab.ID == current {
-			position = index
-		}
-	}
-	revision := ui.NewSignal(0)
-	historyRevision := ui.NewSignal(0)
-	treeSelection := ui.NewSignal("")
-	detail := ui.NewSignal("request")
-	collectionRevision := ui.NewSignal(0)
-	collectionAction := ui.NewSignal("")
-	collectionName := ui.NewSignal("")
-	openAPIExpanded := ui.NewSignal(false)
-	mode := ui.NewSignal(0)
-	write := func(key string, value any) {
-		if err := store.WriteWorkspace(key, value); err != nil {
-			message.Set(err.Error())
-		}
-	}
-	saveTabs := func() bool {
-		if err := store.CommitWorkspace(mockapi.WorkspaceEdit{Before: tabVersion, After: tabs}); err != nil {
-			message.Set(err.Error())
-			return false
-		}
-		return true
-	}
-	syncTabs := func(edit mockapi.WorkspaceEdit, before, after collection) error {
-		next := syncedTabs(tabs, before, after)
-		if err := store.CommitWorkspace(edit, mockapi.WorkspaceEdit{Before: tabVersion, After: next}); err != nil {
-			return err
-		}
-		tabs = next
-		revision.Update(func(value int) int { return value + 1 })
-		return nil
-	}
-	show := func(index int) {
-		position = index
-		detail.Set("request")
-		if saveTabs() {
-			write("active-tab", tabs[position].ID)
-		}
-		revision.Update(func(value int) int { return value + 1 })
-	}
-	ui.Toolbar(func() {
-		ui.Badge("HTTP")
-	}).Style(layout.Width(layout.Fill))
-	ui.DynamicOn(revision.Get, func(int) {
-		tab := &tabs[position]
-		labels := make([]string, len(tabs))
-		keys := make([]string, len(tabs))
-		names := map[string]string{}
-		for i, item := range tabs {
-			title := item.Request.Name
-			if title == "" {
-				title = tr("新请求")
-			}
-			labels[i] = item.Request.Method + " · " + title
-			keys[i], names[item.ID] = item.ID, labels[i]
-		}
-		active := ui.NewSignal(tab.ID)
-		ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
-			ui.SelectNamed(active, keys, func(k string) string { return names[k] }).OnChange(func() {
-				for i, key := range keys {
-					if key == active.Peek() {
-						show(i)
-						return
-					}
-				}
-			}).Style(layout.Grow(1), layout.Width(0))
-			ui.Button(tr("新请求")).OnClick(func() { tabs = append(tabs, newTab()); show(len(tabs) - 1) })
-			ui.Button(tr("关闭标签")).OnClick(func() {
-				tabs = append(tabs[:position], tabs[position+1:]...)
-				if len(tabs) == 0 {
-					tabs = append(tabs, newTab())
-				}
-				show(min(position, len(tabs)-1))
-			})
-			ui.SelectNamed(selected, ids, func(id string) string { return byID[id].Name }).OnChange(func() { write("active-environment", selected.Peek()) })
-		})
-		openSaved := func(collectionID string, saved savedRequest) {
-			for index, item := range tabs {
-				if item.SavedRef["collectionId"] == collectionID && item.SavedRef["requestId"] == saved.ID {
-					show(index)
-					return
-				}
-			}
-			next := newTab()
-			next.Request = saved.draft
-			next.SavedRef = map[string]string{"collectionId": collectionID, "requestId": saved.ID}
-			tabs = append(tabs, next)
-			show(len(tabs) - 1)
-		}
-		ui.Split(ui.NewSignal(float32(275)), func() {
-			ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8), layout.Padding(8), layout.Background(layout.Palette.Surface)).Children(func() {
-				ui.Row().Style(layout.Width(layout.Fill), layout.Align(layout.Center), layout.Gap(6)).Children(func() {
-					ui.Tabs(mode, tr("集合"), tr("历史"))
-					ui.Spacer()
-					ui.DynamicOn(mode.Get, func(index int) {
-						if index == 0 {
-							ui.DynamicOn(treeSelection.Get, func(currentSelection string) {
-								ui.MenuButton(tr("更多"), func(menu *ui.Menu) {
-									menu.Item(tr("新建集合")).OnClick(func() { collectionAction.Set("create-collection"); collectionName.Set("") })
-									menu.Item(tr("重命名集合或文件夹")).Disabled(!requestTreeCanManage(currentSelection)).OnClick(func() {
-										collectionAction.Set("rename-node")
-										collectionName.Set(requestTreeName(store, treeSelection.Peek()))
-									})
-									menu.Item(tr("删除集合或文件夹")).Disabled(!requestTreeCanManage(currentSelection)).OnClick(func() { collectionAction.Set("delete-node") })
-									menu.Item(tr("新建文件夹")).Disabled(currentSelection == "").OnClick(func() { collectionAction.Set("create-folder"); collectionName.Set("") })
-									menu.Item(tr("保存当前请求")).Disabled(currentSelection == "").OnClick(func() {
-										collectionID, requestID, err := saveCurrentRequestToCollection(store, currentSelection, tab)
-										if err != nil {
-											message.Set(err.Error())
-											return
-										}
-										tab.SavedRef = map[string]string{"collectionId": collectionID, "requestId": requestID}
-										tab.SourceHistoryID = ""
-										saveTabs()
-										collectionRevision.Update(func(n int) int { return n + 1 })
-									})
-									menu.Separator()
-									menu.Item(tr("导入 Postman")).OnClick(func() {
-										openFile(message, 64<<20, func(filename string, raw []byte) error {
-											imported, err := importPostman(filename, raw)
-											if err != nil {
-												return err
-											}
-											if err := saveRequestCollections(store, appendRequestCollection(store, imported)); err != nil {
-												return err
-											}
-											collectionRevision.Update(func(n int) int { return n + 1 })
-											treeSelection.Set("collection:" + imported.ID)
-											detail.Set("collection:" + imported.ID)
-											return nil
-										})
-									})
-									menu.Item(tr("导入 OpenAPI")).OnClick(func() {
-										if treeSelection.Peek() == "" {
-											collectionAction.Set("create-openapi-collection")
-											collectionName.Set("")
-											return
-										}
-										collectionNode := requestTreeCollectionKey(store, treeSelection.Peek())
-										if collectionNode != "" {
-											detail.Set(collectionNode)
-											openAPIExpanded.Set(true)
-										}
-									})
-									menu.Item(tr("导出 Postman")).Disabled(currentSelection == "").OnClick(func() {
-										if group, _, ok := requestTreeCollection(store, currentSelection); ok {
-											doc, err := group.exportPostman()
-											if err != nil {
-												message.Set(err.Error())
-												return
-											}
-											saveJSON(message, "requests.postman_collection.json", doc)
-										}
-									})
-								})
-							})
-						} else {
-							ui.Button(tr("清空历史")).OnClick(func() {
-								confirm(tr("清空历史"), func() {
-									if err := store.WriteWorkspace("history", []historyEntry{}); err != nil {
-										message.Set(err.Error())
-									} else {
-										historyRevision.Update(func(n int) int { return n + 1 })
-									}
-								})
-							})
-						}
-					})
-				})
-				ui.DynamicOn(mode.Get, func(index int) {
-					if index == 0 {
-						ui.DynamicOn(collectionRevision.Get, func(int) {
-							ui.DynamicOn(collectionAction.Get, func(action string) {
-								if action != "" {
-									apply := func() {
-										applyRequestCollectionAction(store, action, treeSelection.Peek(), collectionName.Peek(), tab, func() { saveTabs() }, message, func(key string) {
-											treeSelection.Set(key)
-											detail.Set(key)
-											collectionAction.Set("")
-											if action == "create-openapi-collection" {
-												openAPIExpanded.Set(true)
-											}
-											collectionRevision.Update(func(n int) int { return n + 1 })
-										})
-									}
-									if action == "delete-node" {
-										confirm(tr("删除集合或文件夹"), func() { apply(); collectionAction.Set("") })
-									} else {
-										ui.Row().Style(layout.Width(layout.Fill), layout.Gap(4)).Children(func() {
-											ui.TextInput(collectionName).Placeholder(tr("名称")).Style(layout.Grow(1), layout.Width(0))
-											ui.Button(tr("保存")).OnClick(apply)
-											ui.Button(tr("取消")).OnClick(func() { collectionAction.Set("") })
-										})
-									}
-								}
-							})
-							requestCollectionTree(store, treeSelection, func(key string) {
-								if requestTreeIsRequest(key) {
-									if group, item, ok := requestTreeSaved(store, key); ok {
-										openSaved(group.ID, item)
-									}
-								} else {
-									detail.Set(key)
-								}
-							})
-						})
-					} else {
-						ui.DynamicOn(historyRevision.Get, func(int) {
-							var entries []historyEntry
-							if err := store.ReadWorkspace("history", &entries); err != nil {
-								ui.Text(err.Error())
-								return
-							}
-							for _, entry := range entries {
-								item := entry
-								ui.Button(fmt.Sprintf("%s  %d  %s", item.Request.Method, item.Response.Status, item.Request.URL)).OnClick(func() {
-									for i, existing := range tabs {
-										if existing.SourceHistoryID == item.ID {
-											show(i)
-											return
-										}
-									}
-									next := newTab()
-									next.Request, next.Response, next.SourceHistoryID = item.Request, &item.Response, item.ID
-									tabs = append(tabs, next)
-									show(len(tabs) - 1)
-								}).Style(layout.Width(layout.Fill))
-							}
-						})
-					}
-				})
-			})
-		}, func() {
-			ui.DynamicOn(detail.Get, func(key string) {
-				if key == "request" {
-					requestEditor(store, tab, func() { saveTabs() }, func() environment { return byID[selected.Peek()] }, message, openSaved, syncTabs, func() { historyRevision.Update(func(n int) int { return n + 1 }) }, func(entry historyEntry) {
-						for index, item := range tabs {
-							if item.SourceHistoryID == entry.ID {
-								show(index)
-								return
-							}
-						}
-						next := newTab()
-						next.Request, next.Response, next.SourceHistoryID = entry.Request, &entry.Response, entry.ID
-						tabs = append(tabs, next)
-						show(len(tabs) - 1)
-					})
-				} else {
-					requestCollectionDetail(store, key, openAPIExpanded, message, syncTabs, func(next collection) { collectionRevision.Update(func(n int) int { return n + 1 }) })
-				}
-			})
-		}).Limits(ui.SplitLimits{FirstMin: 220, SecondMin: 500}).Style(layout.Grow(1), layout.Width(layout.Fill), layout.Height(layout.Fill))
-	})
+type composer struct {
+	id, historyID string
+	sendSeq       uint64
+	sendCancel    context.CancelFunc
+	sending       bool
+	ref           map[string]string
+	response      *mockapi.HTTPResponse
+	draft
+	env              environment
+	remote           bool
+	section, file    string
+	raw, showHeaders bool
+	uploads          map[string][]string
 }
 
-func requestEditor(store *mockapi.Store, tab *requestTab, save func(), env func() environment, message *ui.Signal[string], openSaved func(string, savedRequest), syncTabs applySync, historyChanged func(), restore func(historyEntry)) {
-	data := tab.Request
-	name, method, address := ui.NewSignal(data.Name), ui.NewSignal(data.Method), ui.NewSignal(data.URL)
-	description, pathParams := ui.NewSignal(data.Description), pairSignal(data.PathParams)
-	params, headers, form := pairSignal(data.Params), pairSignal(data.Headers), pairSignal(data.FormParams)
-	mode, body, filename := ui.NewSignal(data.BodyMode), ui.NewSignal(data.Body), ui.NewSignal(data.BodyFileName)
-	auth, user, password := ui.NewSignal(data.Auth), ui.NewSignal(data.AuthValue), ui.NewSignal(data.AuthPassword)
-	location, key, secret := ui.NewSignal(data.APIKeyLocation), ui.NewSignal(data.APIKeyName), ui.NewSignal(data.APIKeyValue)
-	files := map[string][]string{}
-	snapshot := func() draft {
-		return draft{Name: name.Get(), Method: method.Get(), URL: address.Get(), Description: description.Get(), PathParams: pathParams.Get(), Params: params.Get(), Headers: headers.Get(), Auth: auth.Get(), AuthValue: user.Get(), AuthPassword: password.Get(), APIKeyLocation: location.Get(), APIKeyName: key.Get(), APIKeyValue: secret.Get(), BodyMode: mode.Get(), Body: body.Get(), BodyFileName: filename.Get(), FormParams: form.Get()}
+func (w *workspace) add(d draft) {
+	w.active = &composer{id: uuid.NewString(), draft: d, section: "正文"}
+	w.tabs = append(w.tabs, w.active)
+	w.syncEnvironment()
+	w.redraw()
+}
+
+func (w *workspace) read(key string) string {
+	data, _ := w.data["data"].(object)
+	s := str(data, key)
+	if s == "" {
+		return "[]"
 	}
-	ui.Watch(func() string { raw, _ := json.Marshal(snapshot()); return string(raw) }, func(value, previous string) { tab.Request = snapshot(); save() })
-	response := ui.NewSignal(tab.Response)
-	busy := ui.NewSignal(false)
-	var cancel context.CancelFunc
-	alive := true
-	host := ui.Current()
-	ui.OnCleanup(func() {
-		alive = false
-		if cancel != nil {
-			cancel()
-		}
-	})
-	send := func() {
-		if busy.Peek() {
-			cancel()
-			return
-		}
-		request := snapshot()
-		environment := env()
-		attached := map[string][]string{}
-		for id, paths := range files {
-			attached[id] = paths
-		}
-		ctx, stop := context.WithCancel(context.Background())
-		cancel = stop
-		busy.Set(true)
-		message.Set("")
-		go func() {
-			defer stop()
-			input, err := request.prepare(environment, attached)
-			var result mockapi.HTTPResponse
-			if err == nil {
-				result, err = mockapi.ExecuteHTTP(ctx, input)
+	return s
+}
+
+func (w *workspace) write(key, text string) {
+	if _, ok := w.data["data"].(object); !ok {
+		w.message.Set(tr("请先加载项目数据"))
+		return
+	}
+	if !json.Valid([]byte(text)) {
+		w.message.Set(tr("JSON 格式错误"))
+		return
+	}
+	if key == "history" {
+		w.historyPage = 1
+		w.clientHistoryPage = 1
+	}
+	w.save("PUT", w.base()+"/http-data/"+key, object{"value": text})
+}
+
+func (w *workspace) appendData(key string, item any) {
+	var arr []json.RawMessage
+	if e := json.Unmarshal([]byte(w.read(key)), &arr); e != nil {
+		w.message.Set(e.Error())
+		return
+	}
+	w.write(key, pretty(append(arr, json.RawMessage(pretty(item)))))
+}
+
+func (w *workspace) library(cx *core.Scope) []node {
+	nodes := []node{}
+	nodes = append(nodes, btn(tr("导入 Postman"), func() {
+		w.importDocument("Postman Collection", func(s, fileName string) {
+			fallbackName := importedBaseName(fileName)
+			if fallbackName == "" {
+				fallbackName = "Postman"
 			}
-			host.Post(func() {
-				if !alive {
-					return
-				}
-				busy.Set(false)
-				if err != nil {
-					message.Set(err.Error())
-					return
-				}
-				response.Set(&result)
-				tab.Response = &result
-				save()
-				if err := record(store, request, result); err != nil {
-					message.Set(err.Error())
-				} else {
-					historyChanged()
-				}
-			})
-		}()
-	}
-	ui.Row().Style(layout.Width(layout.Fill), layout.Gap(8), layout.Align(layout.Center)).Children(func() {
-		ui.Select(method, methods[1:]).Style(layout.Width(100))
-		ui.TextInput(address).Placeholder("https://…").OnSubmit(send).Style(layout.Grow(1), layout.Width(0))
-		ui.Button(tr("复制 cURL")).OnClick(func() {
-			command, err := snapshot().curl(env(), files)
-			if err != nil {
-				message.Set(err.Error())
+			g, e := importPostman(fallbackName, []byte(s))
+			if e != nil {
+				w.message.Set(e.Error())
 				return
 			}
-			copyText(message, command)
+			w.appendData("collections", g)
 		})
-		ui.DynamicOn(busy.Get, func(running bool) {
-			if running {
-				ui.Button(tr("停止")).OnClick(send)
-			} else {
-				ui.PrimaryButton(tr("发送")).OnClick(send)
-			}
-		})
-	})
-	row(func() {
-		ui.Text(tr("请求名称")).Style(layout.TextColor(layout.Palette.TextMuted))
-		ui.TextInput(name).Placeholder(tr("名称")).Style(layout.Width(220))
-	})
-	row(func() {
-		ui.Text(tr("请求描述")).Style(layout.TextColor(layout.Palette.TextMuted))
-		ui.TextInput(description).Placeholder(tr("说明此请求的用途")).Style(layout.Width(360))
-	})
-	section := ui.NewSignal(0)
-	ui.SplitPercent(ui.NewSignal(float32(56)), func() {
-		ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8)).Children(func() {
-			ui.Tabs(section, tr("参数"), tr("请求头"), tr("鉴权"), tr("请求体"))
-			ui.ScrollView().Style(layout.Grow(1), layout.Width(layout.Fill), layout.Gap(6)).Children(func() {
-				ui.DynamicOn(section.Get, func(index int) {
-					switch index {
-					case 0:
-						version := ui.NewSignal(0)
-						ui.Button(tr("提取 URL 参数")).Style(layout.Width(175)).OnClick(func() {
-							base, fields, err := splitQuery(address.Peek(), params.Peek())
-							if err != nil {
-								message.Set(err.Error())
-								return
-							}
-							address.Set(base)
-							params.Set(fields)
-							version.Update(func(n int) int { return n + 1 })
-						})
-						ui.DynamicOn(version.Get, func(int) { pairs(params, nil, message) })
-					case 1:
-						pairs(headers, nil, message)
-					case 2:
-						ui.SelectNamed(auth, []string{"none", "bearer", "basic", "api-key"}, func(value string) string {
-							return map[string]string{"none": tr("无认证"), "bearer": "Bearer", "basic": "Basic", "api-key": tr("API 密钥")}[value]
-						})
-						ui.DynamicOn(auth.Get, func(kind string) {
-							switch kind {
-							case "basic":
-								ui.TextInput(user).Placeholder(tr("用户名"))
-								ui.TextInput(password).Password(true).Placeholder(tr("密码"))
-							case "bearer":
-								ui.TextInput(user).Placeholder("Token")
-							case "api-key":
-								ui.SelectNamed(location, []string{"header", "query"}, func(value string) string {
-									return map[string]string{"header": tr("请求头"), "query": tr("查询参数")}[value]
-								})
-								ui.TextInput(key).Placeholder(tr("名称"))
-								ui.TextInput(secret).Placeholder(tr("值"))
-							}
-						})
-					case 3:
-						ui.SelectNamed(mode, []string{"none", "json", "xml", "text", "form-urlencoded", "form-data", "binary"}, func(value string) string {
-							return map[string]string{"none": tr("无请求体"), "json": "JSON", "xml": "XML", "text": tr("纯文本"), "form-urlencoded": "x-www-form-urlencoded", "form-data": "multipart/form-data", "binary": tr("二进制文件")}[value]
-						})
-						ui.DynamicOn(mode.Get, func(kind string) {
-							switch kind {
-							case "binary":
-								ui.Button(tr("选择文件")).OnClick(func() {
-									pickFiles(false, message, func(paths []string) { files[""] = paths; filename.Set(filepath.Base(paths[0])) })
-								})
-								ui.Text(filename)
-							case "form-data":
-								pairEditor(form, files, message, true)
-							case "form-urlencoded":
-								pairEditor(form, nil, message, true)
-							case "json", "xml", "text":
-								codePane(body, kind, false, 180)
-							}
-						})
-					}
-				})
-			})
-		})
-	}, func() {
-		ui.Column().Style(layout.Width(layout.Fill), layout.Height(layout.Fill), layout.Gap(8), layout.Padding(8, 0)).Children(func() {
-			ui.DynamicOn(response.Get, func(result *mockapi.HTTPResponse) {
-				if result == nil {
-					ui.Spacer()
-					ui.Row().Style(layout.Width(layout.Fill)).Children(func() {
-						ui.Spacer()
-						ui.Text(tr("尚未发送请求")).Style(layout.TextColor(layout.Palette.TextMuted))
-						ui.Spacer()
-					})
-					ui.Spacer()
+	}), btn(tr("导入 OpenAPI"), func() {
+		data, err := decodeLibrary(w.read("collections"))
+		if err != nil {
+			w.message.Set(err.Error())
+			return
+		}
+		w.specTargetPicker(data)
+	}))
+	return append(nodes, w.collectionTree(cx)...)
+}
+
+func (w *workspace) send(c *composer, curl bool) {
+	files := map[string][]string{}
+	env := c.env
+	if c.remote {
+		env.SendLocation = "server"
+	} else {
+		env.SendLocation = "browser"
+	}
+
+	if err := c.syncURL(); err != nil {
+		w.message.Set(err.Error())
+		return
+	}
+	for id, paths := range c.uploads {
+		files[id] = paths
+	}
+	if c.file != "" {
+		files[""] = []string{c.file}
+	}
+	if curl {
+		s, e := w.effectiveDraft(c).curl(env, files)
+		if e != nil {
+			w.message.Set(e.Error())
+			return
+		}
+		w.cx.SetClipboard(s)
+		w.message.Set(tr("cURL 已复制"))
+		w.redraw()
+		return
+	}
+	req, e := w.effectiveDraft(c).prepare(env, files)
+	if e != nil {
+		w.message.Set(e.Error())
+		return
+	}
+	target := w.local
+	if c.remote {
+		target = w.server
+	}
+	if target == "" {
+		w.message.Set(tr("本机服务不可用"))
+		return
+	}
+	var snapshot draft
+	json.Unmarshal([]byte(pretty(c.draft)), &snapshot)
+	sendLocation := "browser"
+	if c.remote {
+		sendLocation = "server"
+	}
+	if c.sendCancel != nil {
+		c.sendCancel()
+	}
+	c.sendSeq++
+	id := c.sendSeq
+	ctx, cancel := context.WithCancel(context.Background())
+	c.sendCancel = cancel
+	c.sending = true
+	if w.sendCancels == nil {
+		w.sendCancels = map[*composer]context.CancelFunc{}
+	}
+	w.sendCancels[c] = cancel
+	server, project, projectID := w.server, w.base(), w.project
+	w.redraw()
+	go func() {
+		o, err := call(ctx, target, "POST", "/http/execute", req)
+		cancel()
+		var resp mockapi.HTTPResponse
+		if err == nil {
+			err = json.Unmarshal([]byte(pretty(o)), &resp)
+		}
+		if err == nil {
+			w.cx.Post(func() {
+				if c.sendSeq != id {
 					return
 				}
-				view := ui.NewSignal(0)
-				ui.Row().Style(layout.Width(layout.Fill), layout.Align(layout.Center), layout.Gap(10)).Children(func() {
-					ui.Tabs(view, tr("格式化"), tr("原文"), tr("响应头"))
-					ui.Spacer()
-					ui.Badge(fmt.Sprintf("%d %s", result.Status, result.StatusText)).Tooltip(result.FinalURL)
-					ui.Text(fmt.Sprintf("%d ms   %d B", result.DurationMs, result.Size)).Style(layout.SingleLine(true))
-					ui.Button(tr("复制响应")).OnClick(func() { copyText(message, result.Body) })
-				})
-				if result.Truncated {
-					ui.Text(tr("响应已截断"))
+				if w.sendCancels != nil {
+					delete(w.sendCancels, c)
 				}
-				ui.DynamicOn(view.Get, func(index int) {
-					content := result.Body
-					if index == 2 {
-						raw, _ := json.MarshalIndent(result.Headers, "", "  ")
-						content = string(raw)
-					}
-					if index == 0 {
-						var buffer bytes.Buffer
-						if json.Indent(&buffer, []byte(content), "", "  ") == nil {
-							content = buffer.String()
-						}
-					}
-					language := "text"
-					if json.Valid([]byte(content)) {
-						language = "json"
-					}
-					codePane(ui.NewSignal(content), language, true, 0)
-				})
+				c.sendCancel = nil
+				c.sending = false
+				c.showResponse(&resp)
+				w.redraw()
 			})
+			entry := historyEntry{ID: uuid.NewString(), Request: snapshot, Execution: &requestExecution{HTTPRequest: req, SendLocation: sendLocation}, Response: resp, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+			if server != "" && projectID != "" {
+				raw, historyErr := w.persistHistory(server, project, entry)
+				w.cx.Post(func() {
+					if historyErr != nil {
+						w.message.Set(tr("请求已完成，但历史保存失败：") + historyErr.Error())
+						return
+					}
+					if w.server != server || w.project != projectID {
+						return
+					}
+					if data, ok := w.data["data"].(object); ok && (w.page == "client" || w.page == "history" || w.page == "environments" || w.page == "http-data") {
+						data["history"] = raw
+						if w.page == "history" {
+							w.historyPage = 1
+						} else if w.page == "client" {
+							w.clientHistoryPage = 1
+						}
+						w.redraw()
+					}
+				})
+			}
+			return
+		}
+		w.cx.Post(func() {
+			if c.sendSeq != id {
+				return
+			}
+			if w.sendCancels != nil {
+				delete(w.sendCancels, c)
+			}
+			c.sendCancel = nil
+			c.sending = false
+			w.message.Set(err.Error())
+			w.redraw()
 		})
-	}).Limits(ui.SplitLimits{FirstMin: 140, SecondMin: 120}).Style(layout.Grow(1), layout.Width(layout.Fill))
+	}()
+}
+
+func (w *workspace) persistHistory(server, project string, entry historyEntry) (string, error) {
+	w.historyMu.Lock()
+	defer w.historyMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), transport.Timeout)
+	defer cancel()
+	o, err := call(ctx, server, "GET", project+"/http-data", nil)
+	if err != nil {
+		return "", err
+	}
+	data, ok := o["data"].(object)
+	if !ok {
+		return "", fmt.Errorf("%s", tr("服务端返回的历史数据无效"))
+	}
+	var history []json.RawMessage
+	if raw := str(data, "history"); raw != "" {
+		if err = json.Unmarshal([]byte(raw), &history); err != nil {
+			return "", err
+		}
+	}
+	history = append([]json.RawMessage{json.RawMessage(pretty(entry))}, history...)
+	if len(history) > 100 {
+		history = history[:100]
+	}
+	raw := pretty(history)
+	_, err = call(ctx, server, "PUT", project+"/http-data/history", object{"value": raw})
+	return raw, err
+}
+
+func (w *workspace) cancelSend(c *composer) {
+	if c.sendCancel == nil {
+		return
+	}
+	c.sendSeq++
+	c.sendCancel()
+	c.sendCancel = nil
+	c.sending = false
+	if w.sendCancels != nil {
+		delete(w.sendCancels, c)
+	}
+	w.redraw()
+}
+
+func (w *workspace) client(cx *core.Scope) node {
+	if w.active == nil {
+		cx.OnKey("mod+t", func() { w.add(newTab().Request) })
+		return w.emptyClient(cx)
+	}
+	c := w.active
+	switch c.section {
+	case "说明", "表单":
+		c.section = "正文"
+	case "查询", "路径":
+		c.section = "参数"
+	}
+	cx.OnKey("mod+t", func() { w.add(newTab().Request) })
+	cx.OnKey("mod+enter", func() { w.send(c, false) })
+	save := func() {
+		if err := c.syncURL(); err != nil {
+			w.message.Set(err.Error())
+			return
+		}
+		if c.ref != nil {
+			w.storeRequest(c, c.ref["collectionId"], c.ref["requestId"])
+			return
+		}
+		c.section = "保存"
+		w.redraw()
+	}
+	cx.OnKey("mod+s", save)
+	tabs := []node{btn("+", func() { w.add(newTab().Request) })}
+	closeTab := func(target *composer) {
+		index := slices.Index(w.tabs, target)
+		if index < 0 {
+			return
+		}
+		w.cancelSend(target)
+		w.tabs = slices.Delete(w.tabs, index, index+1)
+		if w.active == target {
+			w.active = nil
+			if len(w.tabs) > 0 {
+				w.active = w.tabs[min(index, len(w.tabs)-1)]
+			}
+		}
+		if err := w.persistTabs(); err != nil {
+			w.message.Set(err.Error())
+		}
+		w.redraw()
+	}
+	for _, t := range w.tabs {
+		tab := t
+		title := t.Name
+		if t == c {
+			title = "● " + title
+		}
+		if t.sending {
+			title = "◌ " + title
+		}
+		tabs = append(tabs, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 0}, Children: []node{
+			btn(title, func() { w.active = tab; w.redraw() }),
+			ui.Button{TestID: "http-tab-close-" + tab.id, Variant: ui.ButtonGhost, Icon: lucide.X, Label: tr("关闭") + " " + tab.Name, OnPress: func() { closeTab(tab) }},
+		}})
+	}
+	cx.OnKey("mod+w", func() { closeTab(c) })
+	source := tr("本机发送")
+	if c.remote {
+		source = tr("服务端发送")
+	}
+	methodOptions := make([]ui.Option[string], 0, len(requestMethodNames)+1)
+	for _, method := range requestMethodNames {
+		methodOptions = append(methodOptions, ui.Option[string]{Value: method, Label: method, TestID: "http-method-" + strings.ToLower(method)})
+	}
+	methodOptions = append(methodOptions, ui.Option[string]{Value: "CUSTOM", Label: tr("自定义方法"), TestID: "http-method-custom"})
+	methodControls := []node{ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(),
+		TestID:  "http-method",
+		Options: methodOptions,
+		Value: func() string {
+			if slices.Contains(requestMethodNames, c.Method) {
+				return c.Method
+			}
+			return "CUSTOM"
+		},
+		OnChange: func(value string) {
+			if value == "CUSTOM" {
+				if slices.Contains(requestMethodNames, c.Method) {
+					c.Method = ""
+				}
+			} else {
+				c.Method = value
+			}
+			w.redraw()
+		},
+	}}
+	if !slices.Contains(requestMethodNames, c.Method) {
+		method := core.NewSignal(cx, c.Method)
+		methodControls = append(methodControls, ui.Input{TestID: "http-custom-method", Style: core.Style{Width: core.Pt(100), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Placeholder: tr("自定义方法"), Value: method.Get, OnChange: func(value string) {
+			wasCustom := !slices.Contains(requestMethodNames, c.Method)
+			c.Method = value
+			method.Set(value)
+			if wasCustom != !slices.Contains(requestMethodNames, c.Method) {
+				w.redraw()
+			}
+		}})
+	}
+	methodEditor := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MaxWidth: core.Pct(55), FlexShrink: core.Shrink(1), Gap: 4}, Children: methodControls}
+	description := core.NewSignal(cx, c.Description)
+	descriptionField := ui.Input{TestID: "http-description", Multiline: true, Value: description.Get, OnChange: func(value string) {
+		c.Description = value
+		description.Set(value)
+	}, Style: core.Style{Height: core.Pt(84)}}
+	nodes := []node{row(
+		core.Scroll{Horizontal: true, HideIndicator: true, TestID: "request-tabs-scroll", Style: core.Style{Height: core.Pt(36), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []node{row(tabs...)}},
+		w.environmentPicker(),
+	), row(grow(field(cx, &c.Name, tr("请求名"), false)), btn(source, func() { c.remote = !c.remote; w.redraw() }), primaryBtn(tr("保存"), save), primaryBtn(tr("另存为"), func() { c.section = "保存"; w.redraw() }), btn("cURL", func() { w.send(c, true) })),
+		core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []node{label(tr("请求说明")), descriptionField}},
+		row(methodEditor, grow(withVariableHint(cx, field(cx, &c.URL, "https://", false), &c.URL, c.env)), ui.Button{TestID: "http-send", Text: tr("发送"), OnPress: func() { w.send(c, false) }})}
+	if c.sending {
+		nodes = append(nodes, ui.Button{Variant: ui.ButtonOutline, Style: autoButtonStyle(), TestID: "http-stop", Text: tr("停止当前请求"), OnPress: func() { w.cancelSend(c) }})
+	}
+	if w.server != w.local {
+		nodes = append(nodes, label(tr("请求与响应历史将保存到 ")+w.server))
+	}
+	var sectionOptions []ui.Option[string]
+	for _, s := range []string{"参数", "请求头", "认证", "正文", "环境"} {
+		sectionOptions = append(sectionOptions, ui.Option[string]{Value: s, Label: tr(s)})
+	}
+	selectSection := func(s string) {
+		if s == "参数" {
+			if err := c.syncURL(); err != nil {
+				w.message.Set(err.Error())
+				return
+			}
+		}
+		c.section = s
+		w.redraw()
+	}
+	nodes = append(nodes, ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("请求编辑器"), Options: sectionOptions, Value: func() string { return c.section }, OnChange: selectSection}, label(tr(c.section)))
+	switch c.section {
+	case "参数":
+		nodes = append(nodes, w.pairSection(cx, c, "路径")...)
+		nodes = append(nodes, w.pairSection(cx, c, "查询")...)
+
+	case "保存":
+		var groups []object
+		if json.Unmarshal([]byte(w.read("collections")), &groups) == nil {
+			for _, g := range groups {
+				nodes = append(nodes, primaryBtn(tr("另存至 ")+str(g, "name"), func() { w.storeRequest(c, str(g, "id"), "") }))
+			}
+			nodes = append(nodes, primaryBtn(tr("新建集合并保存"), func() { w.storeRequest(c, "", "") }))
+		}
+	case "正文":
+		nodes = append(nodes, w.picker(c.BodyMode, "none json xml text form-urlencoded form-data binary", func(v string) {
+			c.BodyMode = v
+			w.redraw()
+		}))
+		switch c.BodyMode {
+		case "binary":
+			nodes = append(nodes, row(btn(tr("选择文件"), func() { w.requestFile(cx, c, nil) }), label(c.BodyFileName), btn(tr("移除"), func() { c.BodyFileName = ""; c.file = ""; w.redraw() })))
+		case "json", "xml", "text":
+			if c.BodyMode == "json" || c.BodyMode == "xml" {
+				editor := codeEditor(&c.Body, tr("请求体"), c.BodyMode, "http-body-editor", 8)
+				nodes = append(nodes, withVariableHint(cx, editorWithFormat(editor, w.formatButton(c.BodyMode, &c.Body)), &c.Body, c.env))
+			} else {
+				nodes = append(nodes, withVariableHint(cx, field(cx, &c.Body, tr("请求体"), true), &c.Body, c.env))
+			}
+		case "form-data", "form-urlencoded":
+			nodes = append(nodes, w.pairSection(cx, c, "表单")...)
+		}
+	case "认证":
+		nodes = append(nodes, w.picker(c.Auth, "inherit none basic bearer api-key", func(kind string) { c.Auth = kind }))
+		switch c.Auth {
+		case "inherit":
+			if g := w.effectiveDraft(c).defaults; g != nil {
+				nodes = append(nodes, label(tr("集合设置 · ")+optionText(g.Auth.Type)))
+			} else {
+				nodes = append(nodes, label(tr("没有关联集合")))
+			}
+		case "basic":
+			nodes = append(nodes, withVariableHint(cx, field(cx, &c.AuthValue, tr("用户名"), false), &c.AuthValue, c.env), withVariableHint(cx, masked(cx, &c.AuthPassword, tr("密码")), &c.AuthPassword, c.env))
+		case "bearer":
+			nodes = append(nodes, withVariableHint(cx, masked(cx, &c.AuthValue, "Token"), &c.AuthValue, c.env))
+		case "api-key":
+			nodes = append(nodes, row(grow(withVariableHint(cx, field(cx, &c.APIKeyName, "Key", false), &c.APIKeyName, c.env)), grow(withVariableHint(cx, masked(cx, &c.APIKeyValue, tr("值")), &c.APIKeyValue, c.env)), grow(choice(cx, &c.APIKeyLocation, "header query"))))
+		}
+	case "环境":
+		var envs []environment
+		json.Unmarshal([]byte(w.read("environments")), &envs)
+		nodes = append(nodes, label(tr("当前环境  ")+c.env.Name), btn(tr("无环境"), func() { c.env = environment{}; c.remote = false; w.redraw() }))
+		for _, env := range envs {
+			nodes = append(nodes, btn(env.Name, func() { w.selectEnv(env.ID) }))
+		}
+	default:
+		nodes = append(nodes, w.pairs(cx, c)...)
+	}
+	requestEditor := scroll(nodes...)
+	axis := base.Horizontal
+	editor := ui.ResizablePanelGroup{TestID: "http-request-response-split", Axis: axis, HandleLabel: tr("调整请求与响应分隔线"), Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pct(100), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, OnResize: func(sizes []core.Points) {
+		if len(sizes) > 0 {
+			w.requestPanelWidth = sizes[0]
+		}
+	}, Panels: []base.ResizablePanel{
+		{TestID: "http-request-form-panel", Size: func() core.Points { return w.requestPanelWidth }, MinSize: 320, Children: []node{requestEditor}},
+		{TestID: "http-response-panel", MinSize: 280, Children: []node{w.responseView(cx, c)}},
+	}}
+	return w.requestWorkspace(cx, w.requestLibraryPanel(cx), editor)
+}
+
+func (w *workspace) environmentEditor(env environment) {
+	if env.SendLocation == "" {
+		env.SendLocation = "server"
+	}
+	save := func() {
+		var envs []environment
+		if err := json.Unmarshal([]byte(w.read("environments")), &envs); err != nil {
+			w.message.Set(err.Error())
+			return
+		}
+		i := slices.IndexFunc(envs, func(e environment) bool { return e.ID == env.ID })
+		if i < 0 {
+			envs = append(envs, env)
+		} else {
+			envs[i] = env
+		}
+		w.saveEnvs(envs, env.ID)
+	}
+	w.detail = func(cx *core.Scope) node {
+		cx.OnKey("mod+s", save)
+		nodes := []node{row(primaryBtn(tr("保存环境"), save), btn(tr("取消"), w.closeDetail)), field(cx, &env.Name, tr("环境名称"), false), label(tr("发送位置 · browser 对应桌面本机")), choice(cx, &env.SendLocation, "browser server")}
+		for i := range env.Variables {
+			p := &env.Variables[i]
+			state := tr("启用")
+			if p.Enabled {
+				state = tr("停用")
+			}
+			nodes = append(nodes, row(btn(state, func() { p.Enabled = !p.Enabled; w.redraw() }), grow(field(cx, &p.Key, tr("变量"), false)), grow(field(cx, &p.Value, tr("值"), false)), grow(field(cx, &p.Description, tr("说明"), false)), btn(tr("删除"), func() { env.Variables = slices.Delete(env.Variables, i, i+1); w.redraw() })))
+		}
+		nodes = append(nodes, btn(tr("添加变量"), func() { env.Variables = append(env.Variables, pair{ID: uuid.NewString(), Enabled: true}); w.redraw() }))
+		return scroll(nodes...)
+	}
+	w.redraw()
+}
+
+func (group collection) paths() map[string]string {
+	paths := map[string]string{"": tr("根目录")}
+	parents := map[string]requestFolder{}
+	for _, folder := range group.Folders {
+		parents[folder.ID] = folder
+	}
+	for _, folder := range group.Folders {
+		parts := []string{folder.Name}
+		for id := folder.ParentID; id != "" && len(parts) <= len(parents); {
+			parent, ok := parents[id]
+			if !ok {
+				break
+			}
+			parts = append(parts, parent.Name)
+			id = parent.ParentID
+		}
+		slices.Reverse(parts)
+		paths[folder.ID] = strings.Join(parts, " / ")
+	}
+	return paths
 }
