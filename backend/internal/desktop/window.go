@@ -36,6 +36,8 @@ type workspace struct {
 	cx                             *core.Scope
 	tick                           *core.Signal[int]
 	detailTick                     *core.Signal[int]
+	listTick                       *core.Signal[int]
+	sendTick                       *core.Signal[int]
 	loadingMockKey                 string
 	message                        *core.Signal[string]
 	cancel                         context.CancelFunc
@@ -54,7 +56,7 @@ type workspace struct {
 	requestPanelWidth              core.Points
 	mockTreeWidth                  core.Points
 	environmentWidth               core.Points
-	envWrite                       *environmentWrite
+	pendingWrite                   *workspaceWrite
 	treeDetailKey                  string
 	treeSelectAfterRefresh         string
 	clientHistoryFilter            historyFilter
@@ -80,6 +82,7 @@ type workspace struct {
 	treeSelection                  *ui.Selection
 	collectionSelection            *ui.Selection
 	selectedCollectionID           string
+	collectionTreeData             libraryData
 	tabs                           []*composer
 	active                         *composer
 }
@@ -145,6 +148,20 @@ func Run() {
 }
 
 func (w *workspace) redraw() { w.tick.Update(func(i int) int { return i + 1 }) }
+
+func (w *workspace) redrawList() {
+	if (w.page == "client" || w.page == "tree") && w.listTick != nil {
+		w.listTick.Update(func(i int) int { return i + 1 })
+		return
+	}
+	w.redraw()
+}
+
+func localView(cx *core.Scope, render func(*core.Scope, func()) node) node {
+	revision := core.NewSignal(cx, 0)
+	refresh := func() { revision.Update(func(i int) int { return i + 1 }) }
+	return core.Dynamic(func(cx *core.Scope) node { revision.Get(); return render(cx, refresh) })
+}
 
 func (w *workspace) redrawDetail() {
 	if (w.page == "tree" || w.page == "client") && w.detailTick != nil {
@@ -223,7 +240,7 @@ func (w *workspace) runOperation(mockKey string, fn func(context.Context) (objec
 }
 
 func (w *workspace) api(method, path string, input any, done func(object)) {
-	if w.afterEnvironmentWrite(func() { w.api(method, path, input, done) }) {
+	if w.afterWorkspaceWrite(func() { w.api(method, path, input, done) }) {
 		return
 	}
 	server := w.server
@@ -292,6 +309,7 @@ func (w *workspace) selectProject(id, name string) {
 	w.treeKnownInitialized = false
 	w.treeKnown = nil
 	w.collectionSelection = nil
+	w.collectionTreeData = nil
 	w.selectedCollectionID = ""
 	w.historyPage = 1
 	w.project = id
@@ -306,7 +324,7 @@ func (w *workspace) selectProject(id, name string) {
 func (w *workspace) base() string { return "/projects/" + url.PathEscape(w.project) }
 
 func (w *workspace) open(page string) {
-	if w.afterEnvironmentWrite(func() { w.open(page) }) {
+	if w.afterWorkspaceWrite(func() { w.open(page) }) {
 		return
 	}
 	w.cancelOperation()
@@ -564,11 +582,26 @@ func (w *workspace) shell(cx *core.Scope) node {
 	}
 	sidebarWidth := core.NewSignal(cx, core.Points(210))
 	w.detailTick = core.NewSignal(cx, 0)
+	w.listTick = core.NewSignal(cx, 0)
+	w.sendTick = core.NewSignal(cx, 0)
 	w.nameDialogOpen = core.NewSignal(cx, false)
 	w.nameDialogError = core.NewSignal(cx, "")
 	w.nameDialogBusy = core.NewSignal(cx, false)
 	w.confirmDialogOpen = core.NewSignal(cx, false)
 	w.localeSignal = core.NewSignal(cx, w.prefs.locale)
+	toaster := ui.NewToaster(cx)
+	cx.Effect(func() {
+		text := w.message.Get()
+		if text == "" || text == tr("正在连接…") {
+			toaster.Dismiss("workspace-message")
+			return
+		}
+		toaster.Show(ui.ToastContent{ID: "workspace-message", Title: text, OnClose: func() {
+			if w.message.GetUntracked() == text {
+				w.message.Set("")
+			}
+		}})
+	})
 	return core.Dynamic(func(cx *core.Scope) node {
 		w.localeSignal.Get()
 		sections := []ui.SidebarSection{
@@ -667,32 +700,13 @@ func (w *workspace) shell(cx *core.Scope) node {
 		headerControls := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []node{
 			w.projectPicker(), languageMenu, accentPicker, themeMenu,
 		}}
-		message := core.Dynamic(func(*core.Scope) node {
-			text := w.message.Get()
-			if text == "" || text == tr("正在连接…") {
-				return core.Group(nil)
-			}
-			return core.Text{Content: text}
-		})
 		body := ui.ResizablePanelGroup{
 			Axis: base.Horizontal, HandleLabel: tr("调整宽度"), Style: ui.FillRest,
 			Panels: []base.ResizablePanel{
 				{Visible: func() bool { return sidebarState().Get() }, Size: sidebarWidth.Get, OnResize: sidebarWidth.Set, MinSize: 180, Children: []node{
 					ui.Sidebar{TestID: "app-sidebar", Selected: selectedPage, OnSelect: selectPage, Sections: sections},
-					core.Dynamic(func(cx *core.Scope) node {
-						w.tick.Get()
-						if w.project == "" {
-							return core.Group(nil)
-						}
-						controls := row(grow(label(tr("Mock 服务"))), ui.Button{TestID: "sidebar-copy-id", Variant: ui.ButtonGhost, Icon: lucide.Copy, Text: "ID", Label: tr("复制项目 ID"), OnPress: func() { cx.SetClipboard(w.project); w.message.Set(tr("项目 ID 已复制")) }},
-							ui.IconButton{TestID: "sidebar-copy-url", Icon: lucide.Link, Label: tr("复制地址"), OnPress: func() { w.mockAddress("") }})
-						if w.mockPrefix == "" {
-							return stack(controls)
-						}
-						return stack(controls, core.Text{TestID: "sidebar-service-url", Content: w.serviceURL(), Selectable: core.SelectableOn, Style: core.Style{FontFamily: "monospace", FontSize: 11, Color: core.ColorTextMuted, Background: core.ColorSurfaceHover, Padding: core.All(6), CornerRadius: ui.RadiusControl}})
-					}),
 				}},
-				{MinSize: 320, Children: []node{message, core.Dynamic(func(cx *core.Scope) node {
+				{MinSize: 320, Children: []node{core.Dynamic(func(cx *core.Scope) node {
 					w.tick.Get()
 					return w.content(cx)
 				})}},
@@ -704,7 +718,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 				ui.Button{Variant: ui.ButtonGhost, Text: "ReqMocker", OnPress: func() { w.open("tree") }},
 			},
 			Actions: []node{headerControls},
-			Content: []node{body, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
+			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastBottomEnd, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
 				if !w.nameDialogBusy.Get() {
 					w.nameDialogOpen.Set(open)
 				}
@@ -737,22 +751,22 @@ const methods = "GET POST PUT PATCH DELETE HEAD OPTIONS"
 
 var requestMethodNames = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT"}
 
-func autoSelectStyle() core.Style {
-	return core.Style{Width: core.FitContent, MaxWidth: core.Pct(100), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}
+func selectStyle(width core.Points) core.Style {
+	return core.Style{Width: core.Pt(width), MaxWidth: core.Pct(100), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}
 }
 
-func choice(cx *core.Scope, p *string, options string) node {
+func choice(cx *core.Scope, p *string, options string, width core.Points) node {
 	s := core.NewSignal(cx, *p)
 	var values []ui.Option[string]
 	for _, v := range strings.Fields(options) {
 		values = append(values, ui.Option[string]{Label: v, Value: v})
 	}
-	return ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Value: s.Get, OnChange: func(v string) { *p = v; s.Set(v) }, Options: values}
+	return ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(width), Value: s.Get, OnChange: func(v string) { *p = v; s.Set(v) }, Options: values}
 }
 
 func (w *workspace) projectPicker() node {
 	return ui.Select[string]{Placement: core.PlaceBottom,
-		Style:  autoSelectStyle().Merge(core.Style{AlignSelf: core.AlignCenter, MaxWidth: core.Pt(220)}),
+		Style:  selectStyle(200),
 		TestID: "project-picker", Placeholder: tr("项目"), Value: func() string { w.tick.Get(); return w.project },
 		OptionsFunc: func() []ui.Option[string] {
 			w.tick.Get()

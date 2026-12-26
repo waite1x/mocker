@@ -96,7 +96,10 @@ func assignOrder(items []object) {
 }
 
 func (n savedNode) canDrop(g object, dest savedNode) bool {
-	if n.kind == "root" || n.group != dest.group || n == dest || n.item(g) == nil || dest.item(g) == nil {
+	if n.kind == "root" {
+		return dest.kind == "root" && n.group != dest.group
+	}
+	if n.group != dest.group || n == dest || n.item(g) == nil || dest.item(g) == nil {
 		return false
 	}
 	if dest.kind == "requests" {
@@ -115,7 +118,7 @@ func (n savedNode) canDrop(g object, dest savedNode) bool {
 }
 
 func (n savedNode) move(g object, dest savedNode, ratio float64) error {
-	if !n.canDrop(g, dest) {
+	if n.kind == "root" || !n.canDrop(g, dest) {
 		return errors.New(tr("无法移动到此位置"))
 	}
 	item := n.item(g)

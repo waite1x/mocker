@@ -16,13 +16,21 @@ func suggestions(cx *core.Scope, p *string, placeholder, testID string, choices 
 }
 
 func suggestionInput(cx *core.Scope, p *string, placeholder, testID string, choices func() []string, env environment, keyChanged func()) node {
+	return editableSuggestion(cx, p, placeholder, testID, choices, env, func(before, after string) {
+		if keyChanged != nil && (before == "") != (after == "") {
+			keyChanged()
+		}
+	})
+}
+
+func editableSuggestion(cx *core.Scope, p *string, placeholder, testID string, choices func() []string, env environment, onChange func(string, string)) node {
 	value := core.NewSignal(cx, *p)
 	change := func(s string) {
-		changed := (*p == "") != (s == "")
+		before := *p
 		*p = s
 		value.Set(s)
-		if changed && keyChanged != nil {
-			keyChanged()
+		if before != s {
+			onChange(before, s)
 		}
 	}
 	if choices == nil {
@@ -119,23 +127,12 @@ func pairControl(child node) node {
 	return core.View{Style: core.Style{Width: core.Pt(24), AlignItems: core.AlignCenter}, Children: []node{child}}
 }
 
-func pairColumns(form, path bool) node {
-	columns := []node{pairControl(core.View{})}
-	for _, name := range []string{"名称", "类型", "值", "说明"} {
-		if name == "类型" && !form {
-			continue
-		}
-		columns = append(columns, grow(core.Text{Content: tr(name), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}))
-	}
-	if !path {
-		columns = append(columns, pairControl(core.View{}))
-	}
-	return row(columns...)
-}
+const pairTypeWidth = 112
 
-func pairEnabled(prefix string, p *pair, changed func()) node {
+func pairEnabled(cx *core.Scope, prefix string, p *pair, changed func()) node {
+	checked := core.NewSignal(cx, p.Enabled)
 	return pairControl(ui.Checkbox{TestID: prefix + "-enabled-" + p.ID, Label: tr("启用") + " " + p.Key,
-		Checked: func() bool { return p.Enabled }, OnChange: func(checked bool) { p.Enabled = checked; changed() }})
+		Checked: checked.Get, OnChange: func(enabled bool) { p.Enabled = enabled; checked.Set(enabled); changed() }})
 }
 
 func pairRemove(prefix string, p *pair, remove func()) node {
@@ -152,9 +149,8 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 	var nodes []node
 	if path && len(*params) == 0 {
 		nodes = append(nodes, label(tr("在路径中使用 {id} 添加参数")))
-	} else if len(*params) > 0 {
-		nodes = append(nodes, pairColumns(form, path))
 	}
+	var rows [][]node
 	for i := range *params {
 		p := &(*params)[i]
 		var key node
@@ -166,7 +162,11 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 		default:
 			key = suggestionInput(cx, &p.Key, tr("名称"), "http-pair-key-"+p.ID, nil, c.env, keyChanged)
 		}
-		cells := []node{pairEnabled("http-pair", p, w.redraw), grow(key)}
+		cells := []node{pairEnabled(cx, "http-pair", p, func() {
+			if keyChanged != nil {
+				keyChanged()
+			}
+		}), key}
 		if form {
 			kind := p.ValueType
 			if kind == "" {
@@ -179,7 +179,7 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 			if c.BodyMode == "form-data" {
 				types += " file"
 			}
-			cells = append(cells, grow(w.picker(kind, types, func(v string) { c.changeType(p, v) })))
+			cells = append(cells, w.picker(kind, types, pairTypeWidth, func(v string) { c.changeType(p, v) }))
 		}
 		if form && p.FieldType == "file" {
 			title := tr("选择文件")
@@ -188,9 +188,9 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 			}
 			file := btn(title, func() { w.requestFile(cx, c, p) })
 			if len(c.uploads[p.ID]) > 0 {
-				file = row(grow(file), ui.IconButton{Size: 20, Icon: lucide.X, Label: tr("移除") + " " + title, OnPress: func() { delete(c.uploads, p.ID); p.FileName = ""; p.FileContentType = ""; w.redraw() }})
+				file = row(grow(file), ui.IconButton{Size: 20, Icon: lucide.X, Label: tr("移除") + " " + title, OnPress: func() { delete(c.uploads, p.ID); p.FileName = ""; p.FileContentType = ""; w.redrawDetail() }})
 			}
-			cells = append(cells, grow(file))
+			cells = append(cells, file)
 		} else {
 			var choices func() []string
 			if headers || len(vars) > 0 || len(p.Enum) > 0 || p.ValueType == "boolean" {
@@ -208,13 +208,16 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 					return options
 				}
 			}
-			cells = append(cells, grow(suggestions(cx, &p.Value, tr("值"), "http-pair-value-"+p.ID, choices, c.env)))
+			cells = append(cells, suggestions(cx, &p.Value, tr("值"), "http-pair-value-"+p.ID, choices, c.env))
 		}
-		cells = append(cells, grow(field(cx, &p.Description, tr("说明"), false)))
+		cells = append(cells, field(cx, &p.Description, tr("说明"), false))
 		if !path {
-			cells = append(cells, pairRemove("http-pair", p, func() { delete(c.uploads, p.ID); *params = slices.Delete(*params, i, i+1); w.redraw() }))
+			cells = append(cells, pairRemove("http-pair", p, func() { delete(c.uploads, p.ID); *params = slices.Delete(*params, i, i+1); w.redrawDetail() }))
 		}
-		nodes = append(nodes, row(cells...))
+		rows = append(rows, cells)
+	}
+	if !path || len(rows) > 0 {
+		nodes = append(nodes, pairTable("http-pairs-"+section, section, form, path, rows))
 	}
 	if !path {
 		add := func(file bool) {
@@ -223,7 +226,7 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 				c.changeType(&p, "file")
 			}
 			*params = append(*params, p)
-			w.redraw()
+			w.redrawDetail()
 		}
 		buttons := []node{btn(tr("添加参数"), func() { add(false) })}
 		if form && c.BodyMode == "form-data" {

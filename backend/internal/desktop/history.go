@@ -107,11 +107,11 @@ func (w *workspace) historyView(cx *core.Scope) []node {
 		),
 		row(
 			label(tr("方法")),
-			grow(ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Value: func() string { return f.method }, Options: methodOptions, OnChange: func(value string) { f.method = value; w.historyPage = 1; w.redraw() }}),
+			ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(136), Value: func() string { return f.method }, Options: methodOptions, OnChange: func(value string) { f.method = value; w.historyPage = 1; w.redraw() }},
 			label(tr("状态")),
-			grow(w.picker(f.status, "all 2xx 3xx 4xx 5xx", func(v string) { f.status = v; w.historyPage = 1 })),
+			w.picker(f.status, "all 2xx 3xx 4xx 5xx", 96, func(v string) { f.status = v; w.historyPage = 1 }),
 			label(tr("时间")),
-			grow(w.picker(f.period, "all hour today week month", func(v string) { f.period = v; w.historyPage = 1 })),
+			w.picker(f.period, "all hour today week month", 152, func(v string) { f.period = v; w.historyPage = 1 }),
 		),
 	}
 	confirm := func(title string, next []json.RawMessage) {

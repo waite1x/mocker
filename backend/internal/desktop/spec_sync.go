@@ -156,7 +156,7 @@ func (w *workspace) ensureBaseURL(url string) {
 	env := lookup(envs, active)
 	create := len(envs) == 0
 	if create {
-		env = object{"id": uuid.NewString(), "name": "Development", "sendLocation": "server"}
+		env = object{"id": uuid.NewString(), "name": tr("开发环境"), "sendLocation": "server"}
 		envs = append(envs, env)
 	} else if env == nil {
 		env = envs[0]

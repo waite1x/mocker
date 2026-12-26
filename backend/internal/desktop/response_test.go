@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,12 @@ func TestResponseModes(t *testing.T) {
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 960))
 	a.Find("id:http-request-response-split")
+	a.Find("id:response-body-table")
+	a.Find("text:9007199254740993")
+	page, editor := w.tick.GetUntracked(), w.detailTick.GetUntracked()
+	a.Press("id:http-send-location")
+	a.Press("role:tab 请求头")
+	a.Press("role:button 代码")
 	requestPane := a.Find("id:http-request-form-panel").Bounds()
 	responsePane := a.Find("id:http-response-panel").Bounds()
 	if height := a.Find("id:response-content-scroll").Bounds().Size.Height; height < responsePane.Size.Height-215 {
@@ -36,9 +43,16 @@ func TestResponseModes(t *testing.T) {
 		t.Fatal(c.responseText())
 	}
 	a.Press("role:tab 响应头")
+	a.Find("id:response-headers-table")
 	a.Press("role:button 复制响应头")
 	a.Find("text:响应头已复制")
 	a.Find("role:button 保存响应头")
+	if got := a.Find("id:http-response-panel").Bounds(); got != responsePane {
+		t.Fatalf("copy notification moved the response pane: %v to %v", responsePane, got)
+	}
+	if w.tick.GetUntracked() != page || w.detailTick.GetUntracked() != editor {
+		t.Fatal("changing the send location or response mode rebuilt the editor")
+	}
 	if !strings.Contains(c.responseText(), "application/problem+json") {
 		t.Fatal(c.responseText())
 	}
@@ -105,5 +119,24 @@ func TestDiscoverRequestFields(t *testing.T) {
 	}
 	if err := c.syncURL(); err != nil || len(c.Params) != 2 {
 		t.Fatal(err, c.Params)
+	}
+}
+
+func TestBodyFields(t *testing.T) {
+	got := bodyFields(`{"a.b":[9007199254740993,true,null,{},[]],"x":"text","x":-1e-7}`)
+	want := []bodyField{
+		{`$["a.b"][0]`, "number", "9007199254740993"},
+		{`$["a.b"][1]`, "boolean", "true"},
+		{`$["a.b"][2]`, "null", "null"},
+		{`$["a.b"][3]`, "object", "{}"},
+		{`$["a.b"][4]`, "array", "[]"},
+		{"$.x", "string", "text"}, {"$.x", "number", "-1e-7"}}
+	if !slices.Equal(got, want) {
+		t.Fatal(got)
+	}
+	for _, s := range []string{"plain", "{} []", "[1,", "[" + strings.Repeat("1,", 500) + "1]"} {
+		if bodyFields(s) != nil {
+			t.Fatal("expected code fallback")
+		}
 	}
 }

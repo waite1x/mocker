@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,14 +64,27 @@ func TestNativeMockTree(t *testing.T) {
 	}
 	items := func() []object { return list(w.data["data"].(object)["endpoints"]) }
 	a.Find("id:mock-root-context-menu")
-	menu(str(folder, "id"), "导入接口")
+	a.Press("id:mock-transfer-menu")
+	a.Press("text:导出")
+	wait()
+	a.Find("id:export-preview")
+	a.Find("role:button 导出")
+	a.Press("role:button 关闭")
+	a.Press("id:mock-transfer-menu")
+	a.Press("text:导入")
+	a.Find("role:button 打开文件")
+	a.Press("role:button 关闭")
+	menu(str(folder, "id"), "导入")
 	a.Find("role:button 打开文件")
 	a.Press("role:button 关闭")
 	if width := a.Find("id:mock-tree-panel").Frame.Size.Width; width < 310 || width > 330 {
 		t.Fatalf("tree panel width = %v, want about 320 points", width)
 	}
-	a.Find("id:mock-folder-" + str(responseFolder, "id"))
-	a.Find("id:mock-variant-" + vID)
+	for _, selector := range []string{"id:mock-folder-" + str(responseFolder, "id"), "id:mock-endpoint-" + id, "id:mock-variant-" + vID} {
+		if width := a.Find(selector).Frame.Size.Width; width < 140 {
+			t.Fatalf("%s hit area too narrow: %v", selector, width)
+		}
+	}
 	a.Type("id:mock-tree-search", "/orders")
 	a.Find("id:mock-endpoint-" + id)
 	a.Find("id:mock-folder-" + str(responseFolder, "id"))
@@ -103,10 +117,10 @@ func TestNativeMockTree(t *testing.T) {
 	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "variant:"+vID })
 	a.Press("id:variant-back")
 	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "endpoint:"+id })
-	a.Press("role:button 取消")
+	a.Key("escape")
 	a.Press("id:mock-endpoint-" + id)
 	a.WaitUntil(3*time.Second, func() bool { return w.detail != nil })
-	a.Press("role:button 取消")
+	a.Key("escape")
 	menu(vID, "复制")
 	if len(list(items()[0]["variants"])) != 2 {
 		t.Fatal(items())
@@ -118,6 +132,14 @@ func TestNativeMockTree(t *testing.T) {
 	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "endpoint:"+id })
 	a.Clear("id:mock-endpoint-name-input")
 	a.Type("id:mock-endpoint-name-input", "Unsaved edit")
+	copyID := str(list(items()[0]["variants"])[1], "id")
+	a.DragTo("id:mock-variant-"+copyID, "id:mock-variant-"+vID)
+	wait()
+	if str(list(items()[0]["variants"])[0], "id") != copyID {
+		t.Fatal("drag did not persist the response order", items())
+	}
+	a.Press("id:response-up-" + vID)
+	wait()
 	a.Press("id:response-down-" + vID)
 	wait()
 	if list(items()[0]["variants"])[1]["id"] != vID {
@@ -324,5 +346,18 @@ func TestMockTreeParentKeys(t *testing.T) {
 				t.Fatalf("treeParentKey() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestVariantDropOrder(t *testing.T) {
+	items := []object{{"id": "a"}, {"id": "x", "folderId": "f"}, {"id": "b"}, {"id": "c"}}
+	if got := variantOrder(items, "a", "c", true); !slices.Equal(got, []string{"b", "x", "c", "a"}) {
+		t.Fatal(got)
+	}
+	if got := variantOrder(items, "c", "a", false); !slices.Equal(got, []string{"c", "x", "a", "b"}) {
+		t.Fatal(got)
+	}
+	if variantOrder(items, "a", "x", true) != nil || variantOrder(items, "b", "c", false) != nil {
+		t.Fatal("invalid or redundant reorder")
 	}
 }

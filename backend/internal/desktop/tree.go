@@ -222,7 +222,7 @@ func (w *workspace) moveMock(n, target mockNode) {
 
 func treeContextMenu(cx *core.Scope, id string, trigger node, actions []node) node {
 	return base.ContextMenu{
-		TestID: id, Trigger: trigger, Children: actions,
+		TestID: id, Trigger: trigger, Children: actions, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)},
 		Presentation: base.PresentPopup, Offset: 2, Margin: 8,
 		PopupStyleFunc: func() core.Style {
 			return ui.FinOf(cx).Menu().Over(core.Style{
@@ -480,15 +480,7 @@ func (w *workspace) mockActions(n mockNode, all []mockNode, index map[string]moc
 			actions.add("新建接口", lucide.FilePlus, func() {
 				w.edit("接口", w.base()+"/endpoints", object{"enabled": true, "method": "GET", "path": "/example", "folderId": n.id})
 			})
-			actions.add("导入接口", lucide.Import, func() {
-				folder := n.id
-				if folder == "" {
-					folder = "root"
-				}
-				w.document(tr("导入接口"), "", func(s string) {
-					w.save("POST", w.base()+"/endpoints/import?folderId="+url.QueryEscape(folder), json.RawMessage(s))
-				})
-			})
+			actions.add("导入", lucide.Import, func() { w.importMockEndpoints(n.id) })
 		} else {
 			actions.add("添加响应", lucide.Plus, func() {
 				input := object{}
@@ -500,11 +492,7 @@ func (w *workspace) mockActions(n mockNode, all []mockNode, index map[string]moc
 		}
 	}
 	if n.kind == "root" {
-		actions.add("导出接口", lucide.Download, func() {
-			w.api("GET", w.base()+"/endpoints/export", nil, func(export object) {
-				w.documentWithFileName(tr("导出接口"), pretty(export), nil, "mock-api-endpoints.json")
-			})
-		})
+		actions.add("导出", lucide.Download, w.exportMockEndpoints)
 		return actions
 	}
 	if n.kind == "folder" {
@@ -541,7 +529,7 @@ func (w *workspace) mockActions(n mockNode, all []mockNode, index map[string]moc
 	}
 	actions.add("移动", lucide.FolderInput, func() {
 		w.detail = func(*core.Scope) node {
-			targets := []node{row(label(tr("移动 ")+str(n.data, "name")), btn(tr("取消"), w.closeDetail))}
+			targets := []node{row(label(tr("移动 ") + str(n.data, "name")))}
 			for _, target := range all {
 				if n.canMove(target, index) {
 					targets = append(targets, btn(target.title(), func() { w.moveMock(n, target) }))
@@ -553,6 +541,24 @@ func (w *workspace) mockActions(n mockNode, all []mockNode, index map[string]moc
 	})
 	actions.add("删除", lucide.Trash, func() { w.remove(path, str(n.data, "name")) })
 	return actions
+}
+
+func (w *workspace) importMockEndpoints(folder string) {
+	if folder == "" {
+		folder = "root"
+	}
+	w.importJSON(tr("导入"), 25<<20, func(s, _ string) {
+		w.api("POST", w.base()+"/endpoints/import?folderId="+url.QueryEscape(folder), json.RawMessage(s), func(result object) {
+			w.detail = nil
+			w.refresh()
+		})
+	})
+}
+
+func (w *workspace) exportMockEndpoints() {
+	w.api("GET", w.base()+"/endpoints/export", nil, func(export object) {
+		w.exportDocument(tr("导出"), "", pretty(export), "mock-api-endpoints.json")
+	})
 }
 
 func (w *workspace) tree(cx *core.Scope) []node {
@@ -599,25 +605,25 @@ func (w *workspace) tree(cx *core.Scope) []node {
 		methodOptions = append(methodOptions, ui.Option[string]{Value: method, Label: method})
 	}
 	filterNodes := []node{
-		grow(ui.Input{TestID: "mock-tree-search", Placeholder: tr("搜索路径或名称"), Value: func() string { w.tick.Get(); return w.search }, OnChange: func(value string) {
+		grow(ui.Input{TestID: "mock-tree-search", Placeholder: tr("搜索路径或名称"), Value: func() string { w.listTick.Get(); return w.search }, OnChange: func(value string) {
 			w.search = value
-			w.redraw()
+			w.redrawList()
 		}}),
 	}
 	if w.search != "" {
-		filterNodes = append(filterNodes, ui.Button{TestID: "mock-tree-clear-search", Variant: ui.ButtonGhost, Icon: lucide.X, Label: tr("清除搜索"), OnPress: func() { w.search = ""; w.redraw() }})
+		filterNodes = append(filterNodes, ui.Button{TestID: "mock-tree-clear-search", Variant: ui.ButtonGhost, Icon: lucide.X, Label: tr("清除搜索"), OnPress: func() { w.search = ""; w.redrawList() }})
 	}
 	filterVariant := ui.ButtonGhost
 	if w.method != "" || w.status != "" {
 		filterVariant = ui.ButtonOutline
 	}
-	filterControls := []node{grow(row(filterNodes...)), ui.Popover{Placement: core.PlaceBottom, TestID: "mock-tree-filter", Label: tr("筛选接口"), Open: func() bool { w.tick.Get(); return w.treeFilterOpen }, OnOpenChange: func(open bool, _ base.Reason) {
+	filterControls := []node{grow(row(filterNodes...)), ui.Popover{Placement: core.PlaceBottom, TestID: "mock-tree-filter", Label: tr("筛选接口"), Open: func() bool { w.listTick.Get(); return w.treeFilterOpen }, OnOpenChange: func(open bool, _ base.Reason) {
 		w.treeFilterOpen = open
-		w.redraw()
+		w.redrawList()
 	}, Trigger: ui.Button{Variant: filterVariant, Icon: lucide.ListFilter, Label: tr("筛选接口"), TestID: "mock-tree-filter-trigger"}, Children: []node{
 		label(tr("方法")),
-		ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "mock-tree-method", Value: func() string {
-			w.tick.Get()
+		ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(152), TestID: "mock-tree-method", Value: func() string {
+			w.listTick.Get()
 			if w.method == "" {
 				return "all"
 			}
@@ -628,11 +634,11 @@ func (w *workspace) tree(cx *core.Scope) []node {
 			} else {
 				w.method = value
 			}
-			w.redraw()
+			w.redrawList()
 		}},
 		label(tr("状态")),
-		ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "mock-tree-status", Value: func() string {
-			w.tick.Get()
+		ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(152), TestID: "mock-tree-status", Value: func() string {
+			w.listTick.Get()
 			if w.status == "" {
 				return "all"
 			}
@@ -643,9 +649,9 @@ func (w *workspace) tree(cx *core.Scope) []node {
 			} else {
 				w.status = value
 			}
-			w.redraw()
+			w.redrawList()
 		}},
-		ui.Button{TestID: "mock-tree-reset-filters", Variant: ui.ButtonOutline, Style: autoButtonStyle(), Text: tr("重置"), Disabled: func() bool { return !filtering }, OnPress: func() { w.search, w.method, w.status = "", "", ""; w.redraw() }},
+		ui.Button{TestID: "mock-tree-reset-filters", Variant: ui.ButtonOutline, Style: autoButtonStyle(), Text: tr("重置"), Disabled: func() bool { return !filtering }, OnPress: func() { w.search, w.method, w.status = "", "", ""; w.redrawList() }},
 	}}}
 	rootTarget := func(children []node) node {
 		style := core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}
@@ -664,19 +670,29 @@ func (w *workspace) tree(cx *core.Scope) []node {
 		}
 		return treeContextMenu(cx, "mock-root-context-menu", target, w.mockActions(root, all, index))
 	}
+	if w.treeSelection == nil {
+		w.treeSelection = ui.NewSelection(w.cx, false)
+	}
+	filterControls = append(filterControls, core.Dynamic(func(*core.Scope) node {
+		target, ok := byKey[w.selectedMockKey()]
+		if !ok {
+			target = root
+		}
+		return ui.Menu{TestID: "mock-transfer-menu", Placement: core.PlaceBottom, Label: tr("文件夹操作"), Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.Ellipsis, Label: tr("文件夹操作")}, Children: []node{
+			ui.MenuItem{Text: tr("导出"), Icon: lucide.Download, OnSelect: w.exportMockEndpoints},
+			ui.MenuItem{Text: tr("导入"), Icon: lucide.Import, Disabled: func() bool { return target.kind != "root" && (target.kind != "folder" || target.owner != "") }, OnSelect: func() { w.importMockEndpoints(target.id) }},
+		}}
+	}))
 	nodes := []node{row(filterControls...)}
 	if filtering && len(matches) == 0 {
 		nodes = append(nodes, row(label(tr("没有匹配的接口")), btn(tr("重置"), func() {
 			w.search, w.method, w.status = "", "", ""
-			w.redraw()
+			w.redrawList()
 		})))
 		return []node{rootTarget(nodes)}
 	}
 	if w.folded == nil {
 		w.folded = map[string]bool{}
-	}
-	if w.treeSelection == nil {
-		w.treeSelection = ui.NewSelection(cx, false)
 	}
 	nodes = append(nodes, ui.Tree{
 		TestID:      "mock-tree",
@@ -709,7 +725,7 @@ func (w *workspace) tree(cx *core.Scope) []node {
 		Expanded: func(key any) bool { return !w.folded[key.(string)] },
 		OnExpand: func(key any, expanded bool) {
 			w.folded[key.(string)] = !expanded
-			w.redraw()
+			w.redrawList()
 		},
 		RowLabel: func(key any) string {
 			n := byKey[key.(string)]
@@ -743,51 +759,63 @@ func (w *workspace) tree(cx *core.Scope) []node {
 					content = []node{mockTreeName(str(n.data, "name"), false)}
 				}
 				hint := core.NewSignal(rowScope, "")
-				dropOver := core.NewSignal(rowScope, false)
-				surface := core.Dynamic(func(cx *core.Scope) node {
-					style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(4), FlexGrow: 1, MinWidth: core.Pt(0)}
-					if dropOver.Get() {
-						style.Background = cx.Palette().SurfaceHover
-					}
-					view := core.View{
-						TestID: "mock-" + n.kind + "-" + n.id, Style: style,
-						Children: content, DragPreview: label(title),
-						CanDrop: func(value any) bool {
-							source, ok := value.(mockNode)
-							return ok && source.canMove(n, index)
-						},
-						OnDragEnter: func(core.DragEvent) { dropOver.Set(true); hint.Set(tr("移入")) },
-						OnDragLeave: func(core.DragEvent) { dropOver.Set(false); hint.Set("") },
-						OnDrop: func(e core.DragEvent) {
-							dropOver.Set(false)
-							hint.Set("")
-							if source, ok := e.Value.(mockNode); ok && source.canMove(n, index) {
-								w.moveMock(source, n)
+
+				style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(4), FlexGrow: 1, MinWidth: core.Pt(0)}
+
+				view := core.View{
+					TestID: "mock-" + n.kind + "-" + n.id, Style: style, StyleFunc: func() core.Style { return treeDropStyle(hint.Get()) },
+					Children: append(content, core.Text{ContentFunc: hint.Get}), DragPreview: label(title),
+					CanDrop: func(value any) bool {
+						source, ok := value.(mockNode)
+						return ok && (source.canSortBeside(n) || source.canMove(n, index))
+					},
+					OnDragLeave: func(core.DragEvent) { hint.Set("") },
+					OnDragOver: func(e core.DragEvent) {
+						if n.kind != "variant" {
+							hint.Set(tr("移入"))
+						} else if e.Position.Y > e.Size.Height/2 {
+							hint.Set(tr("下方"))
+						} else {
+							hint.Set(tr("上方"))
+						}
+					},
+					OnDrop: func(e core.DragEvent) {
+						hint.Set("")
+						source, ok := e.Value.(mockNode)
+						if !ok {
+							return
+						}
+						if source.canSortBeside(n) {
+							endpoint := index[n.owner]
+							ids := variantOrder(list(endpoint.data["variants"]), source.id, n.id, e.Position.Y > e.Size.Height/2)
+							if ids != nil {
+								w.save("POST", endpoint.path(w.base())+"/variants/reorder", object{"ids": ids})
 							}
-						},
-					}
-					if n.kind != "root" {
-						view.DragValue = n
-					}
-					if n.kind == "endpoint" || n.kind == "variant" {
-						view.OnPress = func(e core.PressEvent) {
-							if e.Clicks == 1 {
-								current, _ := item.Key().(string)
-								if current == n.treeKey() {
-									w.openMockNode(n)
-								}
+						} else if source.canMove(n, index) {
+							w.moveMock(source, n)
+						}
+					},
+				}
+				if n.kind != "root" {
+					view.DragValue = n
+				}
+				if n.kind == "endpoint" || n.kind == "variant" {
+					view.OnPress = func(e core.PressEvent) {
+						if e.Clicks == 1 {
+							current, _ := item.Key().(string)
+							if current == n.treeKey() {
+								w.openMockNode(n)
 							}
 						}
 					}
-					return view
-				})
+				}
 				actions := w.mockActions(n, all, index)
-				var trigger node = surface
+				var trigger node = view
 				if n.kind == "endpoint" {
-					trigger = ui.Tooltip{Text: str(n.data, "method") + " " + str(n.data, "path"), Trigger: surface}
+					trigger = ui.Tooltip{Text: str(n.data, "method") + " " + str(n.data, "path"), Trigger: view}
 				}
 				target := treeContextMenu(rowScope, "mock-context-menu-"+n.id, trigger, actions)
-				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []node{grow(target), core.Text{ContentFunc: hint.Get}}}
+				return target
 			})
 		},
 		Style: core.Style{MinHeight: core.Pt(320), FlexGrow: 1, FlexBasis: core.Pt(0)},

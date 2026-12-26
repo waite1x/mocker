@@ -43,7 +43,7 @@ func (w *workspace) environmentPicker() node {
 			w.tick.Get()
 			_, current, _ := w.environments()
 			return current
-		}, Options: options, Disabled: func() bool { return len(envs) == 0 }, Style: autoSelectStyle().Merge(core.Style{AlignSelf: core.AlignCenter, MaxWidth: core.Pt(200)}), OnChange: func(value string) {
+		}, Options: options, Disabled: func() bool { return len(envs) == 0 }, Style: selectStyle(176), OnChange: func(value string) {
 			if value != "" && value != active {
 				w.selectEnv(value)
 			}
@@ -56,10 +56,10 @@ func (w *workspace) requestLibraryPanel(cx *core.Scope) node {
 	return core.View{TestID: "http-request-library", Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{
 		row(
 			grow(ui.Tabs[string]{TestID: "http-panel-tabs", Variant: ui.TabsUnderline, Size: ui.SizeSmall, Equal: true, Label: tr("请求面板"), Value: func() string { return w.httpPanel }, Options: []ui.Option[string]{
-				{Value: "collections", Label: tr("请求集合")}, {Value: "history", Label: tr("发送历史")},
-			}, OnChange: func(value string) { w.httpPanel = value; w.clientHistoryPage = 1; w.redraw() }}),
+				{Value: "collections", Label: tr("集合")}, {Value: "history", Label: tr("发送历史")},
+			}, OnChange: func(value string) { w.httpPanel = value; w.clientHistoryPage = 1; w.redrawList() }}),
 			core.Dynamic(func(cx *core.Scope) node {
-				w.tick.Get()
+				w.listTick.Get()
 				if w.httpPanel != "history" {
 					return core.View{}
 				}
@@ -107,7 +107,7 @@ func (w *workspace) httpPanelContent(cx *core.Scope) node {
 	if w.httpPanel == "history" {
 		return scroll(w.httpHistoryPanel(cx)...)
 	}
-	return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Gap: 8, Padding: core.All(10)}, Children: w.library(cx)}
+	return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Gap: 8, Padding: core.All(10)}, Children: w.collectionTree(cx)}
 }
 
 func (w *workspace) httpHistoryPanel(cx *core.Scope) []node {
@@ -123,23 +123,23 @@ func (w *workspace) httpHistoryPanel(cx *core.Scope) []node {
 	setFilter := func(update func()) {
 		update()
 		w.clientHistoryPage = 1
-		w.redraw()
+		w.redrawList()
 	}
 	nodes := []node{
-		ui.Input{TestID: "http-history-search", Placeholder: tr("搜索历史记录"), Value: func() string { w.tick.Get(); return f.query }, OnChange: func(value string) {
+		ui.Input{TestID: "http-history-search", Placeholder: tr("搜索历史记录"), Value: func() string { w.listTick.Get(); return f.query }, OnChange: func(value string) {
 			f.query = value
 			w.clientHistoryPage = 1
-			w.redraw()
+			w.redrawList()
 		}},
 		row(
-			grow(ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "http-history-method", Value: func() string { w.tick.Get(); return f.method }, Options: methods, OnChange: func(value string) { setFilter(func() { f.method = value }) }}),
-			grow(ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "http-history-status", Value: func() string { w.tick.Get(); return f.status }, Options: []ui.Option[string]{
+			ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(136), TestID: "http-history-method", Value: func() string { w.listTick.Get(); return f.method }, Options: methods, OnChange: func(value string) { setFilter(func() { f.method = value }) }},
+			ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(136), TestID: "http-history-status", Value: func() string { w.listTick.Get(); return f.status }, Options: []ui.Option[string]{
 				{Value: "all", Label: tr("全部状态")}, {Value: "2xx", Label: "2xx"}, {Value: "3xx", Label: "3xx"}, {Value: "4xx", Label: "4xx"}, {Value: "5xx", Label: "5xx"},
-			}, OnChange: func(value string) { setFilter(func() { f.status = value }) }}),
+			}, OnChange: func(value string) { setFilter(func() { f.status = value }) }},
 		),
-		row(grow(ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "http-history-time", Value: func() string { w.tick.Get(); return f.period }, Options: []ui.Option[string]{
+		row(ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(152), TestID: "http-history-time", Value: func() string { w.listTick.Get(); return f.period }, Options: []ui.Option[string]{
 			{Value: "all", Label: tr("全部时间")}, {Value: "hour", Label: tr("最近一小时")}, {Value: "today", Label: tr("今天")}, {Value: "week", Label: tr("最近七天")}, {Value: "month", Label: tr("最近三十天")},
-		}, OnChange: func(value string) { setFilter(func() { f.period = value }) }}),
+		}, OnChange: func(value string) { setFilter(func() { f.period = value }) }},
 			ui.Button{TestID: "http-history-reset", Variant: ui.ButtonGhost, Text: tr("重置"), Disabled: func() bool { return *f == defaultHistoryFilter() }, OnPress: func() { setFilter(func() { *f = defaultHistoryFilter() }) }}),
 	}
 	filtered := make([]historyEntry, 0, len(raw))
@@ -203,7 +203,7 @@ func (w *workspace) httpHistoryPanel(cx *core.Scope) []node {
 		nodes = append(nodes, core.View{Style: core.Style{AlignItems: core.AlignCenter}, Children: []node{ui.Pagination{
 			TestID: "http-history-pagination", Page: func() int { return w.clientHistoryPage }, TotalPages: func() int { return pages }, VisiblePages: 3, Compact: func() bool { return true },
 			Label: tr("历史记录分页"), PreviousLabel: tr("上一页"), NextLabel: tr("下一页"),
-			Children: []node{label(fmt.Sprintf("%d / %d", w.clientHistoryPage, pages))}, OnChange: func(page int) { w.clientHistoryPage = page; w.redraw() },
+			Children: []node{label(fmt.Sprintf("%d / %d", w.clientHistoryPage, pages))}, OnChange: func(page int) { w.clientHistoryPage = page; w.redrawList() },
 		}}})
 	}
 	return nodes

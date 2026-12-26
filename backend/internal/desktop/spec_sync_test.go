@@ -144,8 +144,11 @@ func TestSpecNativeApply(t *testing.T) {
 		w.message = core.NewSignal(cx, "")
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 960))
-	a.Press("role:button 导入 OpenAPI")
-	a.Type("text:https://example.org/openapi.yaml", server.URL+"/spec.yaml")
+	a.Press("id:collection-menu")
+	a.Find("text:导入集合")
+	a.Find("text:新建集合")
+	a.Press("text:导入 OpenAPI")
+	a.Type("text:https://example.com/openapi.yaml", server.URL+"/spec.yaml")
 	a.Press("role:button 预览变更")
 	a.WaitUntil(3*time.Second, func() bool { return w.message.GetUntracked() != "正在连接…" })
 	if msg := w.message.GetUntracked(); msg != "" {
@@ -154,7 +157,7 @@ func TestSpecNativeApply(t *testing.T) {
 	if w.read("collections") != "[]" {
 		t.Fatal("preview wrote data")
 	}
-	a.Press("role:button 应用变更")
+	a.Press("role:button 应用同步")
 	a.WaitUntil(4*time.Second, func() bool { return w.message.GetUntracked() != "正在连接…" })
 	if msg := w.message.GetUntracked(); msg != "" {
 		t.Fatal(msg)

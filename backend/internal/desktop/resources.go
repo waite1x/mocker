@@ -2,7 +2,6 @@ package desktop
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -16,7 +15,7 @@ import (
 	"github.com/waite1x/mocker/internal/mockapi"
 )
 
-func (w *workspace) closeDetail() { w.detail = nil; w.redraw() }
+func (w *workspace) closeDetail() { w.detail = nil; w.redrawDetail() }
 
 func (w *workspace) treeMutationSelection(method, path string, result object) (string, bool) {
 	if w.page != "tree" || !strings.HasPrefix(path, w.base()+"/") {
@@ -102,7 +101,7 @@ func (w *workspace) save(method, path string, v any) {
 			w.refresh()
 			return
 		}
-		if w.page == "tree" && ((method == "PATCH" && strings.HasSuffix(path, "/toggle")) || (method == "POST" && (path == w.base()+"/tree/move" || strings.HasSuffix(path, "/reorder") || strings.Contains(path, "/endpoints/import")))) {
+		if w.page == "tree" && ((method == "PATCH" && strings.HasSuffix(path, "/toggle")) || (method == "POST" && (path == w.base()+"/tree/move" || strings.HasSuffix(path, "/reorder")))) {
 			if path == w.base()+"/tree/move" {
 				key := w.selectedMockKey()
 				if key == "" {
@@ -145,16 +144,27 @@ func (w *workspace) confirmPrompt(title string, done func()) {
 	w.confirmDialogOpen.Set(true)
 }
 
-func (w *workspace) document(title, text string, save func(string), filename ...string) {
-	var namedSave func(string, string)
-	if save != nil {
-		namedSave = func(content, _ string) { save(content) }
-	}
-	w.documentWithFileName(title, text, namedSave, filename...)
+func (w *workspace) importDocument(title string, save func(string, string)) {
+	w.importJSON(title, 64<<20, save)
 }
 
-func (w *workspace) importDocument(title string, save func(string, string)) {
-	w.documentWithFileName(title, "", save)
+func (w *workspace) exportDocument(action, name, text, fileName string) {
+	title := action
+	if name != "" {
+		title += " · " + name
+	}
+	w.detail = func(cx *core.Scope) node {
+		download := func() {
+			cx.SaveFile(core.SaveOptions{Name: fileName, Data: []byte(text)}, func(_ bool, _ string, err error) {
+				if err != nil {
+					w.message.Set(err.Error())
+				}
+			})
+		}
+		cx.OnKey("mod+s", download)
+		return scroll(label(title), codeBlock(cx, "export-preview", text, 280), row(primaryBtn(action, download), btn(tr("关闭"), w.closeDetail)))
+	}
+	w.redrawDetail()
 }
 
 func importedBaseName(name string) string {
@@ -162,53 +172,55 @@ func importedBaseName(name string) string {
 	if name == "" {
 		return ""
 	}
+	name = filepath.Base(name)
 	return strings.TrimSuffix(name, filepath.Ext(name))
 }
 
-func (w *workspace) documentWithFileName(title, text string, save func(string, string), filename ...string) {
-	openedFileName := ""
+func (w *workspace) importJSON(title string, limit int64, save func(string, string)) {
+	text, openedFileName := "", ""
+	checkSize := func(size int64) bool {
+		if size <= limit {
+			return true
+		}
+		if limit == 25<<20 {
+			w.message.Set(tr("导入文件不能超过 25 MB"))
+		} else {
+			w.message.Set(tr("文件超过 64 MB"))
+		}
+		return false
+	}
+	submit := func() {
+		if checkSize(int64(len(text))) {
+			save(text, openedFileName)
+		}
+	}
 	w.detail = func(cx *core.Scope) node {
-		fileName := "reqmocker.json"
-		if len(filename) > 0 && strings.TrimSpace(filename[0]) != "" {
-			fileName = filename[0]
-		}
-		actions := []node{label(title), btn(tr("关闭"), w.closeDetail)}
-		if save != nil {
-			cx.OnKey("mod+s", func() { save(text, openedFileName) })
-			actions = append(actions, btn(tr("打开文件"), func() {
-				cx.PickFiles(core.PickFilesOptions{Types: []string{".json"}}, func(files []core.File, err error) {
-					if err != nil {
-						w.message.Set(err.Error())
-						return
-					}
-					if len(files) == 0 {
-						return
-					}
-					if files[0].Size > 64<<20 {
-						w.message.Set(tr("文件超过 64 MB"))
-						return
-					}
-					data, err := os.ReadFile(files[0].Path)
-					if err != nil {
-						w.message.Set(err.Error())
-						return
-					}
-					text = string(data)
-					openedFileName = files[0].Name
-					w.redraw()
-				})
-			}), primaryBtn(tr("提交"), func() { save(text, openedFileName) }))
-		}
-		actions = append(actions, primaryBtn(tr("另存为"), func() {
-			cx.SaveFile(core.SaveOptions{Name: fileName, Data: []byte(text)}, func(_ bool, _ string, err error) {
+		cx.OnKey("mod+s", submit)
+		open := func() {
+			cx.PickFiles(core.PickFilesOptions{Types: []string{".json"}}, func(files []core.File, err error) {
 				if err != nil {
 					w.message.Set(err.Error())
+					return
 				}
+				if len(files) == 0 {
+					return
+				}
+				if !checkSize(files[0].Size) {
+					return
+				}
+				data, err := os.ReadFile(files[0].Path)
+				if err != nil {
+					w.message.Set(err.Error())
+					return
+				}
+				text = string(data)
+				openedFileName = files[0].Name
+				w.redrawDetail()
 			})
-		}))
-		return scroll(row(actions...), field(cx, &text, "JSON", true))
+		}
+		return scroll(label(title), field(cx, &text, "JSON", true), row(btn(tr("打开文件"), open), primaryBtn(title, submit), btn(tr("关闭"), w.closeDetail)))
 	}
-	w.redraw()
+	w.redrawDetail()
 }
 
 func (w *workspace) saveProjectName(method, path, name string) {
@@ -324,7 +336,7 @@ func (w *workspace) editEndpoint(path string, o object) {
 	}
 	w.detail = func(cx *core.Scope) node {
 		cx.OnKey("mod+s", submit)
-		header := stack(row(grow(label(tr(title))), primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)))
+		header := stack(label(tr(title)))
 		enabled := ui.Switch{TestID: "endpoint-enabled", Label: tr("启用"), Checked: func() bool { return input.Enabled }, OnChange: func(enabled bool) {
 			if method == "POST" {
 				input.Enabled = enabled
@@ -348,15 +360,15 @@ func (w *workspace) editEndpoint(path string, o object) {
 		nodes := []node{
 			row(label(tr("名称")), grow(fieldWithID(cx, &input.Name, tr("接口名称"), false, "mock-endpoint-name-input")), label(tr("启用")), enabled),
 			label(tr("路由路径")),
-			row(choice(cx, &input.Method, "ANY "+methods), grow(fieldWithID(cx, &input.Path, "/api/users/:id", false, "mock-endpoint-path-input"))),
+			row(choice(cx, &input.Method, "ANY "+methods, 120), grow(fieldWithID(cx, &input.Path, "/api/users/:id", false, "mock-endpoint-path-input"))),
 			core.Text{Content: tr("支持 :id、* 单段通配符和 ** 多段通配符。路径尾部斜线会自动忽略。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
-			row(label(tr("所属目录")), grow(w.folderPicker("", folder, func(id string) { folder = id }))),
+			row(label(tr("所属目录")), w.folderPicker("", folder, func(id string) { folder = id })),
 			label(tr("说明")), textInput(cx, &input.Description, tr("用途或联调说明"), "mock-endpoint-description", 62),
 		}
 		if method == "PUT" && w.page == "tree" {
 			nodes = append(nodes, w.endpointResponses(o)...)
 		}
-		return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{header, scroll(nodes...)}}
+		return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{header, scroll(append(nodes, row(primaryBtn(tr("保存"), submit)))...)}}
 	}
 	w.redrawDetail()
 }
@@ -433,8 +445,6 @@ func (w *workspace) content(cx *core.Scope) node {
 	switch w.page {
 	case "projects":
 		return w.projectPage(cx, items)
-	case "tree":
-		nodes = w.tree(cx)
 	case "dashboard":
 		if w.data != nil {
 			nodes = append(nodes, label(tr("项目概览")), row(
@@ -451,7 +461,7 @@ func (w *workspace) content(cx *core.Scope) node {
 	case "environments":
 		return w.environmentPage(cx)
 	case "http-data":
-		nodes = w.library(cx)
+		nodes = w.collectionTree(cx)
 	case "requests":
 		return w.logPage(cx)
 	case "endpoints":
@@ -469,13 +479,13 @@ func (w *workspace) content(cx *core.Scope) node {
 			}
 			w.confirmPrompt(fmt.Sprintf(tr("确认删除选中的 %d 个接口及其响应？"), len(ids)), func() { w.save("POST", path+"/bulk", object{"ids": ids}) })
 		}), btn(tr("导入"), func() {
-			w.document(tr("导入接口"), "", func(s string) { w.save("POST", path+"/import", json.RawMessage(s)) })
+			w.importMockEndpoints("")
 		}), btn(tr("导出"), func() {
-			w.api("GET", path+"/export", nil, func(o object) { w.document(tr("导出接口"), pretty(o), nil) })
+			w.exportMockEndpoints()
 		})))
 	}
 	if w.page == "tree" {
-		left := scroll(nodes...)
+		left := core.Dynamic(func(cx *core.Scope) node { w.listTick.Get(); return scroll(w.tree(cx)...) })
 		right := core.Dynamic(func(cx *core.Scope) node {
 			if w.detailTick != nil {
 				w.detailTick.Get()

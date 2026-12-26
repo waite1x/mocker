@@ -34,7 +34,7 @@ func TestNativeWorkspace(t *testing.T) {
 	a.Find("text:Demo")
 	a.Press("role:button 新建项目")
 	a.Find("role:button 保存")
-	a.Press("role:button 取消")
+	a.Press("id:name-dialog >> role:button 取消")
 	w.open("server")
 	a.WaitUntil(2*time.Second, func() bool { return w.page == "server" })
 	a.Find("role:button 连接并保存")
@@ -116,7 +116,11 @@ func TestNativeComposer(t *testing.T) {
 		w.message = core.NewSignal(cx, "")
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 820))
-	a.Find("id:http-environment-select")
+	for id, want := range map[string]core.Points{"project-picker": 200, "http-environment-select": 176, "http-method": 160} {
+		if got := a.Find("id:" + id).Frame.Size.Width; got != want {
+			t.Errorf("%s width = %v, want %v", id, got, want)
+		}
+	}
 	a.Type("id:http-description", "List orders")
 	if w.active.Description != "List orders" {
 		t.Fatalf("description was not written to the request: %q", w.active.Description)
@@ -184,10 +188,14 @@ func TestEnvironmentPickerUpdatesActiveRequestEnvironment(t *testing.T) {
 		w.message = core.NewSignal(cx, "")
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 820))
+	initialWidth := a.Find("id:http-environment-select").Frame.Size.Width
 	a.Press("id:http-environment-select")
 	a.Find("text:Production")
 	a.Press("text:Production")
 	a.WaitUntil(2*time.Second, func() bool { return w.active.env.ID == prod.ID })
+	if got := a.Find("id:http-environment-select").Frame.Size.Width; got != initialWidth {
+		t.Fatalf("environment selection resized from %v to %v", initialWidth, got)
+	}
 	if !w.active.remote || w.active.env.Name != prod.Name {
 		t.Fatalf("selected environment did not update the active request: env=%+v remote=%v", w.active.env, w.active.remote)
 	}
@@ -207,6 +215,13 @@ func TestNativeBodyIncludesFormEditor(t *testing.T) {
 	a.Press("role:button 添加文件")
 	if len(c.FormParams) != 1 || c.FormParams[0].FieldType != "file" {
 		t.Fatalf("form editor did not add a file field: %#v", c.FormParams)
+	}
+	a.Resize(900, 680)
+	if size := a.Find("id:http-pairs-表单").Frame.Size; size.Height < 50 || size.Width > 650 {
+		t.Fatalf("unexpected form table size %v", size)
+	}
+	if width := a.Find("id:http-pair-key-" + c.FormParams[0].ID).Frame.Size.Width; width < 60 {
+		t.Fatalf("narrow form key width = %v", width)
 	}
 }
 
@@ -469,13 +484,12 @@ func TestNativeServerConnectionSavesRemoteAddress(t *testing.T) {
 	if got, err := os.ReadFile(config); err != nil || string(got) != remote {
 		t.Fatalf("saved server address = %q, error = %v", got, err)
 	}
-	a.Find("id:sidebar-service-url")
-	a.Press("id:sidebar-copy-id")
-	if w.message.Get() != tr("项目 ID 已复制") {
-		t.Fatal(w.message.Get())
+	for _, id := range []string{"sidebar-service-url", "sidebar-copy-id", "sidebar-copy-url"} {
+		if a.Exists("id:" + id) {
+			t.Fatalf("unexpected sidebar footer %s", id)
+		}
 	}
-	a.Press("id:sidebar-copy-url")
-	if got := w.message.Get(); got != tr("已复制地址")+"  "+remote+"/custom/"+projectID {
+	if got := w.serviceURL(); got != remote+"/custom/"+projectID {
 		t.Fatal(got)
 	}
 }

@@ -2,11 +2,14 @@ package desktop
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 type collectionAuth struct {
@@ -32,45 +35,93 @@ func groupSettings(g object) collectionSettings {
 	return s
 }
 
-func (w *workspace) collectionEditor(data libraryData, g object) {
-	w.selectedCollectionID = str(g, "id")
-	s := groupSettings(g)
-	env := w.selectedEnvironment()
+func (w *workspace) collectionEditor(g object) {
+	id := str(g, "id")
+	w.selectedCollectionID = id
+	settings := groupSettings(g)
+	section := "headers"
 	save := func() {
-		settings, _ := g["settings"].(object)
-		if settings == nil {
-			settings = object{}
+		data := w.collectionTreeData
+		current := lookup(data, id)
+		if current == nil {
+			return
 		}
-		settings["auth"] = s.Auth
-		settings["headers"] = s.Headers
-		g["settings"] = settings
-		w.commitLibrary(data, nil)
+		values, _ := current["settings"].(object)
+		if values == nil {
+			values = object{}
+		}
+		values["auth"] = settings.Auth
+		values["headers"] = settings.Headers
+		current["settings"] = values
+		raw, err := json.Marshal(data)
+		if err != nil {
+			w.message.Set(err.Error())
+			return
+		}
+		w.autosave("collections", string(raw))
 	}
+	change := func() { save(); w.redrawDetail() }
 	w.detail = func(cx *core.Scope) node {
 		cx.OnKey("mod+s", save)
-		a := &s.Auth
-		nodes := []node{label(tr("集合设置 · ") + str(g, "name")),
-			label(tr("默认认证")), w.picker(a.Type, "none basic bearer api-key", func(v string) { a.Type = v })}
-		switch a.Type {
-		case "basic":
-			nodes = append(nodes, withVariableHint(cx, field(cx, &a.AuthValue, tr("用户名"), false), &a.AuthValue, env), withVariableHint(cx, masked(cx, &a.AuthPassword, tr("密码")), &a.AuthPassword, env))
-		case "bearer":
-			nodes = append(nodes, withVariableHint(cx, masked(cx, &a.AuthValue, "Token"), &a.AuthValue, env))
-		case "api-key":
-			nodes = append(nodes, withVariableHint(cx, field(cx, &a.APIKeyName, "Key", false), &a.APIKeyName, env), withVariableHint(cx, masked(cx, &a.APIKeyValue, "Value"), &a.APIKeyValue, env), choice(cx, &a.APIKeyLocation, "header query"))
+		env := w.selectedEnvironment()
+		count := core.NewSignal(cx, enabledKeys(settings.Headers))
+		muted := ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})
+		nodes := []node{
+			core.Text{Content: tr("集合配置"), Style: muted},
+			core.Text{Content: str(g, "name"), Style: ui.TypeHeading},
+			core.Text{Content: tr("这些请求头和认证设置会应用于此集合中的请求。"), Style: muted},
+			core.Dynamic(func(*core.Scope) node {
+				headers := tr("请求头")
+				if n := count.Get(); n > 0 {
+					headers += fmt.Sprintf(" (%d)", n)
+				}
+				return ui.Tabs[string]{TestID: "collection-settings-tabs", Label: tr("集合配置"), Variant: ui.TabsUnderline, Options: []ui.Option[string]{{Value: "headers", Label: headers}, {Value: "auth", Label: tr("授权")}}, Value: func() string { return section }, OnChange: func(v string) { section = v; w.redrawDetail() }}
+			}),
 		}
-		nodes = append(nodes, label(tr("公共请求头 · 同名请求头以单条请求为准")))
-		if len(s.Headers) > 0 {
-			nodes = append(nodes, pairColumns(false, false))
+		if section == "headers" {
+			var rows [][]node
+			for i := range settings.Headers {
+				h := &settings.Headers[i]
+				input := func(p *string, hint, key string, choices func() []string) node {
+					return editableSuggestion(cx, p, tr(hint), "collection-header-"+key+"-"+h.ID, choices, env, func(_, _ string) { save(); count.Set(enabledKeys(settings.Headers)) })
+				}
+				rows = append(rows, []node{pairEnabled(cx, "collection-header", h, func() { save(); count.Set(enabledKeys(settings.Headers)) }),
+					input(&h.Key, "键", "key", func() []string { return commonHeaders }),
+					input(&h.Value, "值", "value", func() []string { return commonHeaderValues[strings.ToLower(strings.TrimSpace(h.Key))] }),
+					input(&h.Description, "说明", "description", nil),
+					pairRemove("collection-header", h, func() { settings.Headers = slices.Delete(settings.Headers, i, i+1); change() })})
+			}
+			nodes = append(nodes, row(grow(label(tr("请求头"))), ui.Button{Text: tr("添加请求头"), Icon: lucide.Plus, Variant: ui.ButtonGhost, OnPress: func() {
+				settings.Headers = append(settings.Headers, pair{ID: uuid.NewString(), Enabled: true})
+				change()
+			}}), pairTable("collection-header-table", "请求头", false, false, rows))
+		} else {
+			nodes = append(nodes, collectionAuthorization(cx, &settings.Auth, env, save, change))
 		}
-		for i := range s.Headers {
-			h := &s.Headers[i]
-			nodes = append(nodes, row(pairEnabled("collection-header", h, w.redraw), grow(suggestions(cx, &h.Key, tr("名称"), "collection-header-key-"+h.ID, func() []string { return commonHeaders }, env)), grow(suggestions(cx, &h.Value, tr("值"), "collection-header-value-"+h.ID, func() []string { return commonHeaderValues[strings.ToLower(strings.TrimSpace(h.Key))] }, env)), grow(field(cx, &h.Description, tr("说明"), false)), pairRemove("collection-header", h, func() { s.Headers = slices.Delete(s.Headers, i, i+1); w.redraw() })))
-		}
-		nodes = append(nodes, btn(tr("添加请求头"), func() { s.Headers = append(s.Headers, pair{ID: uuid.NewString(), Enabled: true}); w.redraw() }))
-		return scroll(append(nodes, row(primaryBtn(tr("保存"), save), btn(tr("取消"), w.closeDetail)))...)
+		return core.Scroll{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)}, Children: []node{core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(1024), AlignSelf: core.AlignCenter, Padding: core.All(16), Gap: 12}, Children: nodes}}}
 	}
-	w.redraw()
+	w.redrawDetail()
+}
+
+func collectionAuthorization(cx *core.Scope, a *collectionAuth, env environment, save, change func()) node {
+	input := func(p *string, hint, id string, masked bool) node {
+		value := core.NewSignal(cx, *p)
+		return withVariableHint(cx, ui.Input{TestID: "collection-auth-" + id, Placeholder: tr(hint), Masked: masked, Value: value.Get, OnChange: func(text string) { *p = text; value.Set(text); save() }}, p, env)
+	}
+	picker := ui.Select[string]{TestID: "collection-auth-type", Placement: core.PlaceBottom, Style: selectStyle(192), Options: []ui.Option[string]{
+		{Value: "none", Label: tr("无")}, {Value: "bearer", Label: tr("Bearer 令牌")}, {Value: "basic", Label: tr("Basic 认证")}, {Value: "api-key", Label: tr("API 密钥")},
+	}, Value: func() string { return a.Type }, OnChange: func(v string) { a.Type = v; change() }}
+	nodes := []node{label(tr("授权")), picker}
+	switch a.Type {
+	case "bearer":
+		nodes = append(nodes, input(&a.AuthValue, "令牌", "token", true))
+	case "basic":
+		nodes = append(nodes, row(grow(input(&a.AuthValue, "用户名", "username", false)), grow(input(&a.AuthPassword, "密码", "password", true))))
+	case "api-key":
+		location := ui.Select[string]{TestID: "collection-auth-location", Placement: core.PlaceBottom, Style: selectStyle(128), Options: []ui.Option[string]{{Value: "header", Label: tr("请求头")}, {Value: "query", Label: tr("参数")}}, Value: func() string { return a.APIKeyLocation }, OnChange: func(v string) { a.APIKeyLocation = v; change() }}
+		nodes = append(nodes, row(grow(input(&a.APIKeyName, "键", "key", false)), grow(input(&a.APIKeyValue, "值", "value", false)), location))
+	}
+	return core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(672), Gap: 8}, Children: nodes}
 }
 
 func (w *workspace) effectiveDraft(c *composer) draft {

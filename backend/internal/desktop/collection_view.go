@@ -11,16 +11,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func (w *workspace) targetCollection(data libraryData) object {
-	if g := lookup(data, w.selectedCollectionID); g != nil {
-		return g
-	}
-	if len(data) > 0 {
-		return data[0]
-	}
-	return nil
-}
-
 func (w *workspace) reconcileLibrary(data libraryData) {
 	if lookup(data, w.selectedCollectionID) == nil {
 		w.selectedCollectionID = ""
@@ -113,21 +103,65 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 	if err != nil {
 		return []node{label(err.Error())}
 	}
+	w.collectionTreeData = data
 	if w.collapsed == nil {
 		w.collapsed = map[savedNode]bool{}
 	}
-	create := ui.IconButton{Icon: lucide.Plus, Label: tr("新建集合"), OnPress: func() {
+	var menu treeActions
+	menu.add("新建集合", lucide.Plus, func() {
 		w.namePrompt(tr("新建集合"), "", func(name string) {
 			id := uuid.NewString()
 			w.commitLibrary(append(data, object{"id": id, "name": name, "folders": []any{}, "requests": []any{}}), func() { w.selectedCollectionID = id })
 		})
-	}}
+	})
+	menu.add("导入 OpenAPI", lucide.Download, func() { w.specTargetPicker(data) })
+	menu.add("导入集合", lucide.FilePlus, func() {
+		w.importDocument(tr("导入集合"), func(s, fileName string) {
+			fallbackName := importedBaseName(fileName)
+			if fallbackName == "" {
+				fallbackName = "Postman"
+			}
+			g, e := importPostman(fallbackName, []byte(s))
+			if e != nil {
+				w.message.Set(e.Error())
+				return
+			}
+			data, err := decodeLibrary(w.read("collections"))
+			if err != nil {
+				w.message.Set(err.Error())
+				return
+			}
+			var item object
+			if err = json.Unmarshal([]byte(pretty(g)), &item); err != nil {
+				w.message.Set(err.Error())
+				return
+			}
+			w.commitLibrary(append(data, item), func() { w.selectedCollectionID = g.ID; w.message.Set(tr("集合已导入")) })
+		})
+	})
+	create := ui.Menu{TestID: "collection-menu", Placement: core.PlaceBottom, Label: tr("集合操作"), Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.Plus, Label: tr("集合操作")}, Children: menu}
 	filter := core.NewSignal(cx, w.search)
-	nodes := []node{row(grow(ui.Input{Placeholder: tr("搜索"), Value: filter.Get, OnChange: func(value string) {
+	nodes := []node{row(grow(ui.Input{Placeholder: tr("筛选集合"), Value: filter.Get, OnChange: func(value string) {
 		w.search = value
 		filter.Set(value)
-		w.redraw()
+		w.redrawList()
 	}}), create)}
+	if pending := w.pendingWrite; pending != nil && pending.key == "collections" && !pending.running {
+		nodes = append(nodes, row(btn(tr("重试保存"), func() {
+			if w.pendingWrite == pending && !pending.running {
+				w.flushWorkspaceWrite()
+				w.redrawList()
+			}
+		}), btn(tr("放弃未保存的更改"), func() {
+			if w.pendingWrite == pending && !pending.running {
+				w.data["data"].(object)["collections"] = pending.original
+				w.pendingWrite = nil
+				w.message.Set("")
+				w.detail = nil
+				w.redraw()
+			}
+		})))
+	}
 	query := strings.ToLower(strings.TrimSpace(w.search))
 
 	byNode := map[savedNode]object{}
@@ -213,28 +247,26 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 		w.collectionSelection = ui.NewSelection(w.cx, false)
 	}
 
-	if len(data) > 0 {
-		selection := w.collectionSelection
-		first := true
-		targetID := core.NewSignal(cx, w.selectedCollectionID)
-		cx.Effect(func() {
-			cursor := selection.Cursor()
-			if first {
-				first = false
+	activate := func(n savedNode) {
+		w.collectionSelection.Set(n)
+		g := lookup(data, n.group)
+		switch n.kind {
+		case "root":
+			w.collectionEditor(g)
+		case "folders":
+			w.selectedCollectionID = n.group
+			w.detail = func(*core.Scope) node {
+				return scroll(label(str(byNode[n], "name")), row(primaryBtn(tr("新建请求"), func() { w.addCollectionRequest(data, g, n) }), btn(tr("返回"), w.closeDetail)))
+			}
+			w.redrawDetail()
+		default:
+			var d draft
+			if err := json.Unmarshal([]byte(pretty(byNode[n])), &d); err != nil {
+				w.message.Set(err.Error())
 				return
 			}
-			if n, ok := cursor.(savedNode); ok && n.kind != "requests" && lookup(data, n.group) != nil {
-				w.selectedCollectionID = n.group
-				targetID.Set(n.group)
-			}
-		})
-		nodes = append(nodes, core.Dynamic(func(*core.Scope) node {
-			targetID.Get()
-			target := w.targetCollection(data)
-			return row(grow(core.Text{TestID: "collection-target", Content: tr("当前集合") + " · " + str(target, "name"), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}),
-				ui.IconButton{TestID: "collection-target-settings", Icon: lucide.Settings2, Label: tr("集合设置"), OnPress: func() { w.collectionEditor(data, target) }},
-				ui.IconButton{TestID: "collection-add-folder", Icon: lucide.FolderPlus, Label: tr("新建目录"), OnPress: func() { w.addCollectionFolder(data, target, savedNode{kind: "root", group: str(target, "id")}) }})
-		}))
+			w.openSaved(d, n.group, n.id, "", nil)
+		}
 	}
 	nodes = append(nodes, ui.Tree{
 		TestID:      "collection-tree",
@@ -260,24 +292,13 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 		Expanded: func(key any) bool { return query != "" || !w.collapsed[key.(savedNode)] },
 		OnExpand: func(key any, expanded bool) {
 			w.collapsed[key.(savedNode)] = !expanded
-			w.redraw()
+			w.redrawList()
 		},
 		RowLabel: func(key any) string {
 			n := key.(savedNode)
 			return str(byNode[n], "name")
 		},
-		OnActivate: func(key any) {
-			n := key.(savedNode)
-			if n.kind != "requests" {
-				return
-			}
-			var d draft
-			if e := json.Unmarshal([]byte(pretty(byNode[n])), &d); e != nil {
-				w.message.Set(e.Error())
-				return
-			}
-			w.openSaved(d, n.group, n.id, "", nil)
-		},
+		OnActivate: func(key any) { activate(key.(savedNode)) },
 		Row: func(rowScope *core.Scope, treeItem ui.TreeItem) node {
 			n := treeItem.Key().(savedNode)
 			g := lookup(data, n.group)
@@ -295,19 +316,8 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 				content = []node{core.Icon{SVGFunc: lucide.Library, Style: core.Style{Width: core.Pt(16), Height: core.Pt(16), Color: core.ColorTextMuted}}, mockTreeName(name, false)}
 			}
 			var actions treeActions
-			activate := func() {
-				var d draft
-				if e := json.Unmarshal([]byte(pretty(item)), &d); e != nil {
-					w.message.Set(e.Error())
-					return
-				}
-				if w.collectionSelection != nil {
-					w.collectionSelection.Set(n)
-				}
-				w.openSaved(d, n.group, n.id, "", nil)
-			}
 			if n.kind == "requests" {
-				actions.add("打开请求", lucide.ExternalLink, activate)
+				actions.add("打开请求", lucide.ExternalLink, func() { activate(n) })
 				actions.add("复制请求", lucide.Copy, func() {
 					if _, err := duplicateRequest(g, n.id); err != nil {
 						w.message.Set(err.Error())
@@ -316,27 +326,18 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 					w.commitLibrary(data, nil)
 				})
 			} else {
-				actions.add("导入或同步 OpenAPI", lucide.RefreshCw, func() { w.specEditor(data, g, n.id) })
+				source, _ := item["openApiSource"].(object)
+				if str(source, "url") != "" {
+					actions.add("同步 OpenAPI", lucide.RefreshCw, func() { w.specEditor(data, g, n.id, true) })
+				}
 				actions.add("新建目录", lucide.FolderPlus, func() {
 					w.addCollectionFolder(data, g, n)
 				})
 				actions.add("新建请求", lucide.FilePlus, func() {
-					w.namePrompt(tr("新建请求"), "", func(name string) {
-						d := newTab().Request
-						d.Name = name
-						id := uuid.NewString()
-						requests := list(g["requests"])
-						r := savedRequest{draft: d, ID: id, FolderID: n.id, Order: len(ordered(requests, "folderId", n.id)), SavedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-						var obj object
-						json.Unmarshal([]byte(pretty(r)), &obj)
-						g["requests"] = records(append(requests, obj))
-						w.collapsed[n] = false
-						w.commitLibrary(data, func() { w.openSaved(d, n.group, id, "", nil) })
-					})
+					w.addCollectionRequest(data, g, n)
 				})
 				if n.kind == "root" {
-					actions.add("集合设置", lucide.Settings2, func() { w.collectionEditor(data, g) })
-					actions.add("导出 Postman", lucide.Download, func() {
+					actions.add("导出集合", lucide.Download, func() {
 						var group collection
 						if err := json.Unmarshal([]byte(pretty(g)), &group); err != nil {
 							w.message.Set(err.Error())
@@ -347,7 +348,7 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 							w.message.Set(e.Error())
 							return
 						}
-						w.document(group.Name, pretty(doc), nil, postmanFilename(group.Name, ".postman_collection.json"))
+						w.exportDocument(tr("导出集合"), group.Name, pretty(doc), postmanFilename(group.Name, ".postman_collection.json"))
 					})
 				}
 			}
@@ -369,18 +370,7 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 				w.confirmPrompt(tr("删除「")+name+tr("」及其所有内容？此操作无法撤销。"), func() { w.commitLibrary(data.without(n), nil) })
 			})
 			hint := core.NewSignal(rowScope, "")
-			surface := core.View{TestID: "saved-" + n.group + "-" + n.id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(4), FlexGrow: 1, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
-				switch hint.Get() {
-				case tr("移入"):
-					return core.Style{Background: core.ColorAccent.Faded(.12), BorderColor: core.ColorAccent, BorderWidth: 1}
-				case tr("上方"):
-					return core.Style{Borders: core.Edges{Top: 2}, BorderColors: core.EdgeColors{Top: core.ColorAccent}}
-				case tr("下方"):
-					return core.Style{Borders: core.Edges{Bottom: 2}, BorderColors: core.EdgeColors{Bottom: core.ColorAccent}}
-				default:
-					return core.Style{}
-				}
-			}, Children: content,
+			surface := core.View{TestID: "saved-" + n.group + "-" + n.id, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(4), FlexGrow: 1, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return treeDropStyle(hint.Get()) }, Children: append(content, core.Text{ContentFunc: hint.Get, Style: core.Style{Color: core.ColorAccent}}),
 				DragPreview: label(title),
 				CanDrop: func(value any) bool {
 					source, ok := value.(savedNode)
@@ -394,7 +384,7 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 					}
 					ratio := float64(e.Position.Y) / max(float64(e.Size.Height), 1)
 					side := tr("移入")
-					if n.kind == "requests" || n.kind == "folders" && source.kind == "folders" && (ratio < .25 || ratio > .75) {
+					if source.kind == "root" || n.kind == "requests" || n.kind == "folders" && source.kind == "folders" && (ratio < .25 || ratio > .75) {
 						side = tr("下方")
 						if ratio <= .5 {
 							side = tr("上方")
@@ -408,29 +398,36 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 					if !ok || e.Size.Height <= 0 {
 						return
 					}
-					if err := source.move(g, n, float64(e.Position.Y)/float64(e.Size.Height)); err != nil {
+					ratio := float64(e.Position.Y) / float64(e.Size.Height)
+					if source.kind == "root" {
+						if source.canDrop(g, n) {
+							if next := insertBeside(data, source.group, n.group, ratio > .5); next != nil {
+								w.commitLibrary(next, nil)
+							}
+						}
+						return
+					}
+					if err := source.move(g, n, ratio); err != nil {
 						w.message.Set(err.Error())
 						return
 					}
-					ratio := float64(e.Position.Y) / float64(e.Size.Height)
 					inside := n.kind == "root" || n.kind == "folders" && !(source.kind == "folders" && (ratio < .25 || ratio > .75))
 					if inside {
 						w.collapsed[n] = false
 					}
 					w.commitLibrary(data, nil)
 				}}
-			if n.kind != "root" {
-				surface.DragValue = n
-			}
-			if n.kind == "requests" {
-				surface.OnPress = func(e core.PressEvent) {
-					if e.Clicks == 1 {
-						activate()
-					}
+			surface.DragValue = n
+			surface.OnPress = func(e core.PressEvent) {
+				if e.Clicks == 2 && n.kind != "requests" && query == "" {
+					w.collapsed[n] = !w.collapsed[n]
+					w.redrawList()
+				} else if e.Clicks == 1 {
+					activate(n)
 				}
 			}
 			target := treeContextMenu(rowScope, "saved-context-menu-"+n.group+"-"+n.id, surface, actions)
-			return row(grow(target), core.Text{ContentFunc: hint.Get, Style: core.Style{Color: core.ColorAccent}})
+			return target
 		},
 		Style: core.Style{MinHeight: core.Pt(180), FlexGrow: 1, FlexBasis: core.Pt(0)},
 	})
@@ -457,4 +454,19 @@ func mapFolders(g object, group string) []savedNode {
 		result = append(result, savedNode{group: group, kind: "folders", id: str(folder, "id")})
 	}
 	return result
+}
+
+func (w *workspace) addCollectionRequest(data libraryData, g object, n savedNode) {
+	w.namePrompt(tr("新建请求"), "", func(name string) {
+		d := newTab().Request
+		d.Name = name
+		id := uuid.NewString()
+		requests := list(g["requests"])
+		r := savedRequest{draft: d, ID: id, FolderID: n.id, Order: len(ordered(requests, "folderId", n.id)), SavedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+		var obj object
+		json.Unmarshal([]byte(pretty(r)), &obj)
+		g["requests"] = records(append(requests, obj))
+		w.collapsed[n] = false
+		w.commitLibrary(data, func() { w.openSaved(d, n.group, id, "", nil) })
+	})
 }

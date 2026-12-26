@@ -15,16 +15,28 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func logHeaders(headers object) string {
-	lines := []string{}
+func logHeaderRows(headers object) []headerRow {
+	var rows []headerRow
 	for _, key := range slices.Sorted(maps.Keys(headers)) {
 		values, _ := headers[key].([]any)
 		if len(values) == 0 {
-			lines = append(lines, key+":")
+			rows = append(rows, headerRow{key, ""})
 		}
-		for _, v := range values {
-			lines = append(lines, key+": "+fmt.Sprint(v))
+		for _, value := range values {
+			rows = append(rows, headerRow{key, fmt.Sprint(value)})
 		}
+	}
+	return rows
+}
+
+func logHeaders(headers object) string {
+	var lines []string
+	for _, h := range logHeaderRows(headers) {
+		line := h.key + ":"
+		if h.value != "" {
+			line += " " + h.value
+		}
+		lines = append(lines, line)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -146,94 +158,118 @@ func (w *workspace) showLog(log object) {
 	w.selectedLogID = str(log, "id")
 	detail, _ := log["details"].(object)
 	side := "request"
+	showCode := false
 	w.detail = func(cx *core.Scope) node {
-		nodes := []node{row(grow(label(tr("访问详情"))), btn(tr("关闭"), w.closeDetail)),
-			row(ui.Badge{Text: str(log, "method"), Variant: ui.BadgeAccent}, grow(label(str(log, "path"))))}
-		status, _ := strconv.Atoi(str(log, "status"))
-		statusVariant := ui.BadgeSuccess
-		if status >= 400 {
-			statusVariant = ui.BadgeDanger
-		}
-		nodes = append(nodes, row(ui.Badge{Text: str(log, "status"), Variant: statusVariant}, label(str(log, "durationMs")+" ms"), label(logStamp(log))))
-		nodes = append(nodes, ui.Tabs[string]{
-			Variant: ui.TabsUnderline,
-			Size:    ui.SizeSmall,
-			Label:   tr("访问详情"),
-			TestID:  "log-tabs",
-			Options: []ui.Option[string]{
-				{Value: "request", Label: tr("请求"), TestID: "log-request"},
-				{Value: "response", Label: tr("响应"), TestID: "log-response"},
-				{Value: "match", Label: tr("匹配条件"), TestID: "log-match"},
-			},
-			Value: func() string { return side },
-			OnChange: func(value string) {
-				side = value
-				w.redraw()
-			},
-		})
-		if side == "match" {
-			id := str(log, "matchedRuleId")
-			if id == "" {
-				nodes = append(nodes, label(tr("该请求没有匹配的 Mock 响应。")))
+		return localView(cx, func(cx *core.Scope, refresh func()) node {
+			nodes := []node{row(grow(label(tr("访问详情"))), btn(tr("关闭"), w.closeDetail)),
+				row(ui.Badge{Text: str(log, "method"), Variant: ui.BadgeAccent}, grow(label(str(log, "path"))))}
+			status, _ := strconv.Atoi(str(log, "status"))
+			statusVariant := ui.BadgeSuccess
+			if status >= 400 {
+				statusVariant = ui.BadgeDanger
+			}
+			nodes = append(nodes, row(ui.Badge{Text: str(log, "status"), Variant: statusVariant}, label(str(log, "durationMs")+" ms"), label(logStamp(log))))
+			nodes = append(nodes, ui.Tabs[string]{
+				Variant: ui.TabsUnderline,
+				Size:    ui.SizeSmall,
+				Label:   tr("访问详情"),
+				TestID:  "log-tabs",
+				Options: []ui.Option[string]{
+					{Value: "request", Label: tr("请求"), TestID: "log-request"},
+					{Value: "response", Label: tr("响应"), TestID: "log-response"},
+					{Value: "match", Label: tr("匹配条件"), TestID: "log-match"},
+				},
+				Value: func() string { return side },
+				OnChange: func(value string) {
+					side = value
+					refresh()
+				},
+			})
+			if side == "match" {
+				id := str(log, "matchedRuleId")
+				if id == "" {
+					nodes = append(nodes, label(tr("该请求没有匹配的 Mock 响应。")))
+					if !hasCapturedLogDetails(detail) {
+						nodes = append(nodes, label(tr("旧记录没有保存请求和响应详情。")))
+					}
+					return scroll(nodes...)
+				}
+				ruleName := str(log, "matchedRuleName")
+				if ruleName == "" {
+					ruleName = id
+				}
+				nodes = append(nodes, label(ruleName))
+				if endpoint := str(detail, "matchedEndpointId"); endpoint != "" {
+					nodes = append(nodes, btn(tr("打开匹配规则"), func() {
+						w.treeSelectAfterRefresh = "variant:" + id
+						w.open("tree")
+					}))
+				}
+				conditions, _ := detail["matchConditions"].(object)
+				for _, group := range []struct{ key, title string }{{"query", "查询"}, {"headers", "请求头"}, {"body", "请求体"}} {
+					nodes = append(nodes, label(tr(group.title)))
+					entries := list(conditions[group.key])
+					if len(entries) == 0 {
+						nodes = append(nodes, label("—"))
+					}
+					var rows [][]node
+					for _, e := range entries {
+						value := str(e, "value")
+						if value == "" || str(e, "operator") == "exists" {
+							value = "—"
+						}
+						rows = append(rows, []node{tableText(str(e, "key")), tableText(optionText(str(e, "operator"))), tableText(value)})
+					}
+					if len(rows) > 0 {
+						nodes = append(nodes, dataTable("log-match-"+group.key, group.title, []tableColumn{{"名称", 0}, {"操作符", 0}, {"匹配值", 0}}, rows))
+					}
+				}
+				if bodyFormat := str(conditions, "bodyFormat"); bodyFormat != "" {
+					nodes = append(nodes, row(grow(label(tr("请求体格式"))), label(strings.ToUpper(bodyFormat))))
+				}
 				if !hasCapturedLogDetails(detail) {
 					nodes = append(nodes, label(tr("旧记录没有保存请求和响应详情。")))
 				}
-				return scroll(nodes...)
-			}
-			ruleName := str(log, "matchedRuleName")
-			if ruleName == "" {
-				ruleName = id
-			}
-			nodes = append(nodes, label(ruleName))
-			if endpoint := str(detail, "matchedEndpointId"); endpoint != "" {
-				nodes = append(nodes, btn(tr("打开匹配规则"), func() {
-					w.treeSelectAfterRefresh = "variant:" + id
-					w.open("tree")
-				}))
-			}
-			conditions, _ := detail["matchConditions"].(object)
-			for _, group := range []struct{ key, title string }{{"query", "查询"}, {"headers", "请求头"}, {"body", "请求体"}} {
-				nodes = append(nodes, label(tr(group.title)))
-				entries := list(conditions[group.key])
-				if len(entries) == 0 {
-					nodes = append(nodes, label("—"))
+			} else {
+				headers, _ := detail[side+"Headers"].(object)
+				h, b := tr("请求头"), tr("请求体")
+				if side == "response" {
+					h, b = tr("响应头"), tr("响应正文")
 				}
-				for _, e := range entries {
-					value := str(e, "value")
-					if value == "" || str(e, "operator") == "exists" {
-						value = "—"
+				for _, block := range []struct{ name, text, id string }{{h, logHeaders(headers), "headers"}, {b, logBody(detail, side), "body"}} {
+					if block.text == "" {
+						nodes = append(nodes, row(label(block.name), label(tr("无数据"))))
+						continue
 					}
-					nodes = append(nodes, row(grow(label(str(e, "key"))), label(optionText(str(e, "operator"))), grow(label(value))))
+					id := "log-" + side + "-" + block.id
+					actions := []node{grow(label(block.name)), btn(tr("复制内容"), func() { cx.SetClipboard(block.text) })}
+					if block.id == "headers" {
+						nodes = append(nodes, row(actions...), headerTable(id, h, logHeaderRows(headers)))
+						continue
+					}
+					if fields := bodyFields(block.text); len(fields) > 0 {
+						toggle := "代码"
+						if showCode {
+							toggle = "表格"
+						}
+						actions = append(actions, btn(tr(toggle), func() { showCode = !showCode; refresh() }))
+						if !showCode {
+							nodes = append(nodes, row(actions...), bodyTable(id, b, fields))
+							continue
+						}
+					}
+					height := core.Points(min(240, max(60, 42+18*strings.Count(block.text, "\n"))))
+					nodes = append(nodes, row(actions...), codeBlock(cx, id, block.text, height))
+				}
+				if detail[side+"BodyTruncated"] == true {
+					nodes = append(nodes, label(tr("内容已截断")))
+				}
+				if !hasCapturedLogDetails(detail) {
+					nodes = append(nodes, label(tr("旧记录没有保存请求和响应详情。")))
 				}
 			}
-			if bodyFormat := str(conditions, "bodyFormat"); bodyFormat != "" {
-				nodes = append(nodes, row(grow(label(tr("请求体格式"))), label(strings.ToUpper(bodyFormat))))
-			}
-			if !hasCapturedLogDetails(detail) {
-				nodes = append(nodes, label(tr("旧记录没有保存请求和响应详情。")))
-			}
-		} else {
-			headers, _ := detail[side+"Headers"].(object)
-			h, b := tr("请求头"), tr("请求体")
-			if side == "response" {
-				h, b = tr("响应头"), tr("响应正文")
-			}
-			for _, block := range []struct{ name, text, id string }{{h, logHeaders(headers), "headers"}, {b, logBody(detail, side), "body"}} {
-				if block.text == "" {
-					nodes = append(nodes, row(label(block.name), label(tr("无数据"))))
-					continue
-				}
-				height := core.Points(min(240, max(60, 42+18*strings.Count(block.text, "\n"))))
-				nodes = append(nodes, row(grow(label(block.name)), btn(tr("复制内容"), func() { cx.SetClipboard(block.text) })), codeBlock(cx, "log-"+side+"-"+block.id, block.text, height))
-			}
-			if detail[side+"BodyTruncated"] == true {
-				nodes = append(nodes, label(tr("内容已截断")))
-			}
-			if !hasCapturedLogDetails(detail) {
-				nodes = append(nodes, label(tr("旧记录没有保存请求和响应详情。")))
-			}
-		}
-		return scroll(nodes...)
+			return scroll(nodes...)
+		})
 	}
 	w.redraw()
 }
@@ -249,7 +285,7 @@ func (w *workspace) filterControls(cx *core.Scope) node {
 		for _, v := range strings.Fields(values) {
 			opts = append(opts, ui.Option[string]{Label: optionText(v), Value: v})
 		}
-		return ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Options: opts, Value: func() string { return *p }, OnChange: func(v string) { *p = v; apply() }}
+		return ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(136), Options: opts, Value: func() string { return *p }, OnChange: func(v string) { *p = v; apply() }}
 	}
 	choices, status := methods, "success error"
 	if w.page == "endpoints" {

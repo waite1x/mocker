@@ -20,7 +20,13 @@ func (c *composer) syncURL() error {
 	}
 	c.URL = address
 	c.Params = params
+	c.PathParams = syncPathParams(address, c.PathParams)
+	return nil
+}
+
+func syncPathParams(address string, existing []pair) []pair {
 	path, _, _ := strings.Cut(address, "#")
+	path, _, _ = strings.Cut(path, "?")
 	if _, rest, ok := strings.Cut(path, "://"); ok {
 		_, path, _ = strings.Cut(rest, "/")
 	} else if strings.HasPrefix(path, "//") {
@@ -28,10 +34,10 @@ func (c *composer) syncURL() error {
 	}
 	path = variable.ReplaceAllString(path, "")
 	prior := map[string]pair{}
-	for _, p := range c.PathParams {
+	for _, p := range existing {
 		prior[strings.TrimSpace(p.Key)] = p
 	}
-	var names []pair
+	names := []pair{}
 	seen := map[string]bool{}
 	for _, m := range pathToken.FindAllStringSubmatch(path, -1) {
 		key := strings.TrimSpace(m[1])
@@ -45,8 +51,7 @@ func (c *composer) syncURL() error {
 		}
 		names = append(names, p)
 	}
-	c.PathParams = names
-	return nil
+	return names
 }
 
 func variableDetails(value string, env environment) string {
@@ -129,6 +134,6 @@ func (w *workspace) requestFile(cx *core.Scope, c *composer, p *pair) {
 			p.FileName = strings.Join(names, ", ")
 			p.FileContentType = files[0].MIME
 		}
-		w.redraw()
+		w.redrawDetail()
 	})
 }

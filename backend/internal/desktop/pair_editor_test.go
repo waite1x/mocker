@@ -17,6 +17,9 @@ func TestHeaderSuggestions(t *testing.T) {
 		w.message = core.NewSignal(cx, "")
 		return w.shell(cx)
 	}, nsgotest.Size(1350, 960))
+	if size := a.Find("id:http-pairs-请求头").Frame.Size; size.Height < 80 || size.Width > 900 {
+		t.Fatalf("unexpected header table size %v", size)
+	}
 	a.Press("id:http-pair-value-h >> role:combobox")
 	a.Press("role:option application/json >> nth=0")
 	if c.Headers[0].Value != "application/json" {

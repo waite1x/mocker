@@ -66,3 +66,18 @@ func TestPostmanWorkspaceRoundTrip(t *testing.T) {
 		t.Fatal("SQLite round trip lost fields")
 	}
 }
+
+func TestWebPostmanFields(t *testing.T) {
+	group, err := importPostman("sample.json", []byte(`{"item":[{"request":{"url":"{{baseUrl}}/users/{id}?debug={ignored}","header":[{"key":"Content-Type","value":"application/problem+json"}],"body":{"mode":"raw","raw":"{}","options":{"raw":{"language":"text"}}}}},{"name":"folder","item":[{"name":"Upload","request":{"body":{"mode":"formdata","formdata":[{"key":"title","value":"Hello"}]}}}]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := group.Requests[0]
+	if r.BodyMode != "json" || len(r.PathParams) != 1 || r.PathParams[0].Key != "id" || r.Name != "Imported request" {
+		t.Fatal(r)
+	}
+	doc, err := group.exportPostman()
+	if err != nil || doc.Items[0].Items == nil || (*doc.Items[0].Items)[0].Request.Body.Form[0].Type != "text" {
+		t.Fatal(doc, err)
+	}
+}

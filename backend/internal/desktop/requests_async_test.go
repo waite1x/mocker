@@ -221,3 +221,48 @@ func TestNativeComposerSendsAcrossTabsWithoutCanceling(t *testing.T) {
 		}
 	}
 }
+
+func TestBackgroundRequestKeepsEnvironmentLayout(t *testing.T) {
+	env := defaultEnv()
+	initial := object{"data": object{"environments": pretty([]environment{env}), "active-environment": pretty(env.ID), "history": "[]"}}
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/http/execute":
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			case <-time.After(3 * time.Second):
+				return
+			}
+			json.NewEncoder(rw).Encode(mockapi.HTTPResponse{Status: 200, Body: "ready"})
+		case "/api/projects/p/http-data":
+			json.NewEncoder(rw).Encode(initial)
+		case "/api/projects/p/http-data/history":
+			fmt.Fprint(rw, "{}")
+		default:
+			http.NotFound(rw, r)
+		}
+	}))
+	defer server.Close()
+	c := &composer{id: "a", draft: newTab().Request, section: "正文"}
+	c.URL = "https://example.org"
+	w := workspace{page: "client", project: "p", local: server.URL, server: server.URL, tabs: []*composer{c}, active: c, data: initial}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820))
+	a.Press("id:http-send")
+	a.Press("id:http-environment-settings")
+	a.WaitUntil(2*time.Second, func() bool { return w.page == "environments" && a.Exists("id:environment-name") })
+	bounds := a.Find("id:environment-editor").Bounds()
+	revision := w.tick.GetUntracked()
+	close(release)
+	a.WaitUntil(3*time.Second, func() bool { return c.response != nil && w.read("history") != "[]" })
+	if w.tick.GetUntracked() != revision || a.Find("id:environment-editor").Bounds() != bounds {
+		t.Fatal("background response or history write disturbed the environment editor")
+	}
+}

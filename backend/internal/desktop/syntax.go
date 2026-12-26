@@ -76,7 +76,7 @@ func (w *workspace) formatButton(kind string, p *string) node {
 		}
 		*p = value
 		w.message.Set("")
-		w.redraw()
+		w.redrawDetail()
 	})
 }
 

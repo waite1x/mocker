@@ -125,6 +125,9 @@ func fieldValue(fields []postmanField, key string) string {
 func (req postmanRequest) toDraft(name string, inherited *postmanAuth) draft {
 	data := newTab().Request
 	data.Name = name
+	if name == "" {
+		data.Name = "Imported request"
+	}
 	data.Description = string(req.Description)
 	if req.Method != "" {
 		data.Method = req.Method
@@ -137,6 +140,7 @@ func (req postmanRequest) toDraft(name string, inherited *postmanAuth) draft {
 			data.URL += "#" + fragment
 		}
 	}
+	data.PathParams = syncPathParams(data.URL, nil)
 	data.Params = importFields(req.URL.Query)
 	data.Headers = importFields(req.Header)
 	auth := req.Auth
@@ -176,17 +180,20 @@ func (req postmanRequest) toDraft(name string, inherited *postmanAuth) draft {
 		case "urlencoded":
 			data.BodyMode = "form-urlencoded"
 			data.FormParams = importFields(body.Encoded)
-		case "raw":
+		case "raw", "":
+			if body.Raw == "" {
+				break
+			}
 			data.Body = body.Raw
 			data.BodyMode = "text"
 			language := body.Options["raw"]["language"]
 			if language == "json" || language == "xml" {
 				data.BodyMode = language
-			} else if language == "" {
-				for _, header := range req.Header {
-					if strings.EqualFold(header.Key, "Content-Type") && strings.Contains(strings.ToLower(header.Value), "json") {
-						data.BodyMode = "json"
-					}
+			}
+			for _, header := range req.Header {
+				if strings.EqualFold(header.Key, "Content-Type") && strings.Contains(strings.ToLower(header.Value), "json") {
+					data.BodyMode = "json"
+					break
 				}
 			}
 		}
@@ -225,6 +232,9 @@ func importPostman(filename string, raw []byte) (collection, error) {
 	group.Settings = groupSettings(nil)
 	if doc.Auth != nil {
 		d := postmanRequest{Auth: doc.Auth}.toDraft("", nil)
+		if d.Auth == "inherit" {
+			d.Auth = "none"
+		}
 		group.Settings.Auth = collectionAuth{Type: d.Auth, AuthValue: d.AuthValue, AuthPassword: d.AuthPassword, APIKeyLocation: d.APIKeyLocation, APIKeyName: d.APIKeyName, APIKeyValue: d.APIKeyValue}
 	}
 	visit(doc.Items, "", nil)
@@ -261,6 +271,11 @@ func (data draft) postman() *postmanRequest {
 		req.Body = &postmanBody{Mode: "file", File: &postmanField{Source: data.BodyFileName}}
 	case "form-data":
 		req.Body = &postmanBody{Mode: "formdata", Form: exportFields(data.FormParams)}
+		for i := range req.Body.Form {
+			if req.Body.Form[i].Type == "" {
+				req.Body.Form[i].Type = "text"
+			}
+		}
 	case "form-urlencoded":
 		req.Body = &postmanBody{Mode: "urlencoded", Encoded: exportFields(data.FormParams)}
 	case "text", "json", "xml":
@@ -299,7 +314,15 @@ func (group collection) exportPostman() (postmanCollection, error) {
 		id := queue[0]
 		queue = queue[1:]
 		nodes := children[id]
-		slices.SortStableFunc(nodes, func(left, right ordered) int { return cmp.Compare(left.order, right.order) })
+		slices.SortStableFunc(nodes, func(left, right ordered) int {
+			if (left.folderID == "") != (right.folderID == "") {
+				if left.folderID != "" {
+					return -1
+				}
+				return 1
+			}
+			return cmp.Compare(left.order, right.order)
+		})
 		target := &doc.Items
 		if id != "" {
 			target = folders[id]

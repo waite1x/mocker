@@ -27,6 +27,7 @@ type variantFields mockapi.VariantInput
 type variantForm struct {
 	mockapi.VariantInput
 	status, section string
+	showTable       bool
 	rows            []headerRow
 	bodies          map[string]string
 }
@@ -147,17 +148,18 @@ func variantContentType(f *variantForm) string {
 	}
 }
 
-func (w *workspace) picker(value, options string, set func(string)) node {
+func (w *workspace) picker(value, options string, width core.Points, set func(string)) node {
 	var choices []ui.Option[string]
 	for _, key := range strings.Fields(options) {
 		choices = append(choices, ui.Option[string]{Value: key, Label: optionText(key)})
 	}
-	return ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Value: func() string { return value }, Options: choices, OnChange: func(next string) { set(next); w.redraw() }}
+	return ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(width), Value: func() string { return value }, Options: choices, OnChange: func(next string) { set(next); w.redrawDetail() }}
 }
 
 func (w *workspace) conditions(cx *core.Scope, group *[]mockapi.MatchCondition, hint string) []node {
 	add := ui.Button{TestID: "condition-add", Icon: lucide.Plus, Variant: ui.ButtonOutline, Text: tr("添加条件"), Disabled: func() bool { return len(*group) >= 50 }, OnPress: func() { *group = append(*group, mockapi.MatchCondition{Operator: "equals"}); w.redrawDetail() }}
 	nodes := []node{row(grow(core.Text{Content: tr("所有条件均满足时匹配。留空表示不限。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}), add)}
+	var rows [][]node
 	for i := range *group {
 		item := &(*group)[i]
 		suffix := strconv.Itoa(i)
@@ -166,12 +168,12 @@ func (w *workspace) conditions(cx *core.Scope, group *[]mockapi.MatchCondition, 
 			valueHint = tr("正则表达式")
 		}
 		value := core.NewSignal(cx, item.Value)
-		nodes = append(nodes, row(grow(fieldWithID(cx, &item.Key, hint, false, "condition-key-"+suffix)),
-			w.picker(item.Operator, "equals not_equals contains not_contains exists not_exists regex", func(op string) { item.Operator = op }),
-			grow(ui.Input{TestID: "condition-value-" + suffix, Placeholder: valueHint, Disabled: func() bool { return noValue(item.Operator) }, Value: value.Get, OnChange: func(v string) { item.Value = v; value.Set(v) }}),
-			ui.IconButton{TestID: "condition-remove-" + suffix, Icon: lucide.Trash, Label: tr("删除"), Size: 24, OnPress: func() { *group = slices.Delete(*group, i, i+1); w.redrawDetail() }}))
+		rows = append(rows, []node{fieldWithID(cx, &item.Key, hint, false, "condition-key-"+suffix),
+			w.picker(item.Operator, "equals not_equals contains not_contains exists not_exists regex", 184, func(op string) { item.Operator = op }),
+			ui.Input{TestID: "condition-value-" + suffix, Placeholder: valueHint, Disabled: func() bool { return noValue(item.Operator) }, Value: value.Get, OnChange: func(v string) { item.Value = v; value.Set(v) }},
+			ui.IconButton{TestID: "condition-remove-" + suffix, Icon: lucide.Trash, Label: tr("删除"), Size: 24, OnPress: func() { *group = slices.Delete(*group, i, i+1); w.redrawDetail() }}})
 	}
-	return nodes
+	return append(nodes, formTable("condition-table", "匹配条件", []tableColumn{{"名称", 0}, {"操作符", 184}, {"匹配值", 0}, {"", 24}}, rows))
 }
 
 func (w *workspace) folderPicker(endpoint, current string, set func(string)) node {
@@ -197,7 +199,7 @@ func (w *workspace) folderPicker(endpoint, current string, set func(string)) nod
 	if !found {
 		options = append(options, ui.Option[string]{Label: current, Value: current})
 	}
-	return ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), Options: options, Value: func() string { return current }, OnChange: func(id string) { set(id); w.redraw() }}
+	return ui.Select[string]{Placement: core.PlaceBottom, Style: selectStyle(280), Options: options, Value: func() string { return current }, OnChange: func(id string) { set(id); w.redrawDetail() }}
 }
 
 func (w *workspace) editVariant(path string, o object) {
@@ -237,7 +239,7 @@ func (w *workspace) editVariant(path string, o object) {
 			}}
 			nodes = append(nodes, row(back, mockMethodMark(str(parent, "method")), grow(core.Text{Content: str(parent, "path") + " · " + str(parent, "name"), Selectable: core.SelectableOn, MaxLines: 2})))
 		}
-		nodes = append(nodes, row(grow(fieldWithID(cx, &f.Name, tr("响应名称"), false, "variant-name")), label(tr("启用")), ui.Switch{TestID: "variant-enabled", Label: tr("启用"), Checked: func() bool { return f.Enabled }, OnChange: func(enabled bool) { f.Enabled = enabled; w.redraw() }}))
+		nodes = append(nodes, row(grow(fieldWithID(cx, &f.Name, tr("响应名称"), false, "variant-name")), label(tr("启用")), ui.Switch{TestID: "variant-enabled", Label: tr("启用"), Checked: func() bool { return f.Enabled }, OnChange: func(enabled bool) { f.Enabled = enabled; w.redrawDetail() }}))
 		conditionTab := func(name string, count int) ui.Option[string] {
 			title := tr(name)
 			if count > 0 {
@@ -252,42 +254,45 @@ func (w *workspace) editVariant(path string, o object) {
 			conditionTab("请求头", len(f.Headers)),
 			conditionTab("请求体", len(f.Body)),
 		}
-		nodes = append(nodes, ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("响应规则编辑器"), Options: tabs, Value: func() string { return f.section }, OnChange: func(name string) { f.section = name; w.redraw() }})
+		nodes = append(nodes, ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("响应规则编辑器"), Options: tabs, Value: func() string { return f.section }, OnChange: func(name string) { f.section = name; w.redrawDetail() }})
 		switch f.section {
 		case "查询":
 			nodes = append(nodes, w.conditions(cx, &f.Query, tr("查询参数名"))...)
 		case "请求头":
 			nodes = append(nodes, w.conditions(cx, &f.Headers, tr("请求头名称"))...)
 		case "请求体":
-			nodes = append(nodes, w.picker(f.BodyFormat, "json xml", func(v string) { f.BodyFormat = v }))
+			nodes = append(nodes, w.picker(f.BodyFormat, "json xml", 104, func(v string) { f.BodyFormat = v }))
 			hint := "$.user.id"
 			if f.BodyFormat == "xml" {
 				hint = "order.id"
 			}
 			nodes = append(nodes, w.conditions(cx, &f.Body, hint)...)
 		case "响应头":
+			var rows [][]node
 			for i := range f.rows {
 				h := &f.rows[i]
-				nodes = append(nodes, row(grow(field(cx, &h.key, tr("响应头名称"), false)), grow(field(cx, &h.value, tr("值"), false)), btn(tr("删除"), func() { f.rows = slices.Delete(f.rows, i, i+1); w.redraw() })))
+				rows = append(rows, []node{field(cx, &h.key, tr("响应头名称"), false), field(cx, &h.value, tr("值"), false), ui.IconButton{Icon: lucide.Trash, Size: 24, Label: tr("删除"), OnPress: func() { f.rows = slices.Delete(f.rows, i, i+1); w.redrawDetail() }}})
 			}
-			nodes = append(nodes, row(btn(tr("添加响应头"), func() { f.rows = append(f.rows, headerRow{}); w.redraw() })))
+			nodes = append(nodes, formTable("variant-headers", "响应头", []tableColumn{{"名称", 0}, {"值", 0}, {"", 24}}, rows))
+			nodes = append(nodes, row(btn(tr("添加响应头"), func() { f.rows = append(f.rows, headerRow{}); w.redrawDetail() })))
 		default:
 			folder := ""
 			if f.FolderID != nil {
 				folder = *f.FolderID
 			}
-			nodes = append(nodes, row(label(tr("响应目录")), grow(w.folderPicker(endpoint, folder, func(id string) {
+			nodes = append(nodes, row(label(tr("响应目录")), w.folderPicker(endpoint, folder, func(id string) {
 				if id == "" {
 					f.FolderID = nil
 				} else {
 					f.FolderID = &id
 				}
-			}))))
-			nodes = append(nodes, row(label(tr("状态码")), grow(field(cx, &f.status, "200", false)), grow(w.picker(f.ResponseType, "json xml text file empty", func(t string) {
+			})))
+			nodes = append(nodes, row(label(tr("状态码")), grow(field(cx, &f.status, "200", false)), w.picker(f.ResponseType, "json xml text file empty", 112, func(t string) {
 				f.bodies[f.ResponseType] = f.ResponseBody
+				f.showTable = false
 				f.ResponseType = t
 				f.ResponseBody = f.bodies[t]
-			}))))
+			})))
 			nodes = append(nodes, row(label(tr("自动 Content-Type")), grow(label(variantContentType(f)))))
 			switch f.ResponseType {
 			case "file":
@@ -302,7 +307,7 @@ func (w *workspace) editVariant(path string, o object) {
 							w.message.Set(e.Error())
 							return
 						}
-						w.redraw()
+						w.redrawDetail()
 					})
 				}))
 			case "empty":
@@ -310,6 +315,20 @@ func (w *workspace) editVariant(path string, o object) {
 			default:
 				nodes = append(nodes, core.Text{Content: tr("请求模板使用双花括号引用请求内容，例如 {{request.body.$.user.id(json)}}、{{request.body.user.id(xml)}} 和 {{request.header.X-Token}}。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
 				if f.ResponseType == "json" || f.ResponseType == "xml" {
+					if f.ResponseType == "json" {
+						if f.showTable {
+							nodes = append(nodes, row(btn(tr("代码"), func() { f.showTable = false; w.redrawDetail() })), responseBodyTable(bodyFields(f.ResponseBody)))
+							break
+						}
+						nodes = append(nodes, row(btn(tr("表格"), func() {
+							if len(bodyFields(f.ResponseBody)) == 0 {
+								w.message.Set(tr("当前内容无法以表格显示"))
+								return
+							}
+							f.showTable = true
+							w.redrawDetail()
+						})))
+					}
 					editor := codeEditorRange(&f.ResponseBody, tr("响应内容"), f.ResponseType, "response-body-editor", 5, 10)
 					nodes = append(nodes, editorWithFormat(editor, w.formatButton(f.ResponseType, &f.ResponseBody)))
 				} else {
@@ -317,7 +336,7 @@ func (w *workspace) editVariant(path string, o object) {
 				}
 			}
 		}
-		return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{scroll(nodes...), stack(row(primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)))}}
+		return scroll(append(nodes, row(primaryBtn(tr("保存"), submit)))...)
 	}
 	w.redrawDetail()
 }
