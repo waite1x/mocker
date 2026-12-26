@@ -31,6 +31,14 @@ func TestHeaderSuggestions(t *testing.T) {
 	if c.Headers[1].Key != "X-Custom" {
 		t.Fatalf("custom values should stay editable: %#v", c.Headers)
 	}
+	a.Press("id:http-pair-enabled-h")
+	if c.Headers[0].Enabled || c.Headers[0].Value != "application/json" {
+		t.Fatal(c.Headers)
+	}
+	a.Press("id:http-pair-remove-h2")
+	if len(c.Headers) != 1 || c.Headers[0].Key != "Accept" {
+		t.Fatal(c.Headers)
+	}
 }
 
 func TestFileTypeTransition(t *testing.T) {

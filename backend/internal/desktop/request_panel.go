@@ -76,12 +76,29 @@ func (w *workspace) requestLibraryPanel(cx *core.Scope) node {
 
 func (w *workspace) requestWorkspace(cx *core.Scope, pane, editor node) node {
 	axis := base.Horizontal
+	minLibrary := core.Points(256)
+	collapsed := cx.Env().Window().Width < 860 && !w.compactLibraryOpen
+	if cx.Env().Window().Width < 860 {
+		toggle := ui.IconButton{TestID: "library-toggle", Icon: lucide.Folder, Label: tr("请求集合") + " / " + tr("发送历史"), OnPress: func() { w.compactLibraryOpen = !w.compactLibraryOpen; w.redraw() }}
+		children := []node{toggle}
+		if collapsed {
+			minLibrary = 40
+		} else {
+			children = append(children, pane)
+		}
+		pane = core.View{Style: ui.FillRest, Children: children}
+	}
 	return ui.ResizablePanelGroup{TestID: "http-request-split", Axis: axis, HandleLabel: tr("调整请求库与编辑器分隔线"), Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pct(100), MinHeight: core.Pt(0)}, OnResize: func(sizes []core.Points) {
-		if len(sizes) > 0 {
+		if len(sizes) > 0 && !collapsed {
 			w.httpPanelWidth = sizes[0]
 		}
 	}, Panels: []base.ResizablePanel{
-		{TestID: "http-request-library-panel", Size: func() core.Points { return w.httpPanelWidth }, MinSize: 256, Children: []node{pane}},
+		{TestID: "http-request-library-panel", Size: func() core.Points {
+			if collapsed {
+				return minLibrary
+			}
+			return w.httpPanelWidth
+		}, MinSize: minLibrary, Children: []node{pane}},
 		{TestID: "http-request-editor-panel", MinSize: 600, Children: []node{editor}},
 	}}
 }
@@ -90,7 +107,7 @@ func (w *workspace) httpPanelContent(cx *core.Scope) node {
 	if w.httpPanel == "history" {
 		return scroll(w.httpHistoryPanel(cx)...)
 	}
-	return scroll(w.library(cx)...)
+	return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), Gap: 8, Padding: core.All(10)}, Children: w.library(cx)}
 }
 
 func (w *workspace) httpHistoryPanel(cx *core.Scope) []node {
@@ -120,9 +137,10 @@ func (w *workspace) httpHistoryPanel(cx *core.Scope) []node {
 				{Value: "all", Label: tr("全部状态")}, {Value: "2xx", Label: "2xx"}, {Value: "3xx", Label: "3xx"}, {Value: "4xx", Label: "4xx"}, {Value: "5xx", Label: "5xx"},
 			}, OnChange: func(value string) { setFilter(func() { f.status = value }) }}),
 		),
-		ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "http-history-time", Value: func() string { w.tick.Get(); return f.period }, Options: []ui.Option[string]{
+		row(grow(ui.Select[string]{Placement: core.PlaceBottom, Style: autoSelectStyle(), TestID: "http-history-time", Value: func() string { w.tick.Get(); return f.period }, Options: []ui.Option[string]{
 			{Value: "all", Label: tr("全部时间")}, {Value: "hour", Label: tr("最近一小时")}, {Value: "today", Label: tr("今天")}, {Value: "week", Label: tr("最近七天")}, {Value: "month", Label: tr("最近三十天")},
-		}, OnChange: func(value string) { setFilter(func() { f.period = value }) }},
+		}, OnChange: func(value string) { setFilter(func() { f.period = value }) }}),
+			ui.Button{TestID: "http-history-reset", Variant: ui.ButtonGhost, Text: tr("重置"), Disabled: func() bool { return *f == defaultHistoryFilter() }, OnPress: func() { setFilter(func() { *f = defaultHistoryFilter() }) }}),
 	}
 	filtered := make([]historyEntry, 0, len(raw))
 	now := time.Now()

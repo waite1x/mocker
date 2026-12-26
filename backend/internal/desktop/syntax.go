@@ -130,16 +130,21 @@ func syntaxSpans(value string, dark bool) []core.Span {
 }
 
 func codeBlock(cx *core.Scope, id, value string, height core.Points) node {
+	return codeBlockLayout(cx, id, value, core.Style{Height: core.Pt(height)})
+}
+
+func codeBlockLayout(cx *core.Scope, id, value string, layout core.Style) node {
 	style := core.Style{FontFamily: "monospace", FontSize: 12, LineHeight: 18}
 	if len(value) <= 256<<10 {
 		if spans := syntaxSpans(value, cx.Env().Dark()); len(spans) > 0 {
 			style.Padding = core.All(10)
-			return core.Scroll{Style: core.Style{Height: core.Pt(height), Background: cx.Palette().Surface}, Children: []node{
+			layout.Background = cx.Palette().Surface
+			return core.Scroll{TestID: id + "-scroll", Style: layout, Children: []node{
 				core.Text{TestID: id, Selectable: core.SelectableOn, Style: style, Spans: spans},
 			}}
 		}
 	}
-	style.Height = core.Pt(height)
+	style = style.Merge(layout)
 	return ui.Input{TestID: id, Multiline: true, Readonly: true, Value: func() string { return value }, Style: style}
 }
 

@@ -22,6 +22,9 @@ func TestResponseModes(t *testing.T) {
 	a.Find("id:http-request-response-split")
 	requestPane := a.Find("id:http-request-form-panel").Bounds()
 	responsePane := a.Find("id:http-response-panel").Bounds()
+	if height := a.Find("id:response-content-scroll").Bounds().Size.Height; height < responsePane.Size.Height-215 {
+		t.Fatalf("response viewport height %v does not fill panel %v", height, responsePane.Size.Height)
+	}
 	if requestPane.Origin.X+requestPane.Size.Width > responsePane.Origin.X || responsePane.Origin.X+responsePane.Size.Width > 1280 {
 		t.Fatalf("request and response panes are not side by side: request=%#v response=%#v", requestPane, responsePane)
 	}
@@ -33,6 +36,9 @@ func TestResponseModes(t *testing.T) {
 		t.Fatal(c.responseText())
 	}
 	a.Press("role:tab 响应头")
+	a.Press("role:button 复制响应头")
+	a.Find("text:响应头已复制")
+	a.Find("role:button 保存响应头")
 	if !strings.Contains(c.responseText(), "application/problem+json") {
 		t.Fatal(c.responseText())
 	}
@@ -50,6 +56,24 @@ func TestEmptyResponsePane(t *testing.T) {
 	}, nsgotest.Size(1280, 960))
 	a.Find("id:http-response-empty")
 	a.Find("text:发送请求后，在此查看响应。")
+}
+
+func TestPlainResponseFillsPanel(t *testing.T) {
+	c := &composer{draft: newTab().Request, section: "正文"}
+	c.showResponse(&mockapi.HTTPResponse{Status: 200, Body: "plain text", FinalURL: "https://example.org/"})
+	w := workspace{page: "client", active: c, tabs: []*composer{c}}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1120, 840))
+	panel := a.Find("id:http-response-panel").Bounds()
+	body := a.Find("id:response-content").Bounds()
+	if body.Size.Height < panel.Size.Height-210 || body.Origin.Y+body.Size.Height > panel.Origin.Y+panel.Size.Height {
+		t.Fatalf("plain text viewport %#v outside expected area in %#v", body, panel)
+	}
+	a.Find("text:https://example.org/")
 }
 
 func TestFormatResponseSize(t *testing.T) {

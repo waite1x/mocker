@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -10,7 +11,9 @@ import (
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/waite1x/mocker/internal/mockapi"
 )
 
 func (w *workspace) closeDetail() { w.detail = nil; w.redraw() }
@@ -70,7 +73,7 @@ func (w *workspace) treeMutationSelection(method, path string, result object) (s
 	if len(parts) == 4 && parts[0] == "endpoints" && parts[2] == "variants" {
 		endpointKey := "endpoint:" + parts[1]
 		selected, ok := find(selectedKind, selectedID)
-		if cursor == endpointKey || cursor == "variant:"+parts[3] {
+		if cursor == "variant:"+parts[3] {
 			return endpointKey, true
 		}
 		if ok && selected.kind == "variant" && selected.owner == parts[1] {
@@ -117,22 +120,15 @@ func (w *workspace) save(method, path string, v any) {
 			w.refresh()
 			return
 		}
-		if method == "POST" && path == "/projects" {
-			if p, ok := result["data"].(object); ok {
-				w.api("PUT", "/settings/active-project", object{"value": p["id"]}, func(object) { w.selectProject(str(p, "id"), str(p, "name")); w.closeDetail(); w.refresh() })
-				return
-			}
+		if w.page == "tree" && method == "DELETE" && strings.Contains(path, "/variants/") && strings.HasPrefix(w.treeDetailKey, "endpoint:") {
+			w.refresh()
+			return
 		}
 		if method == "DELETE" && path == w.base()+"/requests" {
 			w.number = 1
 		}
 		if method == "DELETE" && path == w.base() {
 			w.selectProject("", "")
-		}
-		if method == "PUT" && path == w.base() {
-			if o, ok := v.(object); ok {
-				w.name = str(o, "name")
-			}
 		}
 		w.closeDetail()
 		w.refresh()
@@ -215,6 +211,39 @@ func (w *workspace) documentWithFileName(title, text string, save func(string, s
 	w.redraw()
 }
 
+func (w *workspace) saveProjectName(method, path, name string) {
+	server := w.server
+	var ctx context.Context
+	w.cx.Run(func() { ctx = w.cx.Context() })
+	w.nameDialogBusy.Set(true)
+	w.nameDialogError.Set("")
+	go func() {
+		result, err := call(ctx, server, method, path, object{"name": name})
+		w.cx.Post(func() {
+			w.nameDialogBusy.Set(false)
+			if err != nil {
+				w.nameDialogError.Set(err.Error())
+				return
+			}
+			project, _ := result["data"].(object)
+			id := str(project, "id")
+			if id == "" {
+				w.nameDialogError.Set(tr("无效项目列表"))
+				return
+			}
+			w.nameDialogOpen.Set(false)
+			if w.server != server || w.page != "projects" {
+				return
+			}
+			if method == "POST" {
+				w.api("PUT", "/settings/active-project", object{"value": id}, func(object) { w.selectProject(id, str(project, "name")); w.refresh() })
+			} else {
+				w.refresh()
+			}
+		})
+	}()
+}
+
 func (w *workspace) edit(kind, path string, o object) {
 	if kind == "响应" {
 		w.editVariant(path, o)
@@ -227,161 +256,107 @@ func (w *workspace) edit(kind, path string, o object) {
 		} else {
 			title = "重命名"
 		}
-		w.namePrompt(tr(title), str(o, "name"), func(name string) {
-			if kind == "项目" {
-				for _, project := range w.projects {
-					if str(project, "id") != str(o, "id") && strings.EqualFold(strings.TrimSpace(str(project, "name")), name) {
-						w.message.Set(tr("项目名称已存在"))
-						return
-					}
-				}
-			}
+		w.namePrompt(title, str(o, "name"), func(name string) {
 			method := "POST"
 			if o["id"] != nil {
 				method = "PUT"
 			}
+			if kind == "项目" {
+				w.saveProjectName(method, path, name)
+				return
+			}
 			w.save(method, path, object{"name": name})
 		})
+		if kind == "项目" {
+			w.nameDialogValidate = func(name string) string {
+				for _, project := range w.projects {
+					if str(project, "id") != str(o, "id") && strings.EqualFold(strings.TrimSpace(str(project, "name")), name) {
+						return tr("项目名称已存在")
+					}
+				}
+				return ""
+			}
+		}
 		return
 	}
-	fields := map[string]string{"项目": "name", "目录": "name", "接口": "name method path description folderId enabled"}
-	names := strings.Fields(fields[kind])
-	values := map[string]*string{}
-	for _, k := range names {
-		s := str(o, k)
+	if kind == "接口" {
+		w.editEndpoint(path, o)
+	}
+}
 
-		values[k] = &s
+func (w *workspace) editEndpoint(path string, o object) {
+	input := mockapi.EndpointInput{
+		Name: str(o, "name"), Path: str(o, "path"), Method: str(o, "method"), Description: str(o, "description"), Enabled: o["enabled"] != false,
 	}
-	method := "POST"
-	if o["id"] != nil {
-		method = "PUT"
-	}
-	if kind == "接口" && method == "POST" {
-		defaults := map[string]string{"name": tr("新建接口"), "method": "GET", "path": "/example", "enabled": "true"}
-		for key, value := range defaults {
-			if values[key] != nil && *values[key] == "" {
-				*values[key] = value
-			}
+	folder := str(o, "folderId")
+	method, title := "PUT", "接口详情"
+	if o["id"] == nil {
+		method, title = "POST", "新建接口"
+		if input.Name == "" {
+			input.Name = tr("新建接口")
+		}
+		if input.Method == "" {
+			input.Method = "GET"
+		}
+		if input.Path == "" {
+			input.Path = "/example"
 		}
 	}
 	submit := func() {
-		if kind == "项目" {
-			name := strings.TrimSpace(*values["name"])
-			if name == "" {
-				w.message.Set(tr("请输入项目名称"))
-				return
-			}
-			if len([]rune(name)) > 100 {
-				w.message.Set(tr("名称最多 100 个字符"))
-				return
-			}
-			for _, project := range w.projects {
-				if str(project, "id") != str(o, "id") && strings.EqualFold(strings.TrimSpace(str(project, "name")), name) {
-					w.message.Set(tr("项目名称已存在"))
-					return
-				}
-			}
+		v := input
+		if folder != "" {
+			v.FolderID = &folder
 		}
-		if kind == "接口" {
-			name := strings.TrimSpace(*values["name"])
-			path := strings.TrimSpace(*values["path"])
-			if name == "" || path == "" {
-				w.message.Set(tr("接口名称和路由路径不能为空"))
-				return
-			}
-			if len([]rune(name)) > 100 || len([]rune(*values["description"])) > 500 {
-				w.message.Set(tr("接口名称最多 100 个字符，说明最多 500 个字符"))
-				return
-			}
-			if len([]rune(path)) > 500 || !strings.HasPrefix(path, "/") || strings.ContainsAny(path, "?#") {
-				w.message.Set(tr("路由路径必须以 / 开头，不能包含查询参数或片段，且最多 500 个字符"))
-				return
-			}
-			for strings.Contains(path, "//") {
-				path = strings.ReplaceAll(path, "//", "/")
-			}
-			if len(path) > 1 {
-				path = strings.TrimRight(path, "/")
-			}
-			*values["name"] = name
-			*values["path"] = path
+		if strings.TrimSpace(v.Name) == "" || strings.TrimSpace(v.Path) == "" {
+			w.message.Set(tr("接口名称和路由路径不能为空"))
+			return
 		}
-		input := object{}
-		for _, k := range names {
-			s := *values[k]
-			input[k] = s
-			if strings.HasSuffix(k, "Id") && s == "" {
-				input[k] = nil
-			}
-			if k == "enabled" {
-				if !json.Valid([]byte(s)) {
-					w.message.Set(k + tr(" 格式错误"))
-					return
-				}
-				input[k] = json.RawMessage(s)
-			}
+		if len([]rune(strings.TrimSpace(v.Name))) > 100 || len([]rune(v.Description)) > 500 {
+			w.message.Set(tr("接口名称最多 100 个字符，说明最多 500 个字符"))
+			return
 		}
-		w.save(method, path, input)
+		if err := v.Validate(); err != nil {
+			w.message.Set(tr("路由路径必须以 / 开头，不能包含查询参数或片段，且最多 500 个字符"))
+			return
+		}
+		input.Name, input.Path = v.Name, v.Path
+		w.save(method, path, v)
 	}
 	w.detail = func(cx *core.Scope) node {
 		cx.OnKey("mod+s", submit)
-		save, cancel := primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)
-		title := kind
-		if kind == "接口" && method == "PUT" {
-			title = "接口详情"
+		header := stack(row(grow(label(tr(title))), primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)))
+		enabled := ui.Switch{TestID: "endpoint-enabled", Label: tr("启用"), Checked: func() bool { return input.Enabled }, OnChange: func(enabled bool) {
+			if method == "POST" {
+				input.Enabled = enabled
+				w.redrawDetail()
+				return
+			}
+			w.api("PATCH", path+"/toggle", object{"enabled": enabled}, func(object) {
+				input.Enabled = enabled
+				o["enabled"] = enabled
+				tree, _ := w.data["data"].(object)
+				if item := lookup(list(tree["endpoints"]), str(o, "id")); item != nil {
+					item["enabled"] = enabled
+				}
+				if enabled {
+					w.message.Set(tr("接口已启用"))
+				} else {
+					w.message.Set(tr("接口已停用"))
+				}
+			})
+		}}
+		nodes := []node{
+			row(label(tr("名称")), grow(fieldWithID(cx, &input.Name, tr("接口名称"), false, "mock-endpoint-name-input")), label(tr("启用")), enabled),
+			label(tr("路由路径")),
+			row(choice(cx, &input.Method, "ANY "+methods), grow(fieldWithID(cx, &input.Path, "/api/users/:id", false, "mock-endpoint-path-input"))),
+			core.Text{Content: tr("支持 :id、* 单段通配符和 ** 多段通配符。路径尾部斜线会自动忽略。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})},
+			row(label(tr("所属目录")), grow(w.folderPicker("", folder, func(id string) { folder = id }))),
+			label(tr("说明")), textInput(cx, &input.Description, tr("用途或联调说明"), "mock-endpoint-description", 62),
 		}
-		nodes := []node{label(tr(title))}
-		if kind != "接口" {
-			nodes[0] = row(nodes[0], save, cancel)
+		if method == "PUT" && w.page == "tree" {
+			nodes = append(nodes, w.endpointResponses(o)...)
 		}
-		for _, k := range names {
-			title := map[string]string{"name": tr("名称"), "method": tr("HTTP 方法"), "path": tr("路由路径"), "description": tr("说明"), "folderId": tr("目录 ID"), "enabled": tr("启用"), "parentId": tr("上级目录 ID"), "parentEndpointId": tr("所属接口 ID")}[k]
-			options := map[string]string{"enabled": "true false", "method": "ANY " + methods}[k]
-			hint := map[string]string{"name": tr("接口名称"), "path": "/api/users/:id", "description": tr("用途或联调说明")}[k]
-			fieldID := ""
-			if kind == "接口" {
-				fieldID = map[string]string{"name": "mock-endpoint-name-input", "path": "mock-endpoint-path-input"}[k]
-			}
-			var control node
-			if k == "description" {
-				control = textInput(cx, values[k], hint, fieldID, 72)
-			} else {
-				control = fieldWithID(cx, values[k], hint, false, fieldID)
-			}
-			if options != "" {
-				control = choice(cx, values[k], options)
-			}
-			if k == "enabled" {
-				control = ui.Switch{TestID: "endpoint-enabled", Label: tr("启用"), Checked: func() bool { return *values[k] == "true" }, OnChange: func(enabled bool) {
-					if method != "PUT" {
-						*values[k] = fmt.Sprint(enabled)
-						w.redraw()
-						return
-					}
-					w.api("PATCH", path+"/toggle", object{"enabled": enabled}, func(object) {
-						*values[k] = fmt.Sprint(enabled)
-						o["enabled"] = enabled
-						w.message.Set(tr("接口已启用"))
-						if !enabled {
-							w.message.Set(tr("接口已停用"))
-						}
-						w.redraw()
-					})
-				}}
-			}
-			if k == "folderId" {
-				title = tr("所属目录")
-				control = w.folderPicker("", *values[k], func(id string) { *values[k] = id })
-			}
-			nodes = append(nodes, label(title), control)
-			if kind == "接口" && k == "path" {
-				nodes = append(nodes, core.Text{Content: tr("支持 :id、* 单段通配符和 ** 多段通配符。路径尾部斜线会自动忽略。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
-			}
-		}
-		if kind == "接口" {
-			nodes = append(nodes, row(save, cancel))
-		}
-		return scroll(nodes...)
+		return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{header, scroll(nodes...)}}
 	}
 	w.redrawDetail()
 }
@@ -406,6 +381,36 @@ func (w *workspace) loadEditor(kind, p string) {
 	})
 }
 
+func (w *workspace) projectPage(cx *core.Scope, projects []object) node {
+	create := ui.Button{TestID: "project-create", Icon: lucide.Plus, Text: tr("新建项目"), OnPress: func() { w.edit("项目", "/projects", object{}) }}
+	column := func(text string) node {
+		return core.Text{Content: tr(text), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
+	}
+	columns := func(name, id, actions node) node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(6, 12), CornerRadius: ui.RadiusControl, Hover: &core.Style{Background: core.ColorSurfaceHover}},
+			Children: []node{grow(name), grow(id), core.View{Style: core.Style{Width: core.Pt(76)}, Children: []node{actions}}}}
+	}
+	header := stack(row(grow(label(tr("项目"))), create), columns(column("项目名称"), column("项目 ID"), core.View{}))
+	rows := make([]node, 0, len(projects))
+	for _, project := range projects {
+		id, name := str(project, "id"), str(project, "name")
+		path := "/projects/" + url.PathEscape(id)
+		nameCell := []node{grow(base.Button{TestID: "project-open-" + id, Label: name, OnPress: func(core.PressEvent) { w.activate(id, name) }, Children: []node{core.Text{Content: name, MaxLines: 2}}})}
+		if id == w.project {
+			nameCell = append(nameCell, ui.Badge{Variant: ui.BadgeAccent, Text: tr("当前项目")})
+		}
+		idCell := row(grow(core.Text{Content: id, Selectable: core.SelectableOn, Style: core.Style{FontFamily: "monospace", FontSize: 12}}), ui.IconButton{TestID: "project-copy-" + id, Icon: lucide.Copy, Label: tr("复制项目 ID") + " " + name, OnPress: func() { cx.SetClipboard(id); w.message.Set(tr("项目 ID 已复制")) }})
+		delLabel := tr("删除") + " " + name
+		if len(projects) == 1 {
+			delLabel = tr("至少保留一个项目")
+		}
+		actions := row(ui.IconButton{TestID: "project-edit-" + id, Icon: lucide.Pencil, Label: tr("重命名") + " " + name, OnPress: func() { w.edit("项目", path, project) }},
+			ui.IconButton{TestID: "project-delete-" + id, Icon: lucide.Trash, Label: delLabel, Disabled: func() bool { return len(projects) <= 1 }, OnPress: func() { w.remove(path, name) }})
+		rows = append(rows, columns(row(nameCell...), idCell, actions))
+	}
+	return core.View{TestID: "project-page", Style: core.Style{Direction: core.Column, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []node{header, scroll(rows...)}}
+}
+
 func (w *workspace) content(cx *core.Scope) node {
 	if w.page == "help" {
 		return w.guide(cx)
@@ -427,8 +432,7 @@ func (w *workspace) content(cx *core.Scope) node {
 	items := list(w.data["data"])
 	switch w.page {
 	case "projects":
-		path = "/projects"
-		nodes = append(nodes, btn(tr("新建项目"), func() { w.edit("项目", path, object{}) }))
+		return w.projectPage(cx, items)
 	case "tree":
 		nodes = w.tree(cx)
 	case "dashboard":
@@ -445,36 +449,30 @@ func (w *workspace) content(cx *core.Scope) node {
 	case "history":
 		nodes = w.historyView(cx)
 	case "environments":
-		nodes = w.environmentPage()
+		return w.environmentPage(cx)
 	case "http-data":
 		nodes = w.library(cx)
-	case "endpoints", "requests":
+	case "requests":
+		return w.logPage(cx)
+	case "endpoints":
 		nodes = append(nodes, w.filterControls(cx))
-		if w.page == "requests" {
-			items = list(w.data["logs"])
-			if len(items) == 0 {
-				nodes = append(nodes, label(tr("没有请求记录")))
+		nodes = append(nodes, row(btn(tr("新建接口"), func() { w.edit("接口", path, object{"enabled": true, "method": "GET", "path": "/example"}) }), btn(tr("批量删除"), func() {
+			var ids []string
+			for _, item := range items {
+				if id := str(item, "id"); w.selected[id] {
+					ids = append(ids, id)
+				}
 			}
-			nodes = append(nodes, w.pages())
-		} else {
-			nodes = append(nodes, row(btn(tr("新建接口"), func() { w.edit("接口", path, object{"enabled": true, "method": "GET", "path": "/example"}) }), btn(tr("批量删除"), func() {
-				var ids []string
-				for _, item := range items {
-					if id := str(item, "id"); w.selected[id] {
-						ids = append(ids, id)
-					}
-				}
-				if len(ids) == 0 {
-					w.message.Set(tr("请先选择接口"))
-					return
-				}
-				w.confirmPrompt(fmt.Sprintf(tr("确认删除选中的 %d 个接口及其响应？"), len(ids)), func() { w.save("POST", path+"/bulk", object{"ids": ids}) })
-			}), btn(tr("导入"), func() {
-				w.document(tr("导入接口"), "", func(s string) { w.save("POST", path+"/import", json.RawMessage(s)) })
-			}), btn(tr("导出"), func() {
-				w.api("GET", path+"/export", nil, func(o object) { w.document(tr("导出接口"), pretty(o), nil) })
-			})))
-		}
+			if len(ids) == 0 {
+				w.message.Set(tr("请先选择接口"))
+				return
+			}
+			w.confirmPrompt(fmt.Sprintf(tr("确认删除选中的 %d 个接口及其响应？"), len(ids)), func() { w.save("POST", path+"/bulk", object{"ids": ids}) })
+		}), btn(tr("导入"), func() {
+			w.document(tr("导入接口"), "", func(s string) { w.save("POST", path+"/import", json.RawMessage(s)) })
+		}), btn(tr("导出"), func() {
+			w.api("GET", path+"/export", nil, func(o object) { w.document(tr("导出接口"), pretty(o), nil) })
+		})))
 	}
 	if w.page == "tree" {
 		left := scroll(nodes...)
@@ -502,20 +500,12 @@ func (w *workspace) content(cx *core.Scope) node {
 		p := path + "/" + url.PathEscape(id)
 		del := btn(tr("删除"), func() { w.remove(p, name) })
 		switch w.page {
-		case "projects":
-			current := ""
-			if id == w.project {
-				current = tr("当前项目")
-			}
-			nodes = append(nodes, row(grow(btn(name, func() { w.activate(id, name) })), label(current), btn(id, func() { cx.SetClipboard(id); w.message.Set(tr("项目 ID 已复制")) }), btn(tr("重命名"), func() { w.edit("项目", p, o) }), del))
 		case "endpoints":
 			mark := "□"
 			if w.selected[id] {
 				mark = "☑"
 			}
 			nodes = append(nodes, row(btn(mark, func() { w.selected[id] = !w.selected[id]; w.redraw() }), label(str(o, "method")), grow(btn(name+"    "+str(o, "path"), func() { w.loadEditor("接口", p) })), w.toggle(p, o), btn(tr("复制地址"), func() { w.mockAddress(str(o, "path")) }), btn(tr("复制"), func() { w.copyMock(p, o, items) }), del))
-		case "requests":
-			nodes = append(nodes, w.logRow(o))
 		}
 	}
 	if w.detail == nil {

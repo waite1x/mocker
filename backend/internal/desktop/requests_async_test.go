@@ -15,6 +15,66 @@ import (
 	"github.com/waite1x/mocker/internal/mockapi"
 )
 
+func TestAddressBarSendAndCancel(t *testing.T) {
+	started := make(chan string, 2)
+	cancelled := make(chan struct{}, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		var input mockapi.HTTPRequest
+		if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+			t.Error(err)
+			return
+		}
+		started <- input.URL
+		select {
+		case <-r.Context().Done():
+			cancelled <- struct{}{}
+		case <-time.After(3 * time.Second):
+			t.Error("request was not cancelled")
+		}
+	}))
+	defer srv.Close()
+	c := &composer{id: "tab", draft: newTab().Request, section: "正文"}
+	w := workspace{page: "client", active: c, tabs: []*composer{c}, local: srv.URL, server: srv.URL}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 820))
+	a.Type("id:http-url", "https://example.org/users/{id}?limit=5")
+	a.Press("role:tab 参数")
+	a.Find("role:tab 参数 (2)")
+	if c.URL != "https://example.org/users/{id}" || len(c.Params) != 1 || len(c.PathParams) != 1 {
+		t.Fatal(c.draft)
+	}
+	a.Press("id:http-pair-enabled-" + c.Params[0].ID)
+	a.Find("role:tab 参数 (1)")
+	a.Press("role:button 添加参数")
+	a.Find("role:tab 参数 (1)")
+	a.Type("id:http-pair-key-"+c.Params[1].ID, "new")
+	a.Find("role:tab 参数 (2)")
+	for i := range 2 {
+		a.Clear("id:http-url")
+		a.Type("id:http-url", "https://example.org/orders?sort=asc")
+		if i == 0 {
+			a.Key("enter")
+		} else {
+			a.Press("id:http-send")
+		}
+		a.WaitUntil(2*time.Second, func() bool { return len(started) > 0 })
+		if address := <-started; !strings.Contains(address, "sort=asc") || strings.Contains(address, "limit=") {
+			t.Fatal(address)
+		}
+		a.Press("id:http-stop")
+		a.WaitUntil(time.Second, func() bool { return len(cancelled) > 0 })
+		<-cancelled
+		a.Find("id:http-send")
+		if c.sending || c.sendError != "" || c.response != nil {
+			t.Fatal("canceled response changed the tab")
+		}
+	}
+}
+
 func TestPersistHistorySerializesConcurrentSends(t *testing.T) {
 	var mu sync.Mutex
 	raw := "[]"

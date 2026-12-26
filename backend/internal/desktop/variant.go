@@ -7,12 +7,14 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/waite1x/mocker/internal/mockapi"
 )
@@ -79,6 +81,9 @@ func (f *variantForm) input() (mockapi.VariantInput, error) {
 	if v.ResponseType == "file" && v.ResponseBody == "" {
 		return v, fmt.Errorf("%s", tr("请选择响应文件"))
 	}
+	v.Query = slices.Clone(v.Query)
+	v.Headers = slices.Clone(v.Headers)
+	v.Body = slices.Clone(v.Body)
 	for _, group := range [][]mockapi.MatchCondition{v.Query, v.Headers, v.Body} {
 		for i := range group {
 			group[i].Key = strings.TrimSpace(group[i].Key)
@@ -151,16 +156,20 @@ func (w *workspace) picker(value, options string, set func(string)) node {
 }
 
 func (w *workspace) conditions(cx *core.Scope, group *[]mockapi.MatchCondition, hint string) []node {
-	nodes := []node{label(tr("所有条件均满足时匹配。留空表示不限。"))}
+	add := ui.Button{TestID: "condition-add", Icon: lucide.Plus, Variant: ui.ButtonOutline, Text: tr("添加条件"), Disabled: func() bool { return len(*group) >= 50 }, OnPress: func() { *group = append(*group, mockapi.MatchCondition{Operator: "equals"}); w.redrawDetail() }}
+	nodes := []node{row(grow(core.Text{Content: tr("所有条件均满足时匹配。留空表示不限。"), Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}), add)}
 	for i := range *group {
 		item := &(*group)[i]
-		nodes = append(nodes, row(grow(field(cx, &item.Key, hint, false)), grow(w.picker(item.Operator, "equals not_equals contains not_contains exists not_exists regex", func(op string) { item.Operator = op })), btn(tr("删除"), func() { *group = slices.Delete(*group, i, i+1); w.redraw() })))
-		if !noValue(item.Operator) {
-			nodes = append(nodes, field(cx, &item.Value, tr("匹配值"), false))
+		suffix := strconv.Itoa(i)
+		valueHint := tr("匹配值")
+		if item.Operator == "regex" {
+			valueHint = tr("正则表达式")
 		}
-	}
-	if len(*group) < 50 {
-		nodes = append(nodes, btn(tr("添加条件"), func() { *group = append(*group, mockapi.MatchCondition{Operator: "equals"}); w.redraw() }))
+		value := core.NewSignal(cx, item.Value)
+		nodes = append(nodes, row(grow(fieldWithID(cx, &item.Key, hint, false, "condition-key-"+suffix)),
+			w.picker(item.Operator, "equals not_equals contains not_contains exists not_exists regex", func(op string) { item.Operator = op }),
+			grow(ui.Input{TestID: "condition-value-" + suffix, Placeholder: valueHint, Disabled: func() bool { return noValue(item.Operator) }, Value: value.Get, OnChange: func(v string) { item.Value = v; value.Set(v) }}),
+			ui.IconButton{TestID: "condition-remove-" + suffix, Icon: lucide.Trash, Label: tr("删除"), Size: 24, OnPress: func() { *group = slices.Delete(*group, i, i+1); w.redrawDetail() }}))
 	}
 	return nodes
 }
@@ -200,6 +209,9 @@ func (w *workspace) editVariant(path string, o object) {
 	method := "POST"
 	base, _, _ := strings.Cut(path, "/variants")
 	endpoint := base[strings.LastIndex(base, "/")+1:]
+	if id, e := url.PathUnescape(endpoint); e == nil {
+		endpoint = id
+	}
 	if o["id"] != nil {
 		method = "PUT"
 	}
@@ -213,7 +225,19 @@ func (w *workspace) editVariant(path string, o object) {
 	}
 	w.detail = func(cx *core.Scope) node {
 		cx.OnKey("mod+s", submit)
-		nodes := []node{row(grow(field(cx, &f.Name, tr("响应名称"), false)), label(tr("启用")), ui.Switch{TestID: "variant-enabled", Label: tr("启用"), Checked: func() bool { return f.Enabled }, OnChange: func(enabled bool) { f.Enabled = enabled; w.redraw() }})}
+		nodes := []node{}
+		tree, _ := w.data["data"].(object)
+		if parent := lookup(list(tree["endpoints"]), endpoint); parent != nil && w.page == "tree" {
+			back := ui.IconButton{TestID: "variant-back", Icon: lucide.ArrowLeft, Label: tr("返回接口"), OnPress: func() {
+				target := mockNode{kind: "endpoint", id: endpoint, owner: endpoint, parent: str(parent, "folderId"), data: parent}
+				w.revealMockNode(tree, target)
+				w.treeDetailKey = ""
+				w.openMockNode(target)
+				w.redraw()
+			}}
+			nodes = append(nodes, row(back, mockMethodMark(str(parent, "method")), grow(core.Text{Content: str(parent, "path") + " · " + str(parent, "name"), Selectable: core.SelectableOn, MaxLines: 2})))
+		}
+		nodes = append(nodes, row(grow(fieldWithID(cx, &f.Name, tr("响应名称"), false, "variant-name")), label(tr("启用")), ui.Switch{TestID: "variant-enabled", Label: tr("启用"), Checked: func() bool { return f.Enabled }, OnChange: func(enabled bool) { f.Enabled = enabled; w.redraw() }}))
 		conditionTab := func(name string, count int) ui.Option[string] {
 			title := tr(name)
 			if count > 0 {
@@ -293,8 +317,7 @@ func (w *workspace) editVariant(path string, o object) {
 				}
 			}
 		}
-		nodes = append(nodes, row(primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)))
-		return scroll(nodes...)
+		return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{scroll(nodes...), stack(row(primaryBtn(tr("保存"), submit), btn(tr("取消"), w.closeDetail)))}}
 	}
 	w.redrawDetail()
 }

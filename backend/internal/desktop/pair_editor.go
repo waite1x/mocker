@@ -7,14 +7,26 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
 func suggestions(cx *core.Scope, p *string, placeholder, testID string, choices func() []string, env environment) node {
+	return suggestionInput(cx, p, placeholder, testID, choices, env, nil)
+}
+
+func suggestionInput(cx *core.Scope, p *string, placeholder, testID string, choices func() []string, env environment, keyChanged func()) node {
 	value := core.NewSignal(cx, *p)
-	change := func(s string) { *p = s; value.Set(s) }
+	change := func(s string) {
+		changed := (*p == "") != (s == "")
+		*p = s
+		value.Set(s)
+		if changed && keyChanged != nil {
+			keyChanged()
+		}
+	}
 	if choices == nil {
-		input := ui.Input{Placeholder: placeholder, Value: value.Get, OnChange: change}
+		input := ui.Input{TestID: testID, Placeholder: placeholder, Value: value.Get, OnChange: change}
 		return withVariableHint(cx, input, p, env)
 	}
 	query := core.NewSignal(cx, "")
@@ -93,11 +105,44 @@ func (c *composer) changeType(p *pair, kind string) {
 	}
 }
 
-func (w *workspace) pairs(cx *core.Scope, c *composer) []node {
-	return w.pairSection(cx, c, c.section)
+func enabledKeys(rows []pair) int {
+	count := 0
+	for _, p := range rows {
+		if p.Enabled && p.Key != "" {
+			count++
+		}
+	}
+	return count
 }
 
-func (w *workspace) pairSection(cx *core.Scope, c *composer, section string) []node {
+func pairControl(child node) node {
+	return core.View{Style: core.Style{Width: core.Pt(24), AlignItems: core.AlignCenter}, Children: []node{child}}
+}
+
+func pairColumns(form, path bool) node {
+	columns := []node{pairControl(core.View{})}
+	for _, name := range []string{"名称", "类型", "值", "说明"} {
+		if name == "类型" && !form {
+			continue
+		}
+		columns = append(columns, grow(core.Text{Content: tr(name), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}))
+	}
+	if !path {
+		columns = append(columns, pairControl(core.View{}))
+	}
+	return row(columns...)
+}
+
+func pairEnabled(prefix string, p *pair, changed func()) node {
+	return pairControl(ui.Checkbox{TestID: prefix + "-enabled-" + p.ID, Label: tr("启用") + " " + p.Key,
+		Checked: func() bool { return p.Enabled }, OnChange: func(checked bool) { p.Enabled = checked; changed() }})
+}
+
+func pairRemove(prefix string, p *pair, remove func()) node {
+	return pairControl(ui.IconButton{TestID: prefix + "-remove-" + p.ID, Icon: lucide.Trash, Size: 22, Label: tr("移除") + " " + p.Key, OnPress: remove})
+}
+
+func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, keyChanged func()) []node {
 	params := map[string]*[]pair{"查询": &c.Params, "路径": &c.PathParams, "请求头": &c.Headers, "表单": &c.FormParams}[section]
 	if params == nil {
 		return nil
@@ -107,23 +152,21 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string) []n
 	var nodes []node
 	if path && len(*params) == 0 {
 		nodes = append(nodes, label(tr("在路径中使用 {id} 添加参数")))
+	} else if len(*params) > 0 {
+		nodes = append(nodes, pairColumns(form, path))
 	}
 	for i := range *params {
 		p := &(*params)[i]
-		state := tr("启用")
-		if p.Enabled {
-			state = tr("停用")
-		}
 		var key node
 		switch {
 		case path:
-			key = label(p.Key)
+			key = ui.Input{Readonly: true, TestID: "http-pair-key-" + p.ID, Value: func() string { return p.Key }}
 		case headers:
-			key = suggestions(cx, &p.Key, tr("名称"), "http-pair-key-"+p.ID, func() []string { return commonHeaders }, c.env)
+			key = suggestionInput(cx, &p.Key, tr("名称"), "http-pair-key-"+p.ID, func() []string { return commonHeaders }, c.env, keyChanged)
 		default:
-			key = withVariableHint(cx, field(cx, &p.Key, tr("名称"), false), &p.Key, c.env)
+			key = suggestionInput(cx, &p.Key, tr("名称"), "http-pair-key-"+p.ID, nil, c.env, keyChanged)
 		}
-		cells := []node{btn(state, func() { p.Enabled = !p.Enabled; w.redraw() }), grow(key)}
+		cells := []node{pairEnabled("http-pair", p, w.redraw), grow(key)}
 		if form {
 			kind := p.ValueType
 			if kind == "" {
@@ -143,10 +186,11 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string) []n
 			if len(c.uploads[p.ID]) != 0 {
 				title = p.FileName
 			}
-			cells = append(cells, grow(btn(title, func() { w.requestFile(cx, c, p) })))
+			file := btn(title, func() { w.requestFile(cx, c, p) })
 			if len(c.uploads[p.ID]) > 0 {
-				cells = append(cells, btn("×", func() { delete(c.uploads, p.ID); p.FileName = ""; p.FileContentType = ""; w.redraw() }))
+				file = row(grow(file), ui.IconButton{Size: 20, Icon: lucide.X, Label: tr("移除") + " " + title, OnPress: func() { delete(c.uploads, p.ID); p.FileName = ""; p.FileContentType = ""; w.redraw() }})
 			}
+			cells = append(cells, grow(file))
 		} else {
 			var choices func() []string
 			if headers || len(vars) > 0 || len(p.Enum) > 0 || p.ValueType == "boolean" {
@@ -168,7 +212,7 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string) []n
 		}
 		cells = append(cells, grow(field(cx, &p.Description, tr("说明"), false)))
 		if !path {
-			cells = append(cells, btn(tr("移除"), func() { delete(c.uploads, p.ID); *params = slices.Delete(*params, i, i+1); w.redraw() }))
+			cells = append(cells, pairRemove("http-pair", p, func() { delete(c.uploads, p.ID); *params = slices.Delete(*params, i, i+1); w.redraw() }))
 		}
 		nodes = append(nodes, row(cells...))
 	}
@@ -185,7 +229,7 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string) []n
 		if form && c.BodyMode == "form-data" {
 			buttons = append(buttons, btn(tr("添加文件"), func() { add(true) }))
 		}
-		nodes = append(nodes, row(buttons...))
+		nodes = append([]node{row(buttons...)}, nodes...)
 	}
 	return nodes
 }

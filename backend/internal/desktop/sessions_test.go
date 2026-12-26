@@ -53,3 +53,19 @@ func TestSaveDraftRetainsMetadata(t *testing.T) {
 		t.Fatal("missing request silently replaced")
 	}
 }
+
+func TestFirstQuickSaveCreatesOneCollection(t *testing.T) {
+	d := newTab().Request
+	first, ref, err := saveDraft("[]", d, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, second, err := saveDraft(first, d, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := decodeLibrary(next)
+	if err != nil || len(groups) != 1 || groups[0]["name"] != tr("请求") || second["collectionId"] != ref["collectionId"] || len(list(groups[0]["requests"])) != 2 {
+		t.Fatal(next, err)
+	}
+}

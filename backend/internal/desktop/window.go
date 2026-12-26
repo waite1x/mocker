@@ -43,12 +43,18 @@ type workspace struct {
 	sendCancels                    map[*composer]context.CancelFunc
 	historyMu                      sync.Mutex
 	local, server, address, config string
+	mockPrefix                     string
 	project, name, page            string
 	treeKnownInitialized           bool
 	httpPanel                      string
 	httpPanelWidth                 core.Points
+	compactLibraryOpen             bool
+	selectedLogID                  string
+	stopLogSearch                  func() bool
 	requestPanelWidth              core.Points
 	mockTreeWidth                  core.Points
+	environmentWidth               core.Points
+	envWrite                       *environmentWrite
 	treeDetailKey                  string
 	treeSelectAfterRefresh         string
 	clientHistoryFilter            historyFilter
@@ -65,11 +71,15 @@ type workspace struct {
 	nameDialogTitle                string
 	nameDialogValue                string
 	nameDialogSave                 func(string)
+	nameDialogValidate             func(string) string
+	nameDialogError                *core.Signal[string]
+	nameDialogBusy                 *core.Signal[bool]
 	confirmDialogOpen              *core.Signal[bool]
 	confirmDialogTitle             string
 	confirmDialogSave              func()
 	treeSelection                  *ui.Selection
 	collectionSelection            *ui.Selection
+	selectedCollectionID           string
 	tabs                           []*composer
 	active                         *composer
 }
@@ -156,6 +166,10 @@ func (w *workspace) stop() {
 }
 
 func (w *workspace) cancelOperation() {
+	if w.stopLogSearch != nil {
+		w.stopLogSearch()
+		w.stopLogSearch = nil
+	}
 	w.seq++
 	w.loadingMockKey = ""
 	if w.cancel != nil {
@@ -209,6 +223,9 @@ func (w *workspace) runOperation(mockKey string, fn func(context.Context) (objec
 }
 
 func (w *workspace) api(method, path string, input any, done func(object)) {
+	if w.afterEnvironmentWrite(func() { w.api(method, path, input, done) }) {
+		return
+	}
 	server := w.server
 	// Editors remain live while HTTP runs. Snapshot slices and maps before leaving the UI goroutine.
 	if input != nil {
@@ -235,6 +252,7 @@ func (w *workspace) connect(raw string) {
 		w.page = "projects"
 		w.data = o["projects"].(object)
 		w.projects = list(w.data["data"])
+		w.mockPrefix = str(w.data, "mockPrefix")
 		w.applyPreferences(o["settings"].(object))
 		chosen := o["selected"].(object)
 		w.selectProject(str(chosen, "id"), str(chosen, "name"))
@@ -274,6 +292,7 @@ func (w *workspace) selectProject(id, name string) {
 	w.treeKnownInitialized = false
 	w.treeKnown = nil
 	w.collectionSelection = nil
+	w.selectedCollectionID = ""
 	w.historyPage = 1
 	w.project = id
 	w.name = name
@@ -287,6 +306,9 @@ func (w *workspace) selectProject(id, name string) {
 func (w *workspace) base() string { return "/projects/" + url.PathEscape(w.project) }
 
 func (w *workspace) open(page string) {
+	if w.afterEnvironmentWrite(func() { w.open(page) }) {
+		return
+	}
 	w.cancelOperation()
 	w.message.Set("")
 	w.page = page
@@ -343,6 +365,7 @@ func (w *workspace) refresh() {
 		q := url.Values{"search": {w.search}, "method": {w.method}, "page": {fmt.Sprint(w.number)}}
 		if w.page == "requests" {
 			q.Set("status", w.status)
+			q.Set("limit", "25")
 		} else {
 			q.Set("enabled", w.status)
 		}
@@ -371,6 +394,7 @@ func (w *workspace) refresh() {
 		w.data = o
 		if w.page == "projects" {
 			w.projects = list(o["data"])
+			w.mockPrefix = str(o, "mockPrefix")
 			chosen := lookup(w.projects, w.project)
 			if chosen == nil && len(w.projects) > 0 {
 				chosen = w.projects[0]
@@ -383,6 +407,9 @@ func (w *workspace) refresh() {
 			}
 		}
 		if w.page == "client" {
+			if groups, err := decodeLibrary(w.read("collections")); err == nil {
+				w.reconcileLibrary(groups)
+			}
 			envs, _, envErr := w.environments()
 			if envErr != nil {
 				w.message.Set(envErr.Error())
@@ -516,6 +543,9 @@ func (w *workspace) shell(cx *core.Scope) node {
 	ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto, System: ui.SystemAuto})
 	cx.OnKey("mod+r", w.refresh)
 	cx.OnKey("escape", func() {
+		if w.nameDialogOpen.Get() || w.confirmDialogOpen.Get() {
+			return
+		}
 		if w.detail != nil {
 			w.closeDetail()
 		}
@@ -523,9 +553,20 @@ func (w *workspace) shell(cx *core.Scope) node {
 	cx.OnKey("f1", func() { w.open("help") })
 	cx.OnKey("mod+,", func() { w.open("preferences") })
 	open := core.NewSignal(cx, true)
+	compactOpen := core.NewSignal(cx, false)
+	sidebarState := func() *core.Signal[bool] {
+		w.tick.Get()
+		width := cx.Env().Window().Width
+		if width < 860 || (w.page == "client" && width < 1120) {
+			return compactOpen
+		}
+		return open
+	}
 	sidebarWidth := core.NewSignal(cx, core.Points(210))
 	w.detailTick = core.NewSignal(cx, 0)
 	w.nameDialogOpen = core.NewSignal(cx, false)
+	w.nameDialogError = core.NewSignal(cx, "")
+	w.nameDialogBusy = core.NewSignal(cx, false)
 	w.confirmDialogOpen = core.NewSignal(cx, false)
 	w.localeSignal = core.NewSignal(cx, w.prefs.locale)
 	return core.Dynamic(func(cx *core.Scope) node {
@@ -545,6 +586,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 			}},
 		}
 		selectPage := func(id string) {
+			compactOpen.Set(false)
 			if id == "mocks" {
 				id = "tree"
 			} else if id == "http" {
@@ -635,8 +677,20 @@ func (w *workspace) shell(cx *core.Scope) node {
 		body := ui.ResizablePanelGroup{
 			Axis: base.Horizontal, HandleLabel: tr("调整宽度"), Style: ui.FillRest,
 			Panels: []base.ResizablePanel{
-				{Visible: open.Get, Size: sidebarWidth.Get, OnResize: sidebarWidth.Set, MinSize: 180, Children: []node{
+				{Visible: func() bool { return sidebarState().Get() }, Size: sidebarWidth.Get, OnResize: sidebarWidth.Set, MinSize: 180, Children: []node{
 					ui.Sidebar{TestID: "app-sidebar", Selected: selectedPage, OnSelect: selectPage, Sections: sections},
+					core.Dynamic(func(cx *core.Scope) node {
+						w.tick.Get()
+						if w.project == "" {
+							return core.Group(nil)
+						}
+						controls := row(grow(label(tr("Mock 服务"))), ui.Button{TestID: "sidebar-copy-id", Variant: ui.ButtonGhost, Icon: lucide.Copy, Text: "ID", Label: tr("复制项目 ID"), OnPress: func() { cx.SetClipboard(w.project); w.message.Set(tr("项目 ID 已复制")) }},
+							ui.IconButton{TestID: "sidebar-copy-url", Icon: lucide.Link, Label: tr("复制地址"), OnPress: func() { w.mockAddress("") }})
+						if w.mockPrefix == "" {
+							return stack(controls)
+						}
+						return stack(controls, core.Text{TestID: "sidebar-service-url", Content: w.serviceURL(), Selectable: core.SelectableOn, Style: core.Style{FontFamily: "monospace", FontSize: 11, Color: core.ColorTextMuted, Background: core.ColorSurfaceHover, Padding: core.All(6), CornerRadius: ui.RadiusControl}})
+					}),
 				}},
 				{MinSize: 320, Children: []node{message, core.Dynamic(func(cx *core.Scope) node {
 					w.tick.Get()
@@ -646,29 +700,25 @@ func (w *workspace) shell(cx *core.Scope) node {
 		}
 		return ui.PlainShell{
 			Leading: []node{
-				ui.IconButton{Icon: lucide.PanelLeft, Label: tr("侧栏"), Size: 32, OnPress: func() { open.Set(!open.Get()) }},
+				ui.IconButton{TestID: "sidebar-toggle", Icon: lucide.PanelLeft, Label: tr("侧栏"), Size: 32, OnPress: func() { s := sidebarState(); s.Set(!s.Get()) }},
 				ui.Button{Variant: ui.ButtonGhost, Text: "ReqMocker", OnPress: func() { w.open("tree") }},
 			},
 			Actions: []node{headerControls},
 			Content: []node{body, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
-				w.nameDialogOpen.Set(open)
+				if !w.nameDialogBusy.Get() {
+					w.nameDialogOpen.Set(open)
+				}
 			}, TitleFunc: func() string { return tr(w.nameDialogTitle) }, Children: []node{core.Dynamic(func(cx *core.Scope) node {
-				return fieldWithID(cx, &w.nameDialogValue, tr("输入名称"), false, "name-prompt-input")
-			})}, Footer: []node{ui.Button{Variant: ui.ButtonGhost, Text: tr("取消"), OnPress: func() { w.nameDialogOpen.Set(false) }}, primaryBtn(tr("保存"), func() {
-				name := strings.TrimSpace(w.nameDialogValue)
-				if name == "" {
-					w.message.Set(tr("请输入名称"))
-					return
+				value := core.NewSignal(cx, w.nameDialogValue)
+				return ui.Input{TestID: "name-prompt-input", Placeholder: tr("输入名称"), Value: value.Get,
+					Disabled: w.nameDialogBusy.Get, Invalid: func() bool { return w.nameDialogError.Get() != "" }, OnChange: func(v string) { w.nameDialogValue = v; value.Set(v); w.nameDialogError.Set("") },
+					OnSubmit: func(string) { w.submitName() }}
+			}), core.Dynamic(func(cx *core.Scope) node {
+				if msg := w.nameDialogError.Get(); msg != "" {
+					return ui.Badge{Variant: ui.BadgeDanger, Text: msg}
 				}
-				if len([]rune(name)) > 100 {
-					w.message.Set(tr("名称最多 100 个字符"))
-					return
-				}
-				w.nameDialogOpen.Set(false)
-				if w.nameDialogSave != nil {
-					w.nameDialogSave(name)
-				}
-			})}}, ui.Dialog{TestID: "confirm-dialog", Open: w.confirmDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
+				return core.View{}
+			})}, Footer: []node{ui.Button{Variant: ui.ButtonGhost, Disabled: w.nameDialogBusy.Get, Text: tr("取消"), OnPress: func() { w.nameDialogOpen.Set(false) }}, ui.Button{Style: autoButtonStyle(), Text: tr("保存"), Disabled: w.nameDialogBusy.Get, OnPress: w.submitName}}}, ui.Dialog{TestID: "confirm-dialog", Open: w.confirmDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
 				w.confirmDialogOpen.Set(open)
 			}, TitleFunc: func() string { return w.confirmDialogTitle }, Footer: []node{
 				ui.Button{Variant: ui.ButtonGhost, Text: tr("取消"), OnPress: func() { w.confirmDialogOpen.Set(false) }},

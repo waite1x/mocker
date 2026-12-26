@@ -11,6 +11,31 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+func (w *workspace) targetCollection(data libraryData) object {
+	if g := lookup(data, w.selectedCollectionID); g != nil {
+		return g
+	}
+	if len(data) > 0 {
+		return data[0]
+	}
+	return nil
+}
+
+func (w *workspace) reconcileLibrary(data libraryData) {
+	if lookup(data, w.selectedCollectionID) == nil {
+		w.selectedCollectionID = ""
+	}
+	for _, tab := range w.tabs {
+		if tab.ref == nil {
+			continue
+		}
+		g := lookup(data, tab.ref["collectionId"])
+		if lookup(list(g["requests"]), tab.ref["requestId"]) == nil {
+			tab.ref = nil
+		}
+	}
+}
+
 func (w *workspace) commitLibrary(data libraryData, done func()) {
 	current, ok := w.data["data"].(object)
 	if !ok {
@@ -24,15 +49,7 @@ func (w *workspace) commitLibrary(data libraryData, done func()) {
 	}
 	w.api("PUT", w.base()+"/http-data/collections", object{"value": string(raw)}, func(object) {
 		current["collections"] = string(raw)
-		for _, tab := range w.tabs {
-			if tab.ref == nil {
-				continue
-			}
-			g := lookup(data, tab.ref["collectionId"])
-			if lookup(list(g["requests"]), tab.ref["requestId"]) == nil {
-				tab.ref = nil
-			}
-		}
+		w.reconcileLibrary(data)
 		w.detail = nil
 		if done != nil {
 			done()
@@ -41,10 +58,38 @@ func (w *workspace) commitLibrary(data libraryData, done func()) {
 }
 
 func (w *workspace) namePrompt(title, name string, done func(string)) {
+	w.nameDialogError.Set("")
+	w.nameDialogValidate = nil
 	w.nameDialogTitle = title
 	w.nameDialogValue = name
 	w.nameDialogSave = done
 	w.nameDialogOpen.Set(true)
+}
+
+func (w *workspace) submitName() {
+	if !w.nameDialogOpen.Get() || w.nameDialogBusy.Get() {
+		return
+	}
+	name := strings.TrimSpace(w.nameDialogValue)
+	var msg string
+	switch {
+	case name == "":
+		msg = tr("请输入名称")
+	case len([]rune(name)) > 100:
+		msg = tr("名称最多 100 个字符")
+	case w.nameDialogValidate != nil:
+		msg = w.nameDialogValidate(name)
+	}
+	if msg != "" {
+		w.nameDialogError.Set(msg)
+		return
+	}
+	if w.nameDialogSave != nil {
+		w.nameDialogSave(name)
+	}
+	if !w.nameDialogBusy.Get() {
+		w.nameDialogOpen.Set(false)
+	}
 }
 
 func postmanFilename(name, suffix string) string {
@@ -73,7 +118,8 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 	}
 	create := ui.IconButton{Icon: lucide.Plus, Label: tr("新建集合"), OnPress: func() {
 		w.namePrompt(tr("新建集合"), "", func(name string) {
-			w.commitLibrary(append(data, object{"id": uuid.NewString(), "name": name, "folders": []any{}, "requests": []any{}}), nil)
+			id := uuid.NewString()
+			w.commitLibrary(append(data, object{"id": id, "name": name, "folders": []any{}, "requests": []any{}}), func() { w.selectedCollectionID = id })
 		})
 	}}
 	filter := core.NewSignal(cx, w.search)
@@ -167,6 +213,29 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 		w.collectionSelection = ui.NewSelection(w.cx, false)
 	}
 
+	if len(data) > 0 {
+		selection := w.collectionSelection
+		first := true
+		targetID := core.NewSignal(cx, w.selectedCollectionID)
+		cx.Effect(func() {
+			cursor := selection.Cursor()
+			if first {
+				first = false
+				return
+			}
+			if n, ok := cursor.(savedNode); ok && n.kind != "requests" && lookup(data, n.group) != nil {
+				w.selectedCollectionID = n.group
+				targetID.Set(n.group)
+			}
+		})
+		nodes = append(nodes, core.Dynamic(func(*core.Scope) node {
+			targetID.Get()
+			target := w.targetCollection(data)
+			return row(grow(core.Text{TestID: "collection-target", Content: tr("当前集合") + " · " + str(target, "name"), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}),
+				ui.IconButton{TestID: "collection-target-settings", Icon: lucide.Settings2, Label: tr("集合设置"), OnPress: func() { w.collectionEditor(data, target) }},
+				ui.IconButton{TestID: "collection-add-folder", Icon: lucide.FolderPlus, Label: tr("新建目录"), OnPress: func() { w.addCollectionFolder(data, target, savedNode{kind: "root", group: str(target, "id")}) }})
+		}))
+	}
 	nodes = append(nodes, ui.Tree{
 		TestID:      "collection-tree",
 		Label:       tr("请求集合树"),
@@ -249,16 +318,7 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 			} else {
 				actions.add("导入或同步 OpenAPI", lucide.RefreshCw, func() { w.specEditor(data, g, n.id) })
 				actions.add("新建目录", lucide.FolderPlus, func() {
-					w.namePrompt(tr("新建目录"), "", func(name string) {
-						folders := list(g["folders"])
-						folder := object{"id": uuid.NewString(), "name": name, "order": len(ordered(folders, "parentId", n.id))}
-						if n.id != "" {
-							folder["parentId"] = n.id
-						}
-						g["folders"] = records(append(folders, folder))
-						w.collapsed[n] = false
-						w.commitLibrary(data, nil)
-					})
+					w.addCollectionFolder(data, g, n)
 				})
 				actions.add("新建请求", lucide.FilePlus, func() {
 					w.namePrompt(tr("新建请求"), "", func(name string) {
@@ -375,6 +435,19 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 		Style: core.Style{MinHeight: core.Pt(180), FlexGrow: 1, FlexBasis: core.Pt(0)},
 	})
 	return nodes
+}
+
+func (w *workspace) addCollectionFolder(data libraryData, g object, n savedNode) {
+	w.namePrompt(tr("新建目录"), "", func(name string) {
+		folders := list(g["folders"])
+		folder := object{"id": uuid.NewString(), "name": name, "order": len(ordered(folders, "parentId", n.id))}
+		if n.id != "" {
+			folder["parentId"] = n.id
+		}
+		g["folders"] = records(append(folders, folder))
+		w.collapsed[n] = false
+		w.commitLibrary(data, func() { w.selectedCollectionID = n.group })
+	})
 }
 
 func mapFolders(g object, group string) []savedNode {

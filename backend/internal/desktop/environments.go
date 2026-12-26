@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,10 +10,39 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 func defaultEnv() environment {
 	return environment{ID: uuid.NewString(), Name: tr("开发环境"), Variables: []pair{}, SendLocation: "server"}
+}
+
+func (w *workspace) newEnvironment() {
+	w.namePrompt("新建环境", "", func(name string) {
+		envs, _, err := w.environments()
+		if err != nil {
+			w.message.Set(err.Error())
+			return
+		}
+		env := defaultEnv()
+		env.Name = name
+		w.saveEnvs(append(envs, env), env.ID)
+	})
+	w.nameDialogValidate = func(name string) string {
+		envs, _, err := w.environments()
+		if err != nil {
+			return err.Error()
+		}
+		for _, env := range envs {
+			if strings.EqualFold(strings.TrimSpace(env.Name), name) {
+				return fmt.Sprintf(tr("环境名称 %q 已存在"), name)
+			}
+		}
+		return ""
+	}
 }
 
 func importEnv(raw string, fallbackName ...string) (environment, error) {
@@ -102,7 +132,74 @@ func (w *workspace) selectEnv(id string) {
 	})
 }
 
+type environmentWrite struct {
+	failed   bool
+	original string
+	raw      string
+	running  bool
+	after    func()
+}
+
+// Navigation normally cancels the current operation. Finish the most recent
+// environment snapshot first so a subsequent GET sees the edited variables.
+func (w *workspace) afterEnvironmentWrite(next func()) bool {
+	if w.envWrite == nil {
+		return false
+	}
+	w.envWrite.after = next
+	w.flushEnvironment()
+	return true
+}
+
+func (w *workspace) flushEnvironment() {
+	write := w.envWrite
+	if write.running {
+		return
+	}
+	write.running = true
+	raw, server, path := write.raw, w.server, w.base()+"/http-data/environments"
+	w.message.Set(tr("正在保存环境…"))
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, err := call(ctx, server, "PUT", path, object{"value": raw})
+		w.cx.Post(func() {
+			if w.envWrite != write {
+				return
+			}
+			write.running = false
+			if err == nil {
+				write.original = raw
+			}
+			if write.raw != raw {
+				w.flushEnvironment()
+				return
+			}
+			if err != nil {
+				write.after = nil
+				write.failed = true
+				w.message.Set(err.Error())
+				w.redraw()
+				return
+			}
+			w.envWrite = nil
+			w.message.Set("")
+			w.syncEnvironment()
+			if write.failed {
+				w.redraw()
+			}
+			if write.after != nil {
+				write.after()
+			}
+		})
+	}()
+}
+
 func (w *workspace) saveEnvs(envs []environment, active string) {
+	w.persistEnvs(envs, active, false)
+}
+
+func (w *workspace) persistEnvs(envs []environment, active string, editing bool) {
 	data, ok := w.data["data"].(object)
 	if !ok {
 		w.message.Set(tr("请先加载项目数据"))
@@ -127,6 +224,15 @@ func (w *workspace) saveEnvs(envs []environment, active string) {
 		names[name] = true
 	}
 	raw := pretty(envs)
+	if editing {
+		if w.envWrite == nil {
+			w.envWrite = &environmentWrite{original: w.read("environments")}
+		}
+		data["environments"] = raw
+		w.envWrite.raw = raw
+		w.flushEnvironment()
+		return
+	}
 	w.api("PUT", w.base()+"/http-data/environments", object{"value": raw}, func(object) {
 		data["environments"] = raw
 		if str(data, "active-environment") != pretty(active) {
@@ -152,45 +258,98 @@ func lookupEnv(envs []environment, id string) *environment {
 	return nil
 }
 
-func (w *workspace) environmentPage() []node {
+func (w *workspace) environmentPage(cx *core.Scope) node {
 	envs, active, err := w.environments()
 	if err != nil {
-		return []node{label(err.Error())}
+		return scroll(label(err.Error()))
 	}
-	nodes := []node{row(btn(tr("新建环境"), func() { e := defaultEnv(); e.Name = ""; w.environmentEditor(e) }), btn(tr("导入 Postman 环境"), func() {
+	header := row(grow(label(tr("环境设置"))), ui.IconButton{TestID: "environment-add", Icon: lucide.Plus, Label: tr("新建环境"), OnPress: w.newEnvironment})
+	if pending := w.envWrite; pending != nil && !pending.running {
+		header = stack(header, row(btn(tr("重试保存"), func() {
+			if w.envWrite == pending && !pending.running {
+				w.flushEnvironment()
+				w.redraw()
+			}
+		}), btn(tr("放弃未保存的更改"), func() {
+			if w.envWrite != pending || pending.running {
+				return
+			}
+			w.data["data"].(object)["environments"] = pending.original
+			w.envWrite = nil
+			w.message.Set("")
+			w.syncEnvironment()
+			if restored, selected, err := w.environments(); err == nil {
+				if env := lookupEnv(restored, selected); env != nil {
+					w.environmentEditor(*env)
+				}
+			}
+			w.redraw()
+		})))
+	}
+	importButton := btn(tr("导入 Postman 环境"), func() {
 		w.importDocument(tr("导入环境"), func(s, fileName string) {
 			env, err := importEnv(s, importedBaseName(fileName))
 			if err != nil {
 				w.message.Set(err.Error())
 				return
 			}
-			w.saveEnvs(append(envs, env), env.ID)
+			current, _, err := w.environments()
+			if err != nil {
+				w.message.Set(err.Error())
+				return
+			}
+			w.saveEnvs(append(current, env), env.ID)
 		})
-	}))}
-	for i, env := range envs {
-		title := env.Name
+	})
+	var nodes []node
+	for _, env := range envs {
+		variant, icon := ui.ButtonGhost, lucide.Globe
 		if env.ID == active {
-			title = "● " + title
+			variant, icon = ui.ButtonOutline, lucide.Check
 		}
-		actions := []node{grow(btn(title, func() {
+		actions := []node{grow(ui.Button{TestID: "environment-select-" + env.ID, Text: env.Name, Variant: variant, Icon: icon, OnPress: func() {
 			if env.ID == active {
 				w.environmentEditor(env)
 				return
 			}
 			w.selectEnv(env.ID)
-		}))}
-		actions = append(actions, btn(tr("导出"), func() {
+		}})}
+		actions = append(actions, ui.IconButton{Label: tr("导出") + " " + env.Name, Icon: lucide.Download, OnPress: func() {
 			w.document(env.Name, exportEnv(env), nil, postmanFilename(env.Name, ".postman_environment.json"))
-		}), btn(tr("删除"), func() {
+		}}, ui.IconButton{Label: tr("删除") + " " + env.Name, Icon: lucide.Trash, OnPress: func() {
 			w.confirmPrompt(tr("确认删除环境「")+env.Name+tr("」？"), func() {
-				next := slices.Delete(slices.Clone(envs), i, i+1)
+				current, active, err := w.environments()
+				if err != nil {
+					w.message.Set(err.Error())
+					return
+				}
+				next := slices.DeleteFunc(current, func(e environment) bool { return e.ID == env.ID })
 				if active == env.ID && len(next) > 0 {
 					active = next[0].ID
 				}
 				w.saveEnvs(next, active)
 			})
-		}))
+		}})
 		nodes = append(nodes, row(actions...))
 	}
-	return nodes
+	right := scroll(label(tr("环境变量")))
+	if w.detail != nil {
+		right = w.detail(cx)
+	}
+	return ui.ResizablePanelGroup{TestID: "environment-split", Axis: base.Horizontal, HandleLabel: tr("调整目录宽度"),
+		Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		OnResize: func(sizes []core.Points) {
+			if len(sizes) > 0 {
+				w.environmentWidth = sizes[0]
+			}
+		},
+		Panels: []base.ResizablePanel{
+			{TestID: "environment-list", Size: func() core.Points {
+				if w.environmentWidth == 0 {
+					return 288
+				}
+				return w.environmentWidth
+			}, MinSize: 220, Children: []node{stack(header), scroll(nodes...), stack(importButton)}},
+			{TestID: "environment-editor", MinSize: 420, Children: []node{right}},
+		}}
 }

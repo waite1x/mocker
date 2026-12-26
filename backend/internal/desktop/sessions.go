@@ -83,7 +83,9 @@ func (w *workspace) restoreTabs() error {
 	for _, tab := range session.Tabs {
 		c := &composer{id: tab.ID, draft: tab.Request, ref: tab.SavedRef, historyID: tab.SourceHistoryID, section: "正文"}
 		c.showResponse(tab.Response)
-		if c.historyID != "" {
+		if c.ref != nil {
+			c.historyID = ""
+		} else if c.historyID != "" {
 			if preview == nil {
 				preview = c
 			} else if tab.ID == session.Active {
@@ -108,6 +110,7 @@ func (c *composer) showResponse(r *mockapi.HTTPResponse) {
 }
 
 func (w *workspace) showRequest() {
+	w.compactLibraryOpen = false
 	if w.page != "client" {
 		w.open("client")
 		return
@@ -117,14 +120,15 @@ func (w *workspace) showRequest() {
 }
 
 func (w *workspace) openSaved(d draft, collectionID, requestID, historyID string, r *mockapi.HTTPResponse) {
+	if collectionID != "" {
+		w.selectedCollectionID = collectionID
+	}
 	for i, c := range w.tabs {
-		if historyID != "" && c.historyID != "" {
-			if c.historyID != historyID {
-				w.cancelSend(c)
-				c = &composer{id: c.id, historyID: historyID, draft: d, section: "正文", env: c.env, remote: c.remote}
-				c.showResponse(r)
-				w.tabs[i] = c
-			}
+		if historyID != "" && c.historyID != "" && c.ref == nil {
+			w.cancelSend(c)
+			c = &composer{id: c.id, historyID: historyID, draft: d, section: "正文", env: c.env, remote: c.remote}
+			c.showResponse(r)
+			w.tabs[i] = c
 			w.active = c
 			w.showRequest()
 			return
@@ -146,20 +150,25 @@ func (w *workspace) openSaved(d draft, collectionID, requestID, historyID string
 
 // Patch only the request fields the editor owns. Retain folder ordering,
 // OpenAPI source information and collection settings written by Web.
-func saveDraft(raw string, d draft, groupID, requestID string) (string, map[string]string, error) {
+func saveDraft(raw string, d draft, groupID, requestID string, newName ...string) (string, map[string]string, error) {
 	d.Name = strings.TrimSpace(d.Name)
 	if d.Name == "" {
 		return "", nil, fmt.Errorf("%s", tr("请输入请求名称"))
 	}
-	var groups []object
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&groups); err != nil {
+	groups, err := decodeLibrary(raw)
+	if err != nil {
 		return "", nil, err
 	}
+	if groupID == "" && requestID == "" && len(newName) == 0 && len(groups) > 0 {
+		groupID = str(groups[0], "id")
+	}
 	if groupID == "" {
+		newCollectionName := tr("请求")
+		if len(newName) != 0 {
+			newCollectionName = newName[0]
+		}
 		groupID = uuid.NewString()
-		groups = append(groups, object{"id": groupID, "name": d.Name, "requests": []any{}})
+		groups = append(groups, object{"id": groupID, "name": newCollectionName, "requests": []any{}, "settings": groupSettings(nil)})
 	}
 	for _, group := range groups {
 		if str(group, "id") != groupID {
@@ -203,13 +212,18 @@ func saveDraft(raw string, d draft, groupID, requestID string) (string, map[stri
 	return "", nil, fmt.Errorf("%s", tr("原集合已移除，请另存"))
 }
 
-func (w *workspace) storeRequest(c *composer, groupID, requestID string) {
+func (w *workspace) storeRequest(c *composer, groupID, requestID string, newName ...string) {
 	data, ok := w.data["data"].(object)
 	if !ok {
 		w.message.Set(tr("请先加载项目数据"))
 		return
 	}
-	raw, ref, err := saveDraft(w.read("collections"), c.draft, groupID, requestID)
+	if err := c.syncURL(); err != nil {
+		w.message.Set(err.Error())
+		return
+	}
+	name := c.Name
+	raw, ref, err := saveDraft(w.read("collections"), c.draft, groupID, requestID, newName...)
 	if err != nil {
 		w.message.Set(err.Error())
 		return
@@ -218,7 +232,16 @@ func (w *workspace) storeRequest(c *composer, groupID, requestID string) {
 		data["collections"] = raw
 		c.ref = ref
 		c.historyID = ""
-		c.section = "正文"
+		if c.Name == name {
+			c.Name = strings.TrimSpace(name)
+		}
+		if c.section == "保存" {
+			c.section = c.beforeSave
+		}
+		w.selectedCollectionID = ref["collectionId"]
+		if w.collapsed != nil {
+			w.collapsed[savedNode{group: w.selectedCollectionID, kind: "root"}] = false
+		}
 		w.message.Set(tr("请求已保存"))
 	})
 }

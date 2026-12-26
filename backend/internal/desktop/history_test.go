@@ -53,6 +53,15 @@ func TestClientHistoryStatusBadgesShowSeverity(t *testing.T) {
 	if success.Style.Background == failure.Style.Background {
 		t.Fatal("successful and failed history statuses use the same badge color")
 	}
+	a.Type("id:http-history-search", "failed")
+	if a.Exists("id:http-history-entry-ok") {
+		t.Fatal("search did not filter entries")
+	}
+	a.Press("id:http-history-reset")
+	a.Find("id:http-history-entry-ok")
+	if w.clientHistoryFilter != defaultHistoryFilter() || w.clientHistoryPage != 1 {
+		t.Fatal(w.clientHistoryFilter)
+	}
 }
 
 func TestHistoryFilters(t *testing.T) {

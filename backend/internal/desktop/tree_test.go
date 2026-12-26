@@ -94,6 +94,15 @@ func TestNativeMockTree(t *testing.T) {
 		t.Fatalf("tree cursor = %v", selected)
 	}
 	a.Find("text:路由路径")
+	a.Find("id:endpoint-response-" + vID)
+	a.Press("id:endpoint-add-response")
+	a.Find("id:variant-name")
+	a.Press("id:variant-back")
+	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "endpoint:"+id && w.loadingMockKey == "" })
+	a.Press("id:endpoint-response-" + vID)
+	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "variant:"+vID })
+	a.Press("id:variant-back")
+	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "endpoint:"+id })
 	a.Press("role:button 取消")
 	a.Press("id:mock-endpoint-" + id)
 	a.WaitUntil(3*time.Second, func() bool { return w.detail != nil })
@@ -105,6 +114,27 @@ func TestNativeMockTree(t *testing.T) {
 	if w.treeDetailKey == "variant:"+vID || !strings.HasPrefix(w.treeDetailKey, "variant:") {
 		t.Fatal("copied response was not selected", w.treeDetailKey)
 	}
+	a.Press("id:variant-back")
+	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "endpoint:"+id })
+	a.Clear("id:mock-endpoint-name-input")
+	a.Type("id:mock-endpoint-name-input", "Unsaved edit")
+	a.Press("id:response-down-" + vID)
+	wait()
+	if list(items()[0]["variants"])[1]["id"] != vID {
+		t.Fatal("response order did not change")
+	}
+	a.Press("id:response-up-" + vID)
+	wait()
+	a.Press("id:response-toggle-" + vID)
+	wait()
+	if list(items()[0]["variants"])[0]["enabled"] != false {
+		t.Fatal("response still enabled")
+	}
+	a.Press("id:response-toggle-" + vID)
+	wait()
+	a.Find("text:Unsaved edit")
+	a.Press("id:endpoint-response-" + vID)
+	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "variant:"+vID })
 	menu(vID, "下移")
 	if list(items()[0]["variants"])[1]["id"] != vID {
 		t.Fatal(items())
@@ -118,6 +148,18 @@ func TestNativeMockTree(t *testing.T) {
 	if w.treeDetailKey == "endpoint:"+id || !strings.HasPrefix(w.treeDetailKey, "endpoint:") {
 		t.Fatal("copied endpoint was not selected", w.treeDetailKey)
 	}
+	copiedID := strings.TrimPrefix(w.treeDetailKey, "endpoint:")
+	copiedRows := func() []object { return list(lookup(items(), copiedID)["variants"]) }
+	if len(copiedRows()) != 2 {
+		t.Fatal(copiedRows())
+	}
+	a.Press("id:response-delete-" + str(copiedRows()[0], "id"))
+	a.Press("id:confirm-dialog >> role:button 确认删除")
+	wait()
+	if len(copiedRows()) != 1 || w.treeDetailKey != "endpoint:"+copiedID {
+		t.Fatal("response deletion lost endpoint", w.treeDetailKey)
+	}
+	a.Find("id:endpoint-add-response")
 	a.RightClick("id:mock-context-menu-" + id)
 	a.Press("text:复制地址")
 	a.WaitUntil(2*time.Second, func() bool { return strings.Contains(w.message.GetUntracked(), address+"/custom/"+w.project+"/orders") })
@@ -139,14 +181,14 @@ func TestNativeMockTree(t *testing.T) {
 	a.RightClick("id:mock-context-menu-" + createdEndpointID)
 	a.Press("新建目录")
 	a.Type("id:name-prompt-input", "Response folder")
-	a.Press("role:button 保存")
+	a.Press("id:name-dialog >> role:button 保存")
 	a.WaitUntil(3*time.Second, func() bool {
 		return len(list(w.data["data"].(object)["folders"])) >= 2 && strings.HasPrefix(w.treeDetailKey, "folder:") && w.detail == nil
 	})
 	a.Find("role:button 新建目录")
 	a.Press("role:button 新建目录")
 	a.Type("id:name-prompt-input", "Nested response folder")
-	a.Press("role:button 保存")
+	a.Press("id:name-dialog >> role:button 保存")
 	a.WaitUntil(3*time.Second, func() bool {
 		return len(list(w.data["data"].(object)["folders"])) >= 3 && strings.HasPrefix(w.treeDetailKey, "folder:") && w.detail == nil
 	})
@@ -155,15 +197,14 @@ func TestNativeMockTree(t *testing.T) {
 	a.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(w.treeDetailKey, "variant:") && w.detail != nil })
 	a.Find("id:response-body-editor")
 	createdVariantID := strings.TrimPrefix(w.treeDetailKey, "variant:")
-	if !w.folded["endpoint:"+createdEndpointID] {
-		t.Fatal("new endpoint branches should start collapsed like the web tree", w.folded)
+	if w.folded["endpoint:"+createdEndpointID] {
+		t.Fatal("creating a response should reveal its ancestors")
 	}
 	a.Press("label:/created/ >> role:button >> nth=0")
-	if w.folded["endpoint:"+createdEndpointID] {
-		t.Fatal("the endpoint disclosure did not expand the branch", w.folded)
+	if !w.folded["endpoint:"+createdEndpointID] {
+		t.Fatal("endpoint did not collapse")
 	}
-	a.Press("label:/Response folder/ >> role:button >> nth=0")
-	a.Press("label:/Nested response folder/ >> role:button >> nth=0")
+	a.Press("label:/created/ >> role:button >> nth=0")
 	a.Find("id:mock-variant-" + createdVariantID)
 	a.RightClick("id:mock-context-menu-" + createdVariantID)
 	a.Press("删除")
@@ -175,7 +216,7 @@ func TestNativeMockTree(t *testing.T) {
 	a.WaitUntil(3*time.Second, func() bool { return w.treeDetailKey == "" && w.detail == nil })
 	a.Press("role:button 新建目录")
 	a.Type("id:name-prompt-input", "Created folder")
-	a.Press("role:button 保存")
+	a.Press("id:name-dialog >> role:button 保存")
 	a.WaitUntil(3*time.Second, func() bool { return strings.HasPrefix(w.treeDetailKey, "folder:") && w.detail == nil })
 }
 

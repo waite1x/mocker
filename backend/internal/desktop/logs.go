@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -25,9 +26,6 @@ func logHeaders(headers object) string {
 			lines = append(lines, key+": "+fmt.Sprint(v))
 		}
 	}
-	if len(lines) == 0 {
-		return tr("无数据")
-	}
 	return strings.Join(lines, "\n")
 }
 
@@ -37,7 +35,7 @@ func logBody(detail object, side string) string {
 	}
 	body := str(detail, side+"Body")
 	if body == "" {
-		return tr("无数据")
+		return ""
 	}
 	if formatted, e := formatBody(body, "json"); e == nil {
 		return formatted
@@ -67,6 +65,47 @@ func logStamp(log object) string {
 	return text
 }
 
+func logColumns(method, path, rule, status, duration, stamp node) node {
+	cell := func(width core.Points, child node) node {
+		return core.View{Style: core.Style{Width: core.Pt(width), AlignItems: core.AlignStart}, Children: []node{child}}
+	}
+	return row(cell(56, method), path, rule, cell(54, status), cell(76, duration), cell(146, stamp))
+}
+
+func (w *workspace) logPage(cx *core.Scope) node {
+	width := cx.Env().Window().Width
+	if w.detail != nil && width < 1050 {
+		return w.detail(cx)
+	}
+	entries := list(w.data["logs"])
+	rows := make([]node, 0, len(entries))
+	for _, entry := range entries {
+		rows = append(rows, w.logRow(entry))
+	}
+	if len(rows) == 0 && w.data != nil {
+		rows = append(rows, label(tr("没有请求记录")))
+	}
+	reload := ui.IconButton{TestID: "log-reload", Label: tr("刷新"), Icon: lucide.RefreshCw, OnPress: w.refresh}
+	controls := []node{row(grow(label(tr("请求记录"))), reload), w.filterControls(cx)}
+	if width >= 960 && w.detail == nil {
+		title := func(s string) node {
+			return core.Text{Content: tr(s), MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
+		}
+		controls = append(controls, core.View{Style: core.Style{Padding: core.Edges{Left: 8, Right: 44}}, Children: []node{logColumns(title("方法"), grow(title("路径")), grow(title("匹配规则")), title("状态"), title("耗时"), title("时间"))}})
+	}
+	header := stack(controls...)
+	footer := core.Scroll{Horizontal: true, Style: core.Style{Height: core.Pt(46)}, Children: []node{stack(w.pages())}}
+	table := core.View{TestID: "log-table", Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []node{
+		core.Scroll{TestID: "log-rows", Style: ui.FillRest, Children: []node{stack(rows...)}}, footer}}
+	var content node = table
+	if w.detail != nil {
+		content = ui.ResizablePanelGroup{TestID: "log-split", Axis: base.Horizontal, HandleLabel: tr("调整宽度"), Style: ui.FillRest, Panels: []base.ResizablePanel{
+			{MinSize: 380, Children: []node{table}}, {MinSize: 350, Children: []node{w.detail(cx)}},
+		}}
+	}
+	return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{header, content}}
+}
+
 func (w *workspace) logRow(log object) node {
 	rule := str(log, "matchedRuleName")
 	if rule == "" {
@@ -81,18 +120,30 @@ func (w *workspace) logRow(log object) node {
 	if rule == "" {
 		rule = tr("未匹配")
 	}
-	return row(ui.Badge{Text: str(log, "method"), Variant: ui.BadgeAccent},
-		grow(btn(path, func() {
-			w.detail = nil
-			w.redraw()
-			w.api("GET", w.base()+"/requests/"+url.PathEscape(str(log, "id")), nil, w.showLog)
-		})), grow(label(rule)), ui.Badge{Text: str(log, "status"), Variant: statusVariant}, label(str(log, "durationMs")+" ms"), label(logStamp(log)), ui.Button{Variant: ui.ButtonGhost, Icon: lucide.Copy, Label: tr("复制地址"), OnPress: func() {
-			w.cx.SetClipboard(path)
-			w.message.Set(tr("已复制地址"))
-		}})
+	id := str(log, "id")
+	method := str(log, "method")
+	pathText := grow(core.Text{Content: path, MaxLines: 1})
+	ruleText := grow(core.Text{Content: rule, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
+	badge := ui.Badge{Text: str(log, "status"), Variant: statusVariant}
+	duration, stamp := label(str(log, "durationMs")+" ms"), label(logStamp(log))
+	lines := []node{logColumns(mockMethodMark(method), pathText, ruleText, badge, duration, stamp)}
+	if w.detail != nil || w.cx.Env().Window().Width < 960 {
+		lines = []node{row(mockMethodMark(method), pathText, badge), row(ruleText, duration, stamp)}
+	}
+	item := base.Button{TestID: "log-row-" + id, Label: method + " " + path, Selected: func() bool { return w.detail != nil && w.selectedLogID == id },
+		Style: core.Style{Direction: core.Column, Padding: core.All(8), Gap: 6, CornerRadius: ui.RadiusControl,
+			Hover: &core.Style{Background: core.ColorSurfaceHover}, Selected: &core.Style{Background: core.ColorAccent.Faded(.14)}},
+		Children: lines, OnPress: func(core.PressEvent) {
+			w.api("GET", w.base()+"/requests/"+url.PathEscape(id), nil, w.showLog)
+		}}
+	return row(grow(item), ui.IconButton{TestID: "log-copy-" + id, Icon: lucide.Copy, Label: tr("复制地址"), OnPress: func() {
+		w.cx.SetClipboard(path)
+		w.message.Set(tr("已复制地址"))
+	}})
 }
 
 func (w *workspace) showLog(log object) {
+	w.selectedLogID = str(log, "id")
 	detail, _ := log["details"].(object)
 	side := "request"
 	w.detail = func(cx *core.Scope) node {
@@ -169,10 +220,11 @@ func (w *workspace) showLog(log object) {
 			}
 			for _, block := range []struct{ name, text, id string }{{h, logHeaders(headers), "headers"}, {b, logBody(detail, side), "body"}} {
 				if block.text == "" {
-					nodes = append(nodes, label(block.name+"    —"))
+					nodes = append(nodes, row(label(block.name), label(tr("无数据"))))
 					continue
 				}
-				nodes = append(nodes, row(grow(label(block.name)), btn(tr("复制内容"), func() { cx.SetClipboard(block.text) })), codeBlock(cx, "log-"+side+"-"+block.id, block.text, 168))
+				height := core.Points(min(240, max(60, 42+18*strings.Count(block.text, "\n"))))
+				nodes = append(nodes, row(grow(label(block.name)), btn(tr("复制内容"), func() { cx.SetClipboard(block.text) })), codeBlock(cx, "log-"+side+"-"+block.id, block.text, height))
 			}
 			if detail[side+"BodyTruncated"] == true {
 				nodes = append(nodes, label(tr("内容已截断")))
@@ -187,7 +239,11 @@ func (w *workspace) showLog(log object) {
 }
 
 func (w *workspace) filterControls(cx *core.Scope) node {
-	apply := func() { w.number = 1; w.detail = nil; w.refresh() }
+	apply := func() {
+		w.number = 1
+		w.detail = nil
+		w.refresh()
+	}
 	selection := func(p *string, hint, values string) node {
 		opts := []ui.Option[string]{{Label: hint, Value: ""}}
 		for _, v := range strings.Fields(values) {
@@ -201,8 +257,17 @@ func (w *workspace) filterControls(cx *core.Scope) node {
 		status = "true false"
 	}
 	search := core.NewSignal(cx, w.search)
-	return row(grow(ui.Input{Placeholder: tr("搜索请求路径或匹配规则"), Value: search.Get, OnChange: func(v string) { w.search = v; search.Set(v) }, OnSubmit: func(string) { apply() }}),
-		grow(selection(&w.method, tr("全部方法"), choices)), grow(selection(&w.status, tr("全部状态"), status)), btn(tr("搜索"), apply),
+	return row(grow(ui.Input{TestID: "log-search", Placeholder: tr("搜索请求路径或匹配规则"), Value: search.Get, OnChange: func(v string) {
+		w.search = v
+		search.Set(v)
+		if w.page == "requests" {
+			if w.stopLogSearch != nil {
+				w.stopLogSearch()
+			}
+			w.cx.Run(func() { w.stopLogSearch = w.cx.AfterFunc(220*time.Millisecond, apply) })
+		}
+	}, OnSubmit: func(string) { apply() }}),
+		selection(&w.method, tr("全部方法"), choices), selection(&w.status, tr("全部状态"), status), btn(tr("搜索"), apply),
 		btn(tr("重置"), func() { w.method = ""; w.search = ""; w.status = ""; apply() }))
 }
 

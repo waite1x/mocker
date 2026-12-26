@@ -449,7 +449,7 @@ func (s *Server) listProjects(c *gin.Context) {
 		projectError(c, err)
 		return
 	}
-	c.JSON(200, gin.H{"data": projects})
+	c.JSON(200, gin.H{"data": projects, "mockPrefix": s.config.MockPrefix})
 }
 
 func (s *Server) getProject(c *gin.Context) {

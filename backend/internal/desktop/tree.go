@@ -441,12 +441,24 @@ func (w *workspace) reorder(variants string, items []object, from, to int) {
 	ids[from], ids[to] = ids[to], ids[from]
 	w.save("POST", variants+"/reorder", object{"ids": ids})
 }
+func (w *workspace) serviceURL() string {
+	return w.server + strings.TrimRight(w.mockPrefix, "/") + "/" + url.PathEscape(w.project)
+}
+
 func (w *workspace) mockAddress(path string) {
-	server, project := w.server, w.project
-	w.api("GET", w.base(), nil, func(result object) {
-		address := server + strings.TrimRight(str(result, "mockPrefix"), "/") + "/" + url.PathEscape(project) + path
+	copyAddress := func() {
+		address := w.serviceURL() + path
 		w.cx.SetClipboard(address)
 		w.message.Set(tr("已复制地址") + "  " + address)
+	}
+	if w.mockPrefix != "" {
+		copyAddress()
+		return
+	}
+	// Older servers only report the prefix in the single-project response.
+	w.api("GET", w.base(), nil, func(result object) {
+		w.mockPrefix = str(result, "mockPrefix")
+		copyAddress()
 	})
 }
 func (w *workspace) mockActions(n mockNode, all []mockNode, index map[string]mockNode) []node {

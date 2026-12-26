@@ -1,12 +1,61 @@
 package desktop
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestLogSearchAndDetails(t *testing.T) {
+	entry := object{"id": "one", "method": "GET", "path": "/orders", "status": 200, "durationMs": 12, "createdAt": "2026-01-01T01:02:03Z", "details": object{"requestBody": "abc"}}
+	server := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/projects/demo/requests":
+			if q := r.URL.Query(); q.Get("search") != "orders" || q.Get("page") != "1" || q.Get("limit") != "25" {
+				t.Errorf("unexpected query %v", q)
+			}
+			json.NewEncoder(rw).Encode(object{"logs": []object{entry}, "total": 1, "limit": 25})
+		case "/api/projects/demo/requests/one":
+			json.NewEncoder(rw).Encode(entry)
+		default:
+			http.NotFound(rw, r)
+		}
+	}))
+	defer server.Close()
+	w := workspace{page: "requests", project: "demo", number: 3, server: server.URL}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1240, 820))
+	a.Type("id:log-search", "ord")
+	a.Advance(100 * time.Millisecond)
+	a.Type("id:log-search", "ers")
+	a.Advance(250 * time.Millisecond)
+	a.WaitUntil(2*time.Second, func() bool { return w.data != nil })
+	a.Press("id:log-copy-one")
+	if w.detail != nil {
+		t.Fatal("copy opened details")
+	}
+	a.Press("id:log-row-one")
+	a.WaitUntil(2*time.Second, func() bool { return w.detail != nil })
+	a.Find("id:log-split")
+	a.Find("id:log-request-body")
+	a.Resize(760, 640)
+	a.Find("id:log-request-body")
+	a.Press("role:button 关闭")
+	a.Find("id:log-row-one")
+	if w.number != 1 || w.search != "orders" {
+		t.Fatal(w.number, w.search)
+	}
+}
 
 func TestNativeLogDetails(t *testing.T) {
 	detail := object{

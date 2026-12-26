@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,7 +63,7 @@ func TestCollectionDrag(t *testing.T) {
 	a.Press("text:集合设置")
 	a.Find("text:默认认证")
 	a.Press("role:button 添加请求头")
-	a.Find("text:名称")
+	a.Find("role:checkbox 启用")
 	a.Press("role:button 取消")
 	a.DragTo("id:saved-g-r", "id:saved-g-f")
 	a.WaitUntil(2*time.Second, func() bool { return w.read("collections") != sampleLibrary })
@@ -79,6 +80,65 @@ func TestCollectionDrag(t *testing.T) {
 	a.Press("id:saved-g-r")
 	if w.active == nil || w.active.ref["collectionId"] != "g" || w.active.ref["requestId"] != "r" {
 		t.Fatalf("single press did not open the saved request: %#v", w.active)
+	}
+}
+
+func TestQuickSaveCollectionAndSaveAs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method != "PUT" || r.URL.Path != "/api/projects/p/http-data/collections" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		rw.Write([]byte("{}"))
+	}))
+	defer srv.Close()
+	raw := strings.TrimSuffix(sampleLibrary, "]") + `,{"id":"g2","name":"Users","requests":[]}]`
+	c := &composer{id: "test", draft: newTab().Request, section: "认证", historyID: "old"}
+	c.Name = " User "
+	c.URL = "https://example.org/users?q=one"
+	w := workspace{server: srv.URL, page: "client", project: "p", active: c, tabs: []*composer{c}, data: object{"data": object{"collections": raw}}}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(1280, 840))
+	a.Press("id:saved-g2-")
+	if w.selectedCollectionID != "g2" {
+		t.Fatalf("collection selected %q", w.selectedCollectionID)
+	}
+	a.Press("role:button 保存")
+	a.WaitUntil(2*time.Second, func() bool { return c.ref["collectionId"] == "g2" })
+	if c.Name != "User" || c.historyID != "" || c.section != "认证" || len(c.Params) != 1 || c.Params[0].Key != "q" {
+		t.Fatal(c)
+	}
+	id := c.ref["requestId"]
+	a.Press("id:saved-g-")
+	a.Clear("id:http-request-name")
+	a.Type("id:http-request-name", "Updated")
+	a.Key("mod+s")
+	a.WaitUntil(2*time.Second, func() bool { return strings.Contains(w.read("collections"), "Updated") })
+	if c.ref["requestId"] != id || c.ref["collectionId"] != "g2" {
+		t.Fatal(c.ref)
+	}
+	a.Press("role:button 另存为")
+	a.Press("role:button 另存至 Orders")
+	a.WaitUntil(2*time.Second, func() bool { return c.ref["collectionId"] == "g" })
+	groups, err := decodeLibrary(w.read("collections"))
+	if err != nil || len(list(groups[0]["requests"])) != 3 || len(list(groups[1]["requests"])) != 1 || c.section != "认证" {
+		t.Fatal(groups, err)
+	}
+	a.Press("role:button 另存为")
+	a.Press("role:button 新建集合并保存")
+	a.Type("id:name-prompt-input", "Exports")
+	a.Key("enter")
+	a.WaitUntil(2*time.Second, func() bool { return strings.Contains(w.read("collections"), "Exports") })
+	saved, err := decodeLibrary(w.read("collections"))
+	if err != nil || len(saved) != 3 || saved[2]["id"] != c.ref["collectionId"] || len(list(saved[2]["requests"])) != 1 {
+		t.Fatal(saved, err)
+	}
+	w.reconcileLibrary(groups[1:])
+	if c.ref != nil || c.Name != "Updated" || w.selectedCollectionID != "" {
+		t.Fatal("stale reference or missing draft")
 	}
 }
 

@@ -62,9 +62,6 @@ func (w *workspace) responseView(cx *core.Scope, c *composer) node {
 		return core.Text{Content: text, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})}
 	}
 	summary := row(label(tr("响应内容")), status, muted(fmt.Sprintf("%d ms", r.DurationMs)), muted(formatResponseSize(r.Size)))
-	if r.FinalURL != "" {
-		summary = core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []node{summary, muted(r.FinalURL)}}
-	}
 	mode := tr("原始内容")
 	if c.raw {
 		mode = tr("格式化")
@@ -75,27 +72,42 @@ func (w *workspace) responseView(cx *core.Scope, c *composer) node {
 	}
 	tabs := ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("响应内容"), Options: []ui.Option[string]{{Value: "body", Label: tr("响应正文")}, {Value: "headers", Label: tr("响应头")}}, Value: func() string { return selected }, OnChange: func(v string) { c.showHeaders = v == "headers"; w.redraw() }}
 	actions := []node{}
-	if !c.showHeaders {
+	text := c.responseText()
+	data, filename := r.Body, "response.txt"
+	copyLabel, copied, saveLabel, savedMessage := "复制正文", "响应正文已复制", "保存正文", "已保存响应正文"
+	if c.showHeaders {
+		data, filename = text, "headers.json"
+		copyLabel, copied, saveLabel, savedMessage = "复制响应头", "响应头已复制", "保存响应头", "已保存响应头"
+	} else {
 		actions = append(actions, btn(mode, func() { c.raw = !c.raw; w.redraw() }))
 	}
-	actions = append(actions, btn(tr("复制正文"), func() { cx.SetClipboard(r.Body); w.message.Set(tr("响应正文已复制")) }), primaryBtn(tr("保存正文"), func() {
-		cx.SaveFile(core.SaveOptions{Name: "response.txt", Data: []byte(r.Body)}, func(saved bool, _ string, err error) {
+	actions = append(actions, btn(tr(copyLabel), func() { cx.SetClipboard(data); w.message.Set(tr(copied)) }), primaryBtn(tr(saveLabel), func() {
+		cx.SaveFile(core.SaveOptions{Name: filename, Data: []byte(data)}, func(saved bool, _ string, err error) {
 			if err != nil {
 				w.message.Set(err.Error())
 			} else if saved {
-				w.message.Set(tr("已保存响应正文"))
+				w.message.Set(tr(savedMessage))
 			}
 		})
 	}))
-	nodes := []node{summary, tabs, row(actions...)}
-	text := c.responseText()
+	toolbar := func(n node) node {
+		return core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(34)}, Children: []node{n}}
+	}
+	nodes := []node{toolbar(summary), tabs, toolbar(row(actions...))}
+	fill := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	if text == "" {
-		nodes = append(nodes, label(tr("响应正文为空")))
+		nodes = append(nodes, core.View{Style: fill, Children: []node{label(tr("响应正文为空"))}})
 	} else {
-		nodes = append(nodes, codeBlock(cx, "response-content", text, 225))
+		nodes = append(nodes, codeBlockLayout(cx, "response-content", text, fill))
 	}
 	if r.Truncated {
 		nodes = append(nodes, label(tr("响应超出大小限制，当前内容已截断。")))
 	}
-	return scroll(nodes...)
+	if r.FinalURL != "" {
+		nodes = append(nodes, core.Text{Content: r.FinalURL, Selectable: core.SelectableOn, MaxLines: 2, Style: ui.TypeCaption.Merge(core.Style{Color: core.ColorTextMuted})})
+	}
+	fill.Direction = core.Column
+	fill.Padding = core.All(10)
+	fill.Gap = 6
+	return core.View{Style: fill, Children: nodes}
 }

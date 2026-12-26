@@ -40,6 +40,72 @@ func TestNativeWorkspace(t *testing.T) {
 	a.Find("role:button 连接并保存")
 }
 
+func TestProjectManagement(t *testing.T) {
+	t.Setenv("DATABASE_PATH", filepath.Join(t.TempDir(), "projects.sqlite"))
+	t.Setenv("PORT", "0")
+	t.Setenv("REQMOCKER_HOST", "127.0.0.1")
+	t.Setenv("WEB_SUB_PATH", "/sub")
+	server, err := application.Start(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+	w := workspace{server: "http://127.0.0.1:" + server.Config.Port + "/sub", page: "projects"}
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(840, 680))
+	w.refresh()
+	a.WaitUntil(3*time.Second, func() bool { return len(w.projects) == 1 && w.project != "" && w.message.Get() == "" })
+	original := w.project
+	a.Find("role:button 至少保留一个项目")
+	// A second client creates a conflicting name after the list has loaded.
+	other, err := call(t.Context(), w.server, "POST", "/projects", object{"name": "Concurrent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Press("id:project-create")
+	a.Type("id:name-prompt-input", "Concurrent")
+	a.Key("enter")
+	a.WaitUntil(3*time.Second, func() bool { return w.nameDialogError.Get() != "" })
+	if !w.nameDialogOpen.Get() || w.nameDialogValue != "Concurrent" || w.nameDialogBusy.Get() {
+		t.Fatal("lost draft after server conflict")
+	}
+	if _, err = call(t.Context(), w.server, "DELETE", "/projects/"+str(other["data"].(object), "id"), nil); err != nil {
+		t.Fatal(err)
+	}
+	a.Clear("id:name-prompt-input")
+	a.Type("id:name-prompt-input", " Demo ")
+	a.Key("enter")
+	a.WaitUntil(3*time.Second, func() bool { return len(w.projects) == 2 && w.name == "Demo" })
+	id := w.project
+	a.Press("id:project-copy-" + id)
+	a.Find("text:项目 ID 已复制")
+	a.Press("id:project-edit-" + original)
+	a.Clear("id:name-prompt-input")
+	a.Type("id:name-prompt-input", " demo ")
+	a.Key("enter")
+	a.Find("text:项目名称已存在")
+	a.Clear("id:name-prompt-input")
+	a.Type("id:name-prompt-input", "Original")
+	a.Key("enter")
+	a.WaitUntil(3*time.Second, func() bool { return str(lookup(w.projects, original), "name") == "Original" })
+	if w.project != id {
+		t.Fatal("rename changed active project")
+	}
+	a.Press("id:project-delete-" + id)
+	a.Press("id:confirm-dialog >> role:button 取消")
+	a.Find("id:project-open-" + id)
+	a.Press("id:project-delete-" + id)
+	a.Press("id:confirm-dialog >> role:button 确认删除")
+	a.WaitUntil(3*time.Second, func() bool {
+		return len(w.projects) == 1 && w.project == original && w.name == "Original" && w.message.Get() == ""
+	})
+	a.Find("role:button 至少保留一个项目")
+}
+
 func TestNativeComposer(t *testing.T) {
 	request := newTab()
 	active := &composer{id: request.ID, draft: request.Request, section: "正文"}
@@ -57,7 +123,11 @@ func TestNativeComposer(t *testing.T) {
 	}
 	a.Press("role:tab 参数")
 	a.Press("role:button 添加参数")
-	a.Find("text:名称")
+	a.Type("id:http-pair-key-"+w.active.Params[0].ID, "limit")
+	a.Type("id:http-pair-value-"+w.active.Params[0].ID, "10")
+	if w.active.Params[0].Key != "limit" || w.active.Params[0].Value != "10" {
+		t.Fatal(w.active.Params)
+	}
 	a.Press("role:tab 请求头")
 	a.Press("role:button 添加参数")
 	a.Press("role:button 新建请求")
@@ -253,6 +323,20 @@ func TestRequestWorkspaceRespondsToLiveResize(t *testing.T) {
 	a.Resize(900, 760)
 	assertAxis("request library split at narrow width", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
 	assertAxis("request response split at narrow width", "http-request-form-panel", "http-response-panel", base.Horizontal)
+	for _, width := range []core.Points{900, 720, 640} {
+		a.Resize(width, 760)
+		form := a.Find("id:http-request-form-panel").Bounds()
+		response := a.Find("id:http-response-panel").Bounds()
+		if form.Size.Width < 318 || response.Size.Width < 278 {
+			t.Fatalf("panels too small at %v: form=%v response=%v", width, form, response)
+		}
+	}
+	a.Press("id:library-toggle")
+	a.Find("id:http-request-library")
+	a.Press("id:library-toggle")
+	a.Press("id:sidebar-toggle")
+	a.Find("id:app-sidebar")
+	a.Press("id:sidebar-toggle")
 	a.Resize(1100, 760)
 	assertAxis("restored request library split", "http-request-library-panel", "http-request-editor-panel", base.Horizontal)
 	assertAxis("restored request response split", "http-request-form-panel", "http-response-panel", base.Horizontal)
@@ -353,6 +437,7 @@ func TestNativeServerConnectionSavesRemoteAddress(t *testing.T) {
 	t.Setenv("PORT", "0")
 	t.Setenv("REQMOCKER_HOST", "127.0.0.1")
 	t.Setenv("WEB_SUB_PATH", "/remote")
+	t.Setenv("MOCK_API_PREFIX", "/custom")
 	app, err := application.Start(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -383,6 +468,15 @@ func TestNativeServerConnectionSavesRemoteAddress(t *testing.T) {
 	}
 	if got, err := os.ReadFile(config); err != nil || string(got) != remote {
 		t.Fatalf("saved server address = %q, error = %v", got, err)
+	}
+	a.Find("id:sidebar-service-url")
+	a.Press("id:sidebar-copy-id")
+	if w.message.Get() != tr("项目 ID 已复制") {
+		t.Fatal(w.message.Get())
+	}
+	a.Press("id:sidebar-copy-url")
+	if got := w.message.Get(); got != tr("已复制地址")+"  "+remote+"/custom/"+projectID {
+		t.Fatal(got)
 	}
 }
 

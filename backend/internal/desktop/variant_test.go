@@ -70,6 +70,9 @@ func TestRuleValidation(t *testing.T) {
 	if err != nil || v.Query[0].Value != "" {
 		t.Fatal(err, v.Query)
 	}
+	if f.Query[0].Value != "stale" {
+		t.Fatal("preparing a submission mutated the editor")
+	}
 	f.Query[0].Operator = "regex"
 	f.Query[0].Value = "["
 	if _, err := f.input(); err == nil {

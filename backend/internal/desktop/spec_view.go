@@ -209,15 +209,8 @@ func (w *workspace) specEditor(data libraryData, g object, folder string) {
 						return
 					}
 					current["collections"] = str(result, "encoded")
-					for _, tab := range w.tabs {
-						if tab.ref == nil {
-							continue
-						}
-						group := lookup(updated, tab.ref["collectionId"])
-						if lookup(list(group["requests"]), tab.ref["requestId"]) == nil {
-							tab.ref = nil
-						}
-					}
+					w.reconcileLibrary(updated)
+					w.selectedCollectionID = str(next, "id")
 					w.detail = nil
 					w.updateSyncedTabs(g, next)
 					w.ensureBaseURL(str(result["result"].(object), "baseUrl"))
