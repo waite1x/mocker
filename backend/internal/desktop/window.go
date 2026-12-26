@@ -116,8 +116,6 @@ func Run() {
 			w.applyPreferences(nil)
 			w.tick = core.NewSignal(cx, 0)
 			w.message = core.NewSignal(cx, "")
-			w.nameDialogOpen = core.NewSignal(cx, false)
-			w.confirmDialogOpen = core.NewSignal(cx, false)
 			if err != nil {
 				w.page = "server"
 				w.message.Set(err.Error())
@@ -139,7 +137,7 @@ func Run() {
 func (w *workspace) redraw() { w.tick.Update(func(i int) int { return i + 1 }) }
 
 func (w *workspace) redrawDetail() {
-	if w.page == "tree" && w.detailTick != nil {
+	if (w.page == "tree" || w.page == "client") && w.detailTick != nil {
 		w.detailTick.Update(func(i int) int { return i + 1 })
 		return
 	}
@@ -527,6 +525,8 @@ func (w *workspace) shell(cx *core.Scope) node {
 	open := core.NewSignal(cx, true)
 	sidebarWidth := core.NewSignal(cx, core.Points(210))
 	w.detailTick = core.NewSignal(cx, 0)
+	w.nameDialogOpen = core.NewSignal(cx, false)
+	w.confirmDialogOpen = core.NewSignal(cx, false)
 	w.localeSignal = core.NewSignal(cx, w.prefs.locale)
 	return core.Dynamic(func(cx *core.Scope) node {
 		w.localeSignal.Get()

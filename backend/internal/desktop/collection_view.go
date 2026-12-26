@@ -71,26 +71,24 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 	if w.collapsed == nil {
 		w.collapsed = map[savedNode]bool{}
 	}
-	nodes := []node{row(label(tr("请求集合")), btn(tr("新建集合"), func() {
+	create := ui.IconButton{Icon: lucide.Plus, Label: tr("新建集合"), OnPress: func() {
 		w.namePrompt(tr("新建集合"), "", func(name string) {
 			w.commitLibrary(append(data, object{"id": uuid.NewString(), "name": name, "folders": []any{}, "requests": []any{}}), nil)
 		})
-	}))}
+	}}
 	filter := core.NewSignal(cx, w.search)
-	nodes = append(nodes, ui.Input{Placeholder: tr("搜索"), Value: filter.Get, OnChange: func(value string) {
+	nodes := []node{row(grow(ui.Input{Placeholder: tr("搜索"), Value: filter.Get, OnChange: func(value string) {
 		w.search = value
 		filter.Set(value)
 		w.redraw()
-	}})
+	}}), create)}
+	query := strings.ToLower(strings.TrimSpace(w.search))
 
 	byNode := map[savedNode]object{}
 	children := map[savedNode][]savedNode{}
 	var roots []savedNode
 	for _, g := range data {
 		groupID := str(g, "id")
-		if !strings.Contains(strings.ToLower(str(g, "name")), strings.ToLower(w.search)) {
-			continue
-		}
 		root := savedNode{group: groupID, kind: "root"}
 		if _, exists := w.collapsed[root]; !exists {
 			w.collapsed[root] = false
@@ -144,9 +142,29 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 			children[parent] = valid
 		}
 		prune(root)
+		if query != "" {
+			var matches func(savedNode) bool
+			matches = func(n savedNode) bool {
+				item := byNode[n]
+				if strings.Contains(strings.ToLower(str(item, "name")+" "+str(item, "url")+" "+str(item, "method")), query) {
+					return true
+				}
+				var keep []savedNode
+				for _, child := range children[n] {
+					if matches(child) {
+						keep = append(keep, child)
+					}
+				}
+				children[n] = keep
+				return len(keep) > 0
+			}
+			if !matches(root) {
+				roots = roots[:len(roots)-1]
+			}
+		}
 	}
 	if w.collectionSelection == nil {
-		w.collectionSelection = ui.NewSelection(cx, false)
+		w.collectionSelection = ui.NewSelection(w.cx, false)
 	}
 
 	nodes = append(nodes, ui.Tree{
@@ -170,7 +188,7 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 			}
 			return keys
 		},
-		Expanded: func(key any) bool { return !w.collapsed[key.(savedNode)] },
+		Expanded: func(key any) bool { return query != "" || !w.collapsed[key.(savedNode)] },
 		OnExpand: func(key any, expanded bool) {
 			w.collapsed[key.(savedNode)] = !expanded
 			w.redraw()

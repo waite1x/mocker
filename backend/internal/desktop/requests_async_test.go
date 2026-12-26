@@ -138,7 +138,7 @@ func TestNativeComposerSendsAcrossTabsWithoutCanceling(t *testing.T) {
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 960))
 	a.Press("id:http-send")
-	a.Press("role:button B")
+	a.Press("role:tab B")
 	a.Press("id:http-send")
 	a.WaitUntil(4*time.Second, func() bool {
 		mu.Lock()

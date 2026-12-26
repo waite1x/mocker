@@ -18,6 +18,7 @@ import (
 
 type composer struct {
 	id, historyID string
+	sendError     string
 	sendSeq       uint64
 	sendCancel    context.CancelFunc
 	sending       bool
@@ -95,7 +96,16 @@ func (w *workspace) library(cx *core.Scope) []node {
 		}
 		w.specTargetPicker(data)
 	}))
-	return append(nodes, w.collectionTree(cx)...)
+	return append([]node{row(nodes...)}, w.collectionTree(cx)...)
+}
+
+func (w *workspace) showSendError(c *composer, message string) {
+	w.cancelSend(c)
+	c.showResponse(nil)
+	c.sendError = message
+	if w.active == c {
+		w.redrawDetail()
+	}
 }
 
 func (w *workspace) send(c *composer, curl bool) {
@@ -108,7 +118,11 @@ func (w *workspace) send(c *composer, curl bool) {
 	}
 
 	if err := c.syncURL(); err != nil {
-		w.message.Set(err.Error())
+		if curl {
+			w.message.Set(err.Error())
+		} else {
+			w.showSendError(c, err.Error())
+		}
 		return
 	}
 	for id, paths := range c.uploads {
@@ -130,7 +144,7 @@ func (w *workspace) send(c *composer, curl bool) {
 	}
 	req, e := w.effectiveDraft(c).prepare(env, files)
 	if e != nil {
-		w.message.Set(e.Error())
+		w.showSendError(c, e.Error())
 		return
 	}
 	target := w.local
@@ -138,7 +152,7 @@ func (w *workspace) send(c *composer, curl bool) {
 		target = w.server
 	}
 	if target == "" {
-		w.message.Set(tr("本机服务不可用"))
+		w.showSendError(c, tr("本机服务不可用"))
 		return
 	}
 	var snapshot draft
@@ -154,6 +168,7 @@ func (w *workspace) send(c *composer, curl bool) {
 	id := c.sendSeq
 	ctx, cancel := context.WithCancel(context.Background())
 	c.sendCancel = cancel
+	c.sendError = ""
 	c.sending = true
 	if w.sendCancels == nil {
 		w.sendCancels = map[*composer]context.CancelFunc{}
@@ -214,8 +229,7 @@ func (w *workspace) send(c *composer, curl bool) {
 			}
 			c.sendCancel = nil
 			c.sending = false
-			w.message.Set(err.Error())
-			w.redraw()
+			w.showSendError(c, err.Error())
 		})
 	}()
 }
@@ -263,6 +277,30 @@ func (w *workspace) cancelSend(c *composer) {
 }
 
 func (w *workspace) client(cx *core.Scope) node {
+	pane := w.requestLibraryPanel(cx)
+	editor := core.Dynamic(func(cx *core.Scope) node {
+		if w.detailTick != nil {
+			w.detailTick.Get()
+		}
+		if sel := w.collectionSelection; sel != nil && w.detail == nil {
+			if c := w.active; c != nil && c.ref != nil {
+				n := savedNode{group: c.ref["collectionId"], kind: "requests", id: c.ref["requestId"]}
+				if !sel.Has(n) {
+					sel.Set(n)
+				}
+			} else if len(sel.Keys()) > 0 {
+				sel.Clear()
+			}
+		}
+		if w.detail != nil {
+			return w.detail(cx)
+		}
+		return w.requestEditor(cx)
+	})
+	return w.requestWorkspace(cx, pane, editor)
+}
+
+func (w *workspace) requestEditor(cx *core.Scope) node {
 	if w.active == nil {
 		cx.OnKey("mod+t", func() { w.add(newTab().Request) })
 		return w.emptyClient(cx)
@@ -289,7 +327,7 @@ func (w *workspace) client(cx *core.Scope) node {
 		w.redraw()
 	}
 	cx.OnKey("mod+s", save)
-	tabs := []node{btn("+", func() { w.add(newTab().Request) })}
+	newRequest := ui.IconButton{Icon: lucide.Plus, Label: tr("新建请求"), OnPress: func() { w.add(newTab().Request) }}
 	closeTab := func(target *composer) {
 		index := slices.Index(w.tabs, target)
 		if index < 0 {
@@ -308,20 +346,29 @@ func (w *workspace) client(cx *core.Scope) node {
 		}
 		w.redraw()
 	}
-	for _, t := range w.tabs {
-		tab := t
-		title := t.Name
-		if t == c {
-			title = "● " + title
+	options := make([]ui.Option[*composer], 0, len(w.tabs))
+	for _, tab := range w.tabs {
+		title := tab.Name
+		if title == "" {
+			title = tr("新请求")
 		}
-		if t.sending {
+		if tab.historyID != "" {
+			title = tr("发送历史") + " · " + title
+		}
+		if tab.sending {
 			title = "◌ " + title
 		}
-		tabs = append(tabs, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 0}, Children: []node{
-			btn(title, func() { w.active = tab; w.redraw() }),
-			ui.Button{TestID: "http-tab-close-" + tab.id, Variant: ui.ButtonGhost, Icon: lucide.X, Label: tr("关闭") + " " + tab.Name, OnPress: func() { closeTab(tab) }},
-		}})
+		options = append(options, ui.Option[*composer]{Value: tab, Label: title, TestID: "http-tab-" + tab.id, Content: row(
+			core.Text{Content: title, MaxLines: 1, Style: core.Style{MaxWidth: core.Pt(180)}},
+			ui.IconButton{TestID: "http-tab-close-" + tab.id, Size: 22, Icon: lucide.X, Label: tr("关闭") + " " + title, OnPress: func() { closeTab(tab) }},
+		)})
 	}
+	tabs := ui.Tabs[*composer]{TestID: "http-request-tabs", Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("发送请求"), Options: options, Value: func() *composer { return w.active }, OnChange: func(tab *composer) {
+		if slices.Contains(w.tabs, tab) {
+			w.active = tab
+			w.redrawDetail()
+		}
+	}}
 	cx.OnKey("mod+w", func() { closeTab(c) })
 	source := tr("本机发送")
 	if c.remote {
@@ -365,25 +412,33 @@ func (w *workspace) client(cx *core.Scope) node {
 	}
 	methodEditor := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MaxWidth: core.Pct(55), FlexShrink: core.Shrink(1), Gap: 4}, Children: methodControls}
 	description := core.NewSignal(cx, c.Description)
-	descriptionField := ui.Input{TestID: "http-description", Multiline: true, Value: description.Get, OnChange: func(value string) {
+	descriptionField := ui.Input{TestID: "http-description", Placeholder: tr("请求说明"), Multiline: true, Value: description.Get, OnChange: func(value string) {
 		c.Description = value
 		description.Set(value)
-	}, Style: core.Style{Height: core.Pt(84)}}
-	nodes := []node{row(
-		core.Scroll{Horizontal: true, HideIndicator: true, TestID: "request-tabs-scroll", Style: core.Style{Height: core.Pt(36), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []node{row(tabs...)}},
+	}, Style: core.Style{Height: core.Pt(56)}}
+	header := []node{row(
+		core.Scroll{Horizontal: true, HideIndicator: true, TestID: "request-tabs-scroll", Style: core.Style{Height: core.Pt(36), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []node{tabs}}, newRequest,
 		w.environmentPicker(),
-	), row(grow(field(cx, &c.Name, tr("请求名"), false)), btn(source, func() { c.remote = !c.remote; w.redraw() }), primaryBtn(tr("保存"), save), primaryBtn(tr("另存为"), func() { c.section = "保存"; w.redraw() }), btn("cURL", func() { w.send(c, true) })),
-		core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []node{label(tr("请求说明")), descriptionField}},
-		row(methodEditor, grow(withVariableHint(cx, field(cx, &c.URL, "https://", false), &c.URL, c.env)), ui.Button{TestID: "http-send", Text: tr("发送"), OnPress: func() { w.send(c, false) }})}
+	),
+		row(methodEditor, grow(withVariableHint(cx, field(cx, &c.URL, "https://", false), &c.URL, c.env)), ui.Button{Style: autoButtonStyle(), Icon: lucide.Send, TestID: "http-send", Text: tr("发送"), OnPress: func() { w.send(c, false) }})}
 	if c.sending {
-		nodes = append(nodes, ui.Button{Variant: ui.ButtonOutline, Style: autoButtonStyle(), TestID: "http-stop", Text: tr("停止当前请求"), OnPress: func() { w.cancelSend(c) }})
+		header = append(header, ui.Button{Variant: ui.ButtonOutline, Style: autoButtonStyle(), TestID: "http-stop", Text: tr("停止当前请求"), OnPress: func() { w.cancelSend(c) }})
 	}
 	if w.server != w.local {
-		nodes = append(nodes, label(tr("请求与响应历史将保存到 ")+w.server))
+		header = append(header, label(tr("请求与响应历史将保存到 ")+w.server))
 	}
+	nodes := []node{row(grow(field(cx, &c.Name, tr("请求名"), false)), btn(source, func() { c.remote = !c.remote; w.redrawDetail() }))}
+	nodes = append(nodes, descriptionField)
 	var sectionOptions []ui.Option[string]
 	for _, s := range []string{"参数", "请求头", "认证", "正文", "环境"} {
-		sectionOptions = append(sectionOptions, ui.Option[string]{Value: s, Label: tr(s)})
+		title := tr(s)
+		if s == "参数" {
+			title += fmt.Sprintf(" (%d)", len(c.Params)+len(c.PathParams))
+		}
+		if s == "请求头" {
+			title += fmt.Sprintf(" (%d)", len(c.Headers))
+		}
+		sectionOptions = append(sectionOptions, ui.Option[string]{Value: s, Label: title})
 	}
 	selectSection := func(s string) {
 		if s == "参数" {
@@ -393,9 +448,9 @@ func (w *workspace) client(cx *core.Scope) node {
 			}
 		}
 		c.section = s
-		w.redraw()
+		w.redrawDetail()
 	}
-	nodes = append(nodes, ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("请求编辑器"), Options: sectionOptions, Value: func() string { return c.section }, OnChange: selectSection}, label(tr(c.section)))
+	nodes = append(nodes, ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("请求编辑器"), Options: sectionOptions, Value: func() string { return c.section }, OnChange: selectSection})
 	switch c.section {
 	case "参数":
 		nodes = append(nodes, w.pairSection(cx, c, "路径")...)
@@ -453,6 +508,11 @@ func (w *workspace) client(cx *core.Scope) node {
 	default:
 		nodes = append(nodes, w.pairs(cx, c)...)
 	}
+	if c.section == "保存" {
+		nodes = append(nodes, btn(tr("取消"), func() { selectSection("正文") }))
+	} else {
+		nodes = append(nodes, row(primaryBtn(tr("保存"), save), btn(tr("另存为"), func() { selectSection("保存") }), btn("cURL", func() { w.send(c, true) })))
+	}
 	requestEditor := scroll(nodes...)
 	axis := base.Horizontal
 	editor := ui.ResizablePanelGroup{TestID: "http-request-response-split", Axis: axis, HandleLabel: tr("调整请求与响应分隔线"), Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pct(100), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, OnResize: func(sizes []core.Points) {
@@ -463,7 +523,7 @@ func (w *workspace) client(cx *core.Scope) node {
 		{TestID: "http-request-form-panel", Size: func() core.Points { return w.requestPanelWidth }, MinSize: 320, Children: []node{requestEditor}},
 		{TestID: "http-response-panel", MinSize: 280, Children: []node{w.responseView(cx, c)}},
 	}}
-	return w.requestWorkspace(cx, w.requestLibraryPanel(cx), editor)
+	return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []node{stack(header...), editor}}
 }
 
 func (w *workspace) environmentEditor(env environment) {
@@ -486,7 +546,7 @@ func (w *workspace) environmentEditor(env environment) {
 	}
 	w.detail = func(cx *core.Scope) node {
 		cx.OnKey("mod+s", save)
-		nodes := []node{row(primaryBtn(tr("保存环境"), save), btn(tr("取消"), w.closeDetail)), field(cx, &env.Name, tr("环境名称"), false), label(tr("发送位置 · browser 对应桌面本机")), choice(cx, &env.SendLocation, "browser server")}
+		nodes := []node{field(cx, &env.Name, tr("环境名称"), false), label(tr("发送位置 · browser 对应桌面本机")), choice(cx, &env.SendLocation, "browser server")}
 		for i := range env.Variables {
 			p := &env.Variables[i]
 			state := tr("启用")
@@ -496,7 +556,7 @@ func (w *workspace) environmentEditor(env environment) {
 			nodes = append(nodes, row(btn(state, func() { p.Enabled = !p.Enabled; w.redraw() }), grow(field(cx, &p.Key, tr("变量"), false)), grow(field(cx, &p.Value, tr("值"), false)), grow(field(cx, &p.Description, tr("说明"), false)), btn(tr("删除"), func() { env.Variables = slices.Delete(env.Variables, i, i+1); w.redraw() })))
 		}
 		nodes = append(nodes, btn(tr("添加变量"), func() { env.Variables = append(env.Variables, pair{ID: uuid.NewString(), Enabled: true}); w.redraw() }))
-		return scroll(nodes...)
+		return scroll(append(nodes, row(primaryBtn(tr("保存环境"), save), btn(tr("取消"), w.closeDetail)))...)
 	}
 	w.redraw()
 }

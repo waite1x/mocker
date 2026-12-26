@@ -43,6 +43,9 @@ func formatResponseSize(size int64) string {
 }
 
 func (w *workspace) responseView(cx *core.Scope, c *composer) node {
+	if c.sendError != "" {
+		return scroll(row(label(tr("响应内容")), ui.Badge{Text: tr("发送失败"), Variant: ui.BadgeDanger}), core.Text{TestID: "http-response-error", Content: c.sendError, Selectable: core.SelectableOn})
+	}
 	r := c.response
 	if r == nil {
 		return core.View{TestID: "http-response-empty", Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, MinHeight: core.Pt(0)}, Children: []node{

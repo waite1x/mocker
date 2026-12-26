@@ -48,7 +48,7 @@ func (w *workspace) collectionEditor(data libraryData, g object) {
 	w.detail = func(cx *core.Scope) node {
 		cx.OnKey("mod+s", save)
 		a := &s.Auth
-		nodes := []node{row(label(tr("集合设置 · ")+str(g, "name")), primaryBtn(tr("保存"), save), btn(tr("取消"), w.closeDetail)),
+		nodes := []node{label(tr("集合设置 · ") + str(g, "name")),
 			label(tr("默认认证")), w.picker(a.Type, "none basic bearer api-key", func(v string) { a.Type = v })}
 		switch a.Type {
 		case "basic":
@@ -68,7 +68,7 @@ func (w *workspace) collectionEditor(data libraryData, g object) {
 			nodes = append(nodes, row(btn(state, func() { h.Enabled = !h.Enabled; w.redraw() }), grow(suggestions(cx, &h.Key, tr("名称"), "collection-header-key-"+h.ID, func() []string { return commonHeaders }, env)), grow(suggestions(cx, &h.Value, tr("值"), "collection-header-value-"+h.ID, func() []string { return commonHeaderValues[strings.ToLower(strings.TrimSpace(h.Key))] }, env)), grow(field(cx, &h.Description, tr("说明"), false)), btn(tr("删除"), func() { s.Headers = slices.Delete(s.Headers, i, i+1); w.redraw() })))
 		}
 		nodes = append(nodes, btn(tr("添加请求头"), func() { s.Headers = append(s.Headers, pair{ID: uuid.NewString(), Enabled: true}); w.redraw() }))
-		return scroll(nodes...)
+		return scroll(append(nodes, row(primaryBtn(tr("保存"), save), btn(tr("取消"), w.closeDetail)))...)
 	}
 	w.redraw()
 }

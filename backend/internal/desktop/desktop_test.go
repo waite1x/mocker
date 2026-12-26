@@ -60,7 +60,7 @@ func TestNativeComposer(t *testing.T) {
 	a.Find("text:名称")
 	a.Press("role:tab 请求头")
 	a.Press("role:button 添加参数")
-	a.Press("role:button +")
+	a.Press("role:button 新建请求")
 	a.Press("id:http-tab-close-" + w.active.id)
 	if len(w.tabs) != 1 || len(w.active.Params) != 1 || len(w.active.Headers) != 1 {
 		t.Fatal("tab lost its draft")

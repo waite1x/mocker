@@ -79,9 +79,20 @@ func (w *workspace) restoreTabs() error {
 	if err = json.NewDecoder(f).Decode(&session); err != nil {
 		return err
 	}
+	var preview *composer
 	for _, tab := range session.Tabs {
 		c := &composer{id: tab.ID, draft: tab.Request, ref: tab.SavedRef, historyID: tab.SourceHistoryID, section: "正文"}
 		c.showResponse(tab.Response)
+		if c.historyID != "" {
+			if preview == nil {
+				preview = c
+			} else if tab.ID == session.Active {
+				preview.historyID = ""
+				preview = c
+			} else {
+				c.historyID = ""
+			}
+		}
 		w.tabs = append(w.tabs, c)
 		if w.active == nil || tab.ID == session.Active {
 			w.active = c
@@ -91,15 +102,36 @@ func (w *workspace) restoreTabs() error {
 }
 
 func (c *composer) showResponse(r *mockapi.HTTPResponse) {
+	c.sendError = ""
 	c.response = r
 	c.showHeaders = false
 }
 
+func (w *workspace) showRequest() {
+	if w.page != "client" {
+		w.open("client")
+		return
+	}
+	w.detail = nil
+	w.redraw()
+}
+
 func (w *workspace) openSaved(d draft, collectionID, requestID, historyID string, r *mockapi.HTTPResponse) {
-	for _, c := range w.tabs {
-		if (historyID != "" && c.historyID == historyID) || (requestID != "" && c.ref["collectionId"] == collectionID && c.ref["requestId"] == requestID) {
+	for i, c := range w.tabs {
+		if historyID != "" && c.historyID != "" {
+			if c.historyID != historyID {
+				w.cancelSend(c)
+				c = &composer{id: c.id, historyID: historyID, draft: d, section: "正文", env: c.env, remote: c.remote}
+				c.showResponse(r)
+				w.tabs[i] = c
+			}
 			w.active = c
-			w.open("client")
+			w.showRequest()
+			return
+		}
+		if requestID != "" && c.ref["collectionId"] == collectionID && c.ref["requestId"] == requestID {
+			w.active = c
+			w.showRequest()
 			return
 		}
 	}
@@ -109,7 +141,7 @@ func (w *workspace) openSaved(d draft, collectionID, requestID, historyID string
 	}
 	w.active.historyID = historyID
 	w.active.showResponse(r)
-	w.open("client")
+	w.showRequest()
 }
 
 // Patch only the request fields the editor owns. Retain folder ordering,

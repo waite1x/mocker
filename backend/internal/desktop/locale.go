@@ -40,6 +40,7 @@ var translations = map[string]struct{ english, traditional string }{
 	"停止当前请求":         {"Stop this request", "停止這個請求"},
 	"请求已完成，但历史保存失败：": {"Request completed, but history could not be saved: ", "請求已完成，但歷史儲存失敗："},
 	"历史记录分页":         {"Request history pages", "傳送記錄分頁"},
+	"发送失败":           {"Send failed", "傳送失敗"},
 	"尚无发送历史":         {"No request history yet", "尚無傳送記錄"},
 	"没有符合条件的发送历史":    {"No matching request history", "沒有符合條件的傳送記錄"},
 	"没有匹配的接口":        {"No matching endpoints", "沒有符合條件的介面"},

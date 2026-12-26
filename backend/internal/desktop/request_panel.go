@@ -26,7 +26,7 @@ func (w *workspace) emptyClient(cx *core.Scope) node {
 			ui.Button{Variant: ui.ButtonOutline, TestID: "http-new-request-empty", Text: tr("新建请求"), OnPress: func() { w.add(newTab().Request) }},
 		}},
 	}}
-	return w.requestWorkspace(cx, w.requestLibraryPanel(cx), content)
+	return content
 }
 
 func (w *workspace) environmentPicker() node {
@@ -55,7 +55,7 @@ func (w *workspace) environmentPicker() node {
 func (w *workspace) requestLibraryPanel(cx *core.Scope) node {
 	return core.View{TestID: "http-request-library", Style: core.Style{Direction: core.Column, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []node{
 		row(
-			grow(ui.Tabs[string]{TestID: "http-panel-tabs", Equal: true, Label: tr("请求面板"), Value: func() string { return w.httpPanel }, Options: []ui.Option[string]{
+			grow(ui.Tabs[string]{TestID: "http-panel-tabs", Variant: ui.TabsUnderline, Size: ui.SizeSmall, Equal: true, Label: tr("请求面板"), Value: func() string { return w.httpPanel }, Options: []ui.Option[string]{
 				{Value: "collections", Label: tr("请求集合")}, {Value: "history", Label: tr("发送历史")},
 			}, OnChange: func(value string) { w.httpPanel = value; w.clientHistoryPage = 1; w.redraw() }}),
 			core.Dynamic(func(cx *core.Scope) node {
@@ -66,8 +66,7 @@ func (w *workspace) requestLibraryPanel(cx *core.Scope) node {
 				var entries []json.RawMessage
 				_ = json.Unmarshal([]byte(w.read("history")), &entries)
 				return ui.Button{TestID: "http-history-clear", Variant: ui.ButtonGhost, Icon: lucide.Trash, Label: tr("清空历史记录"), Disabled: func() bool { return len(entries) == 0 }, OnPress: func() {
-					w.clientHistoryPage = 1
-					w.write("history", "[]")
+					w.confirmPrompt(tr("删除全部发送历史，包括筛选外的记录？"), func() { w.write("history", "[]") })
 				}}
 			}),
 		),
@@ -82,7 +81,7 @@ func (w *workspace) requestWorkspace(cx *core.Scope, pane, editor node) node {
 			w.httpPanelWidth = sizes[0]
 		}
 	}, Panels: []base.ResizablePanel{
-		{TestID: "http-request-library-panel", Size: func() core.Points { return w.httpPanelWidth }, MinSize: 240, Children: []node{pane}},
+		{TestID: "http-request-library-panel", Size: func() core.Points { return w.httpPanelWidth }, MinSize: 256, Children: []node{pane}},
 		{TestID: "http-request-editor-panel", MinSize: 600, Children: []node{editor}},
 	}}
 }
