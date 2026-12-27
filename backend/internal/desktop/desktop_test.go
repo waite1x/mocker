@@ -31,13 +31,27 @@ func TestNativeWorkspace(t *testing.T) {
 		w.message = core.NewSignal(cx, "")
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 820))
+	centerY := func(id string) core.Points {
+		v := a.Find("id:" + id)
+		y := v.Frame.Size.Height / 2
+		for ; v != nil; v = v.Parent {
+			y += v.Frame.Origin.Y
+		}
+		return y
+	}
+	if delta := centerY("project-picker") - centerY("sidebar-toggle"); delta > 1 || delta < -1 {
+		t.Fatalf("project picker offset %v", delta)
+	}
+	if a.Find("id:sidebar-server").Frame.Origin.Y < 500 {
+		t.Fatal("server footer should sit below navigation")
+	}
 	a.Find("text:Demo")
 	a.Press("role:button 新建项目")
 	a.Find("role:button 保存")
 	a.Press("id:name-dialog >> role:button 取消")
-	w.open("server")
-	a.WaitUntil(2*time.Second, func() bool { return w.page == "server" })
-	a.Find("role:button 连接并保存")
+	a.Press("id:nav-settings")
+	a.WaitUntil(2*time.Second, func() bool { return w.page == "preferences" })
+	a.Find("id:server-add")
 }
 
 func TestProjectManagement(t *testing.T) {
@@ -468,23 +482,73 @@ func TestNativeServerConnectionSavesRemoteAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := filepath.Join(t.TempDir(), "settings", "desktop-server")
-	w := &workspace{page: "server", config: config, local: "http://127.0.0.1:1", hostLocale: "en"}
+	w := &workspace{page: "preferences", config: config, local: "http://127.0.0.1:1", hostLocale: "en"}
 	a := startDesktop(t, func(cx *core.Scope) node {
 		w.cx = cx
 		w.tick = core.NewSignal(cx, 0)
 		w.message = core.NewSignal(cx, "")
 		return w.shell(cx)
 	}, nsgotest.Size(960, 720))
-	a.Type("id:server-address", remote)
-	a.Press("id:server-connect")
+	a.Type("id:server-address", remote+"/api/")
+	a.Press("id:server-add")
+	a.Find("id:server-table")
+	a.Type("id:server-address", "https://example.com:8081/test/api")
+	a.Press("id:server-add")
+	saved := &workspace{config: config, local: w.local}
+	saved.loadServers()
+	if len(saved.servers) != 2 || saved.servers[1] != "https://example.com:8081/test" || saved.address != w.local {
+		t.Fatal(saved.servers, saved.address)
+	}
+	a.Press("id:server-menu-1")
+	a.Press("text:编辑")
+	a.Clear("id:server-edit-address")
+	a.Type("id:server-edit-address", "https://example.com:9090/api")
+	a.Press("id:server-edit-save")
+	saved.loadServers()
+	if saved.servers[1] != "https://example.com:9090" {
+		t.Fatal(saved.servers)
+	}
+	a.Press("id:server-menu-1")
+	a.Press("text:删除")
+	a.Press("id:confirm-dialog >> role:button 确认删除")
+	if len(w.servers) != 1 {
+		t.Fatal(w.servers)
+	}
+	a.Press("id:server-menu-0")
+	a.Press("text:设为当前服务器")
 	a.WaitUntil(3*time.Second, func() bool { return w.server == remote && w.project == projectID })
-	if msg := w.message.GetUntracked(); msg != "" {
+	if msg := w.message.GetUntracked(); msg != fmt.Sprintf(tr("已切换至 %s"), remote) {
 		t.Fatal(msg)
 	}
 	if got, err := os.ReadFile(config); err != nil || string(got) != remote {
 		t.Fatalf("saved server address = %q, error = %v", got, err)
 	}
-	for _, id := range []string{"sidebar-service-url", "sidebar-copy-id", "sidebar-copy-url"} {
+	a.Press("id:server-menu-0")
+	a.Press("text:" + tr("编辑"))
+	a.Clear("id:server-edit-address")
+	a.Type("id:server-edit-address", remote+"/missing/api")
+	a.Press("id:server-edit-save")
+	a.WaitUntil(3*time.Second, func() bool { return w.message.GetUntracked() != tr("正在连接…") })
+	if w.server != remote || w.servers[0] != remote || w.message.GetUntracked() == "" {
+		t.Fatal("invalid server edit changed active connection", w.server)
+	}
+	a.Press("id:server-edit-cancel")
+	restored := &workspace{config: config, local: w.local}
+	restored.loadServers()
+	if restored.address != remote || len(restored.servers) != 1 || restored.servers[0] != remote {
+		t.Fatal("remote was not restored")
+	}
+	if err := restored.rememberServer(w.local); err != nil {
+		t.Fatal(err)
+	}
+	restored.loadServers()
+	if restored.address != w.local || len(restored.servers) != 1 || restored.servers[0] != remote {
+		t.Fatal("switching to local lost server history")
+	}
+	a.Find("id:sidebar-service-url")
+	a.Find("id:sidebar-server >> text:" + remote)
+	a.Find("id:sidebar-server >> text:" + tr("远程服务"))
+	for _, id := range []string{"sidebar-copy-id", "sidebar-copy-url"} {
 		if a.Exists("id:" + id) {
 			t.Fatalf("unexpected sidebar footer %s", id)
 		}
@@ -553,4 +617,26 @@ func TestLocalAPI(t *testing.T) {
 		t.Fatal("execute")
 	}
 	request("DELETE", prefix, nil)
+}
+
+func TestServerSwitchFeedback(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer slow.Close()
+	w := &workspace{page: "preferences", local: "http://127.0.0.1:8080", servers: []string{slow.URL}}
+	w.server = w.local
+	a := startDesktop(t, func(cx *core.Scope) node {
+		w.cx = cx
+		w.tick = core.NewSignal(cx, 0)
+		w.message = core.NewSignal(cx, "")
+		return w.shell(cx)
+	}, nsgotest.Size(960, 720))
+	defer w.stop()
+	a.Press("id:server-menu-0")
+	a.Press("text:设为当前服务器")
+	a.Find("id:server-table >> text:正在连接…")
+	a.Press("id:server-table >> role:button 取消")
+	a.Find("id:server-menu-0")
+	if w.server != w.local || w.connectingServer.GetUntracked() != "" {
+		t.Fatal("cancel changed the current server")
+	}
 }

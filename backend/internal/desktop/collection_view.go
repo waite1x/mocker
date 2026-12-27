@@ -141,7 +141,7 @@ func (w *workspace) collectionTree(cx *core.Scope) []node {
 	})
 	create := ui.Menu{TestID: "collection-menu", Placement: core.PlaceBottom, Label: tr("集合操作"), Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.Plus, Label: tr("集合操作")}, Children: menu}
 	filter := core.NewSignal(cx, w.search)
-	nodes := []node{row(grow(ui.Input{Placeholder: tr("筛选集合"), Value: filter.Get, OnChange: func(value string) {
+	nodes := []node{row(grow(desktopInput{Placeholder: tr("筛选集合"), Value: filter.Get, OnChange: func(value string) {
 		w.search = value
 		filter.Set(value)
 		w.redrawList()

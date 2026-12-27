@@ -605,7 +605,7 @@ func (w *workspace) tree(cx *core.Scope) []node {
 		methodOptions = append(methodOptions, ui.Option[string]{Value: method, Label: method})
 	}
 	filterNodes := []node{
-		grow(ui.Input{TestID: "mock-tree-search", Placeholder: tr("搜索路径或名称"), Value: func() string { w.listTick.Get(); return w.search }, OnChange: func(value string) {
+		grow(desktopInput{TestID: "mock-tree-search", Placeholder: tr("搜索路径或名称"), Value: func() string { w.listTick.Get(); return w.search }, OnChange: func(value string) {
 			w.search = value
 			w.redrawList()
 		}}),
@@ -759,6 +759,10 @@ func (w *workspace) tree(cx *core.Scope) []node {
 					content = []node{mockTreeName(str(n.data, "name"), false)}
 				}
 				hint := core.NewSignal(rowScope, "")
+				sortDrop := func(e core.DragEvent) bool {
+					source, ok := e.Value.(mockNode)
+					return ok && source.canSortBeside(n) && (n.kind != "folder" || e.Position.Y < e.Size.Height/4 || e.Position.Y > 3*e.Size.Height/4)
+				}
 
 				style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(4), FlexGrow: 1, MinWidth: core.Pt(0)}
 
@@ -771,7 +775,7 @@ func (w *workspace) tree(cx *core.Scope) []node {
 					},
 					OnDragLeave: func(core.DragEvent) { hint.Set("") },
 					OnDragOver: func(e core.DragEvent) {
-						if n.kind != "variant" {
+						if !sortDrop(e) {
 							hint.Set(tr("移入"))
 						} else if e.Position.Y > e.Size.Height/2 {
 							hint.Set(tr("下方"))
@@ -785,7 +789,15 @@ func (w *workspace) tree(cx *core.Scope) []node {
 						if !ok {
 							return
 						}
-						if source.canSortBeside(n) {
+						if sortDrop(e) {
+							if n.kind != "variant" {
+								position := "before"
+								if e.Position.Y > e.Size.Height/2 {
+									position = "after"
+								}
+								w.save("POST", w.base()+"/tree/move", object{"type": n.kind, "id": source.id, "targetId": n.id, "position": position})
+								return
+							}
 							endpoint := index[n.owner]
 							ids := variantOrder(list(endpoint.data["variants"]), source.id, n.id, e.Position.Y > e.Size.Height/2)
 							if ids != nil {

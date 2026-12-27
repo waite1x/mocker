@@ -171,6 +171,11 @@ func TestNativeMockTree(t *testing.T) {
 		t.Fatal("copied endpoint was not selected", w.treeDetailKey)
 	}
 	copiedID := strings.TrimPrefix(w.treeDetailKey, "endpoint:")
+	a.DragTo("id:mock-endpoint-"+copiedID, "id:mock-endpoint-"+id)
+	wait()
+	if str(items()[0], "id") != copiedID {
+		t.Fatal("endpoint order was not saved", items())
+	}
 	copiedRows := func() []object { return list(lookup(items(), copiedID)["variants"]) }
 	if len(copiedRows()) != 2 {
 		t.Fatal(copiedRows())

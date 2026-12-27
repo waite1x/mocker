@@ -102,7 +102,7 @@ func (w *workspace) save(method, path string, v any) {
 			return
 		}
 		if w.page == "tree" && ((method == "PATCH" && strings.HasSuffix(path, "/toggle")) || (method == "POST" && (path == w.base()+"/tree/move" || strings.HasSuffix(path, "/reorder")))) {
-			if path == w.base()+"/tree/move" {
+			if payload, _ := v.(object); path == w.base()+"/tree/move" && str(payload, "position") == "" {
 				key := w.selectedMockKey()
 				if key == "" {
 					key = "root:"
@@ -429,12 +429,6 @@ func (w *workspace) content(cx *core.Scope) node {
 	}
 	if w.page == "preferences" {
 		return w.preferencesView(cx)
-	}
-	if w.page == "server" {
-		return scroll(label(tr("服务地址 · 包含 Web 子路径，无需填写 /api")), fieldWithID(cx, &w.address, "https://example.com", false, "server-address"), row(
-			ui.Button{TestID: "server-connect", Text: tr("连接并保存"), OnPress: func() { w.connect(w.address) }},
-			ui.Button{Variant: ui.ButtonOutline, TestID: "server-use-local", Text: tr("使用本机服务"), OnPress: func() { w.connect(w.local) }},
-		), label(tr("本机服务  ")+w.local))
 	}
 	if w.page == "client" {
 		return w.client(cx)

@@ -19,7 +19,7 @@ func treeDropStyle(hint string) core.Style {
 }
 
 func (n mockNode) canSortBeside(target mockNode) bool {
-	return n.kind == "variant" && target.kind == "variant" && n.owner == target.owner && n.parent == target.parent && n.id != target.id
+	return n.kind == target.kind && n.treeParentKey() == target.treeParentKey() && n.id != target.id
 }
 
 // Return nil when the drop would leave the list unchanged.

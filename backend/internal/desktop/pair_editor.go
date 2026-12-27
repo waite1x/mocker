@@ -34,7 +34,7 @@ func editableSuggestion(cx *core.Scope, p *string, placeholder, testID string, c
 		}
 	}
 	if choices == nil {
-		input := ui.Input{TestID: testID, Placeholder: placeholder, Value: value.Get, OnChange: change}
+		input := desktopInput{TestID: testID, Placeholder: placeholder, Value: value.Get, OnChange: change}
 		return withVariableHint(cx, input, p, env)
 	}
 	query := core.NewSignal(cx, "")
@@ -82,7 +82,7 @@ func editableSuggestion(cx *core.Scope, p *string, placeholder, testID string, c
 		Empty:       tr("没有建议"),
 		Style:       core.Style{FlexGrow: 1, MinWidth: core.Pt(0)},
 	}
-	return withVariableHint(cx, autocomplete, p, env)
+	return withVariableHint(cx, suggestionField(cx, autocomplete), p, env)
 }
 
 func varChoices(env environment) []string {
@@ -156,7 +156,7 @@ func (w *workspace) pairSection(cx *core.Scope, c *composer, section string, key
 		var key node
 		switch {
 		case path:
-			key = ui.Input{Readonly: true, TestID: "http-pair-key-" + p.ID, Value: func() string { return p.Key }}
+			key = desktopInput{Readonly: true, TestID: "http-pair-key-" + p.ID, Value: func() string { return p.Key }}
 		case headers:
 			key = suggestionInput(cx, &p.Key, tr("名称"), "http-pair-key-"+p.ID, func() []string { return commonHeaders }, c.env, keyChanged)
 		default:

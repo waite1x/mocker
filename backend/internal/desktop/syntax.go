@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/editor"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	nseditor "github.com/nsgo-dev/nsgo/ui/editor"
@@ -134,7 +135,7 @@ func codeBlock(cx *core.Scope, id, value string, height core.Points) node {
 }
 
 func codeBlockLayout(cx *core.Scope, id, value string, layout core.Style) node {
-	style := core.Style{FontFamily: "monospace", FontSize: 12, LineHeight: 18}
+	style := core.Style{FontFamily: "monospace", FontSize: inputFontSize, LineHeight: inputLineHeight}
 	if len(value) <= 256<<10 {
 		if spans := syntaxSpans(value, cx.Env().Dark()); len(spans) > 0 {
 			style.Padding = core.All(10)
@@ -145,7 +146,7 @@ func codeBlockLayout(cx *core.Scope, id, value string, layout core.Style) node {
 		}
 	}
 	style = style.Merge(layout)
-	return ui.Input{TestID: id, Multiline: true, Readonly: true, Value: func() string { return value }, Style: style}
+	return desktopInput{TestID: id, Multiline: true, Readonly: true, Value: func() string { return value }, Style: style}
 }
 
 func codeEditor(value *string, label, language, testID string, rows int) node {
@@ -156,20 +157,23 @@ func codeEditor(value *string, label, language, testID string, rows int) node {
 }
 
 func codeEditorRange(value *string, label, language, testID string, minRows, maxRows int) node {
-	editor := nseditor.Editor{
-		Label:    label,
-		Language: language,
-		Value:    func() string { return *value },
-		OnChange: func(text string) { *value = text },
-		MinRows:  minRows,
-		MaxRows:  maxRows,
-		SoftWrap: true,
-		TestID:   testID,
+	code := nseditor.Editor{
+		Styles:     editor.Styles{Caret: core.Style{Background: core.ColorText, Width: core.Pt(1)}},
+		FontSize:   inputFontSize,
+		LineHeight: inputLineHeight,
+		Label:      label,
+		Language:   language,
+		Value:      func() string { return *value },
+		OnChange:   func(text string) { *value = text },
+		MinRows:    minRows,
+		MaxRows:    maxRows,
+		SoftWrap:   true,
+		TestID:     testID,
 	}
 	return core.Dynamic(func(cx *core.Scope) node {
 		theme := ui.ScrollbarTheme(cx)
 		theme.Mode = base.ScrollbarAlways
 		base.SetScrollbarTheme(cx, theme)
-		return editor
+		return code
 	})
 }

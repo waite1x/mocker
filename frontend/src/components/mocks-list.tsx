@@ -54,7 +54,7 @@ type TreeSelection =
 
 type TreeAction = "folder" | "endpoint" | "variant" | "copyEndpoint" | "deleteEndpoint";
 type TreeDragNode = { type: "folder" | "endpoint" | "variant"; id: string; endpointId?: string };
-type TreeDropTarget = { type: "root" | "folder" | "endpoint"; id: string };
+type TreeDropTarget = { type: "root" | TreeDragNode["type"]; id: string; position?: "before" | "after" };
 
 function copiedNodeName(name: string, suffix: string, existingNames: Set<string>) {
   for (let index = 1; ; index++) {
@@ -351,14 +351,33 @@ export function MocksList() {
 
   async function moveTreeNode(source: TreeDragNode, target: TreeDropTarget) {
     try {
+      if (source.type === "variant" && target.position) {
+        const endpoint = tree.endpoints.find((item) => item.id === source.endpointId);
+        if (!endpoint) return;
+        const variants = endpoint.variants;
+        const folder = variants.find((v) => v.id === source.id)?.folderId;
+        const siblings = variants.filter((v) => v.folderId === folder && v.id !== source.id).map((v) => v.id);
+        const index = siblings.indexOf(target.id);
+        if (index < 0) return;
+        siblings.splice(index + Number(target.position === "after"), 0, source.id);
+        let slot = 0;
+        const ids = variants.map((v) => v.folderId === folder ? siblings[slot++] : v.id);
+        await api(`/endpoints/${endpoint.id}/variants/reorder`, {
+          method: "POST", body: JSON.stringify({ ids }),
+        });
+        await reloadTree();
+        return;
+      }
       await api("/tree/move", {
         method: "POST",
         body: JSON.stringify({
           type: source.type,
           id: source.id,
           endpointId: source.endpointId,
-          parentType: target.type,
-          parentId: target.type === "root" ? "" : target.id,
+          position: target.position,
+          targetId: target.position ? target.id : undefined,
+          parentType: target.position ? undefined : target.type,
+          parentId: target.position || target.type === "root" ? "" : target.id,
         }),
       });
       await reloadTree();
@@ -1241,15 +1260,27 @@ function TreeRow({
   children?: React.ReactNode;
 }) {
   const dragContext = useContext(TreeDragContext);
+  function resolveDrop(event: DragEvent<HTMLElement>, source: TreeDragNode) {
+    if (!dragContext) return;
+    const { tree } = dragContext;
+    if (dragNode && source.type === dragNode.type && source.id !== dragNode.id) {
+      const { top, height } = event.currentTarget.getBoundingClientRect();
+      const y = (event.clientY - top) / height;
+      if ((source.type !== "folder" || y < 0.25 || y > 0.75) && areSiblings(tree, source, dragNode))
+        return { type: source.type, id: dragNode.id, position: y > 0.5 ? "after" as const : "before" as const };
+    }
+    if (dropTarget && canDropTreeNode(tree, source, dropTarget)) return dropTarget;
+  }
   function onDragOver(event: DragEvent<HTMLElement>) {
     if (!dragContext) return;
     event.stopPropagation();
     const source = dragContext.dragging;
-    if (source && dropTarget && canDropTreeNode(dragContext.tree, source, dropTarget)) {
+    const target = source && resolveDrop(event, source);
+    if (target) {
       event.preventDefault();
       event.dataTransfer.dropEffect = "move";
-      if (dragContext.hoverTarget?.type !== dropTarget.type || dragContext.hoverTarget.id !== dropTarget.id)
-        dragContext.setHoverTarget(dropTarget);
+      if (dragContext.hoverTarget?.id !== target.id || dragContext.hoverTarget.position !== target.position)
+        dragContext.setHoverTarget(target);
     } else {
       event.dataTransfer.dropEffect = "none";
       dragContext.setHoverTarget(null);
@@ -1263,7 +1294,7 @@ function TreeRow({
       icon={icon}
       label={label}
       expanded={dropTarget ? dragContext?.openItems.has(`${dropTarget.type}:${id}`) : undefined}
-      dropPosition={dropTarget && dragContext?.hoverTarget?.type === dropTarget.type && dragContext.hoverTarget.id === dropTarget.id ? "inside" : undefined}
+      dropPosition={dragContext?.hoverTarget?.id === id ? dragContext.hoverTarget.position ?? "inside" : undefined}
       draggable={Boolean(dragNode)}
       data-tree-id={id}
       onDragStart={(event: React.DragEvent<HTMLElement>) => {
@@ -1279,14 +1310,15 @@ function TreeRow({
       }}
       onDragOver={onDragOver}
       onDrop={(event: React.DragEvent<HTMLElement>) => {
-        if (!dropTarget || !dragContext) return;
+        if (!dragContext) return;
         event.stopPropagation();
         const source = dragContext.dragging;
-        if (!source || !canDropTreeNode(dragContext.tree, source, dropTarget)) return;
+        const target = source && resolveDrop(event, source);
+        if (!source || !target) return;
         event.preventDefault();
         dragContext.setDragging(null);
         dragContext.setHoverTarget(null);
-        dragContext.move(source, dropTarget);
+        dragContext.move(source, target);
       }}
       onSelect={onSelect}
       onToggleExpanded={dropTarget ? () => dragContext?.toggleOpen(`${dropTarget.type}:${id}`) : undefined}
@@ -1294,6 +1326,19 @@ function TreeRow({
       {children}
     </Branch>
   );
+}
+
+function areSiblings(tree: MockManagementTree, a: TreeDragNode, b: TreeDragNode) {
+  if (a.type === "folder") {
+    const x = tree.folders.find((f) => f.id === a.id);
+    const y = tree.folders.find((f) => f.id === b.id);
+    return x && y && x.parentId === y.parentId && x.parentEndpointId === y.parentEndpointId;
+  }
+  if (a.endpointId !== b.endpointId) return false;
+  const items = a.type === "endpoint" ? tree.endpoints : tree.endpoints.find((e) => e.id === a.endpointId)?.variants;
+  const x = items?.find((v) => v.id === a.id);
+  const y = items?.find((v) => v.id === b.id);
+  return x && y && x.folderId === y.folderId;
 }
 
 function canDropTreeNode(tree: MockManagementTree, source: TreeDragNode, target: TreeDropTarget) {

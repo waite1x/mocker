@@ -47,6 +47,8 @@ type FolderInput struct {
 }
 
 type TreeMoveInput struct {
+	TargetID   string `json:"targetId,omitempty"`
+	Position   string `json:"position,omitempty"`
 	Type       string `json:"type"`
 	ID         string `json:"id"`
 	EndpointID string `json:"endpointId"`

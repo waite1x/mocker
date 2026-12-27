@@ -13,7 +13,7 @@ import (
 
 func masked(cx *core.Scope, value *string, hint string) node {
 	s := core.NewSignal(cx, *value)
-	return ui.Input{Masked: true, Placeholder: hint, Value: s.Get, OnChange: func(v string) { *value = v; s.Set(v) }}
+	return desktopInput{Masked: true, Placeholder: hint, Value: s.Get, OnChange: func(v string) { *value = v; s.Set(v) }}
 }
 
 func (w *workspace) specTargetPicker(data libraryData) {

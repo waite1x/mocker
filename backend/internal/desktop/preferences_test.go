@@ -67,16 +67,33 @@ func TestNativePreferences(t *testing.T) {
 		return w, a
 	}
 	w, a := launch()
-	w.open("preferences")
+	a.Press("id:nav-settings")
 	a.WaitUntil(2*time.Second, func() bool { return w.page == "preferences" })
 	a.WaitUntil(2*time.Second, func() bool { return w.message.GetUntracked() == "" })
+	a.Find("id:sidebar-server >> text:本机服务")
+	a.Press("id:locale-select")
 	a.Press("id:locale-en")
 	a.WaitUntil(2*time.Second, func() bool { return w.prefs.locale == "en" })
 	a.Find("text:Accent color")
-	a.Find("text:Appearance")
+	a.Find("text:Theme")
+	a.Press("id:theme-select")
 	a.Press("id:theme-dark")
 	a.WaitUntil(2*time.Second, func() bool { return w.prefs.mode == "dark" })
+	if a.Exists("id:accent-color-picker") {
+		t.Fatal("inline color picker")
+	}
+	a.Press("id:accent-select")
+	a.Find("id:accent-color-picker")
 	a.Press("id:accent-12b886")
+	a.Press("id:accent-cancel")
+	if w.prefs.accent != defaultAccent {
+		t.Fatal(w.prefs.accent)
+	}
+	a.Press("id:accent-preview")
+	a.Press("id:accent-12b886")
+	a.Press("id:accent-apply")
+	a.Find("text:#12b886")
+	a.WaitUntil(time.Second, func() bool { return !a.Exists("id:accent-color-picker") })
 	if got, _ := os.ReadFile(w.config + ".accent"); string(got) != "#12b886" {
 		t.Fatal(string(got))
 	}
@@ -92,6 +109,7 @@ func TestNativePreferences(t *testing.T) {
 	again.open("preferences")
 	b.WaitUntil(2*time.Second, func() bool { return again.page == "preferences" })
 	b.WaitUntil(2*time.Second, func() bool { return again.message.GetUntracked() == "" })
+	b.Press("id:locale-select")
 	b.Press("id:locale-zh-TW")
 	b.WaitUntil(2*time.Second, func() bool { return again.prefs.locale == "zh-TW" })
 	b.Find("text:主題色")

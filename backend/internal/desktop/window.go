@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/nsgo-dev/nsgo"
@@ -40,11 +41,15 @@ type workspace struct {
 	sendTick                       *core.Signal[int]
 	loadingMockKey                 string
 	message                        *core.Signal[string]
+	connectingServer               *core.Signal[string]
 	cancel                         context.CancelFunc
 	seq                            int
 	sendCancels                    map[*composer]context.CancelFunc
 	historyMu                      sync.Mutex
 	local, server, address, config string
+	servers                        []string
+	newServer                      string
+	editingServer, serverDraft     string
 	mockPrefix                     string
 	project, name, page            string
 	treeKnownInitialized           bool
@@ -117,11 +122,7 @@ func Run() {
 		w.local = "http://" + net.JoinHostPort(host, c.Port) + strings.TrimRight(c.BasePath, "/")
 		w.config = filepath.Join(filepath.Dir(c.DatabasePath), "desktop-server")
 	}
-	b, _ := os.ReadFile(w.config)
-	w.address = strings.TrimSpace(string(b))
-	if w.address == "" {
-		w.address = w.local
-	}
+	w.loadServers()
 	nsgo.Run(func(app *core.Scope) {
 		desktop.OpenWindow(app, desktop.WindowOptions{Title: "ReqMocker"}, func(cx *core.Scope) node {
 			w.cx = cx
@@ -129,8 +130,8 @@ func Run() {
 			w.applyPreferences(nil)
 			w.tick = core.NewSignal(cx, 0)
 			w.message = core.NewSignal(cx, "")
-			if err != nil {
-				w.page = "server"
+			if err != nil && w.address == "" {
+				w.page = "preferences"
 				w.message.Set(err.Error())
 			} else {
 				w.connect(w.address)
@@ -183,6 +184,9 @@ func (w *workspace) stop() {
 }
 
 func (w *workspace) cancelOperation() {
+	if w.connectingServer != nil {
+		w.connectingServer.Set("")
+	}
 	if w.stopLogSearch != nil {
 		w.stopLogSearch()
 		w.stopLogSearch = nil
@@ -219,6 +223,9 @@ func (w *workspace) runOperation(mockKey string, fn func(context.Context) (objec
 				return
 			}
 			w.loadingMockKey = ""
+			if w.connectingServer != nil {
+				w.connectingServer.Set("")
+			}
 			if mockKey != "" && (w.page != "tree" || w.selectedMockKey() != mockKey) {
 				return
 			}
@@ -227,6 +234,10 @@ func (w *workspace) runOperation(mockKey string, fn func(context.Context) (objec
 			}
 			if err != nil {
 				w.message.Set(err.Error())
+				if w.server == "" && w.page == "projects" {
+					w.page = "preferences"
+					w.redraw()
+				}
 				if mockKey != "" {
 					w.treeDetailKey = mockKey
 					w.detail = nil
@@ -257,16 +268,51 @@ func (w *workspace) api(method, path string, input any, done func(object)) {
 }
 
 func (w *workspace) connect(raw string) {
+	w.connectServer(raw, "")
+}
+
+func (w *workspace) connectServer(raw, replacing string) {
+	if w.afterWorkspaceWrite(func() { w.connectServer(raw, replacing) }) {
+		return
+	}
 	target, e := normalize(raw)
 	if e != nil {
+		if w.server == "" {
+			w.page = "preferences"
+			w.redraw()
+		}
 		w.message.Set(e.Error())
 		return
 	}
-	w.run(func(ctx context.Context) (object, error) { return loadStartup(ctx, target) }, func(o object) {
+	manual := w.page == "preferences"
+	w.run(func(ctx context.Context) (object, error) {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		result, err := loadStartup(ctx, target)
+		if err != nil && manual {
+			return nil, fmt.Errorf(tr("连接 %s 失败：%w"), target, err)
+		}
+		return result, err
+	}, func(o object) {
+		if replacing != "" {
+			if w.editingServer != replacing || slices.Contains(w.servers, target) {
+				return
+			}
+			i := slices.Index(w.servers, replacing)
+			if i < 0 {
+				return
+			}
+			w.servers[i] = target
+		}
+		w.editingServer, w.serverDraft = "", ""
+		stay := w.page == "preferences"
+		if w.server != target {
+			w.stop()
+		}
 		w.selectProject("", "")
 		w.server = target
 		w.address = target
-		w.page = "projects"
+
 		w.data = o["projects"].(object)
 		w.projects = list(w.data["data"])
 		w.mockPrefix = str(w.data, "mockPrefix")
@@ -278,19 +324,21 @@ func (w *workspace) connect(raw string) {
 			w.page = "tree"
 		}
 		w.detail = nil
-		saved := target
-		if target == w.local {
-			saved = ""
+		if stay {
+			w.page = "preferences"
 		}
-		if err := os.MkdirAll(filepath.Dir(w.config), 0700); err != nil {
+		if err := w.rememberServer(target); err != nil {
 			w.message.Set(err.Error())
-		} else if err = os.WriteFile(w.config, []byte(saved), 0600); err != nil {
-			w.message.Set(err.Error())
+		} else if manual && stay {
+			w.message.Set(fmt.Sprintf(tr("已切换至 %s"), target))
 		}
 		if w.page == "tree" {
 			w.refresh()
 		}
 	})
+	if manual && w.connectingServer != nil {
+		w.connectingServer.Set(target)
+	}
 }
 
 func (w *workspace) selectProject(id, name string) {
@@ -349,7 +397,7 @@ func (w *workspace) open(page string) {
 	w.data = nil
 	w.folders = nil
 	w.detail = nil
-	if page != "projects" && page != "server" && page != "preferences" && page != "help" && w.project == "" {
+	if page != "projects" && page != "preferences" && page != "help" && w.project == "" {
 		w.page = "projects"
 	}
 	w.redraw()
@@ -370,7 +418,7 @@ func (w *workspace) refresh() {
 		}
 		return
 	}
-	if w.page == "server" || w.page == "help" {
+	if w.page == "help" {
 		return
 	}
 	path := w.base() + "/" + w.page
@@ -550,7 +598,7 @@ func textInput(cx *core.Scope, p *string, hint, testID string, multilineHeight c
 	if lines {
 		style.Height = core.Pt(multilineHeight)
 	}
-	return ui.Input{TestID: testID, Value: s.Get, OnChange: func(v string) { *p = v; s.Set(v) }, Multiline: lines, Placeholder: hint, Style: style}
+	return desktopInput{TestID: testID, Value: s.Get, OnChange: func(v string) { *p = v; s.Set(v) }, Multiline: lines, Placeholder: hint, Style: style}
 }
 
 func grow(n node) node {
@@ -581,6 +629,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 		return open
 	}
 	sidebarWidth := core.NewSignal(cx, core.Points(210))
+	w.connectingServer = core.NewSignal(cx, "")
 	w.detailTick = core.NewSignal(cx, 0)
 	w.listTick = core.NewSignal(cx, 0)
 	w.sendTick = core.NewSignal(cx, 0)
@@ -615,6 +664,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 			}},
 			{Items: []ui.SidebarItem{
 				{ID: "projects", Text: tr("项目"), Icon: lucide.Layers, TestID: "nav-projects"},
+				{ID: "preferences", Text: tr("设置"), Icon: lucide.Settings, TestID: "nav-settings"},
 				{ID: "help", Text: tr("帮助"), Icon: lucide.CircleQuestionMark, TestID: "nav-help"},
 			}},
 		}
@@ -639,72 +689,11 @@ func (w *workspace) shell(cx *core.Scope) node {
 				return w.page
 			}
 		}
-		languageItems := []node{
-			ui.MenuItem{Text: "English", Checked: func() bool { return w.prefs.locale == "en" }, OnSelect: func() { w.setPreference("locale", "en") }},
-			ui.MenuItem{Text: "简体中文", Checked: func() bool { return w.prefs.locale == "zh-CN" }, OnSelect: func() { w.setPreference("locale", "zh-CN") }},
-			ui.MenuItem{Text: "繁體中文", Checked: func() bool { return w.prefs.locale == "zh-TW" }, OnSelect: func() { w.setPreference("locale", "zh-TW") }},
-		}
-		languageMenu := ui.Menu{Placement: core.PlaceBottom, TestID: "locale-menu", Label: tr("语言"), Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.Languages, Label: tr("语言")}, Children: languageItems}
-		themeIcon := func() *core.SVG {
-			switch w.prefs.mode {
-			case "dark":
-				return lucide.Moon()
-			case "system":
-				return lucide.Monitor()
-			default:
-				return lucide.Sun()
-			}
-		}
-		themeItems := []node{
-			ui.MenuItem{Text: tr("跟随系统"), Icon: lucide.Monitor, Checked: func() bool { return w.prefs.mode == "system" }, OnSelect: func() { w.setPreference("theme", "system") }},
-			ui.MenuItem{Text: tr("浅色"), Icon: lucide.Sun, Checked: func() bool { return w.prefs.mode == "light" }, OnSelect: func() { w.setPreference("theme", "light") }},
-			ui.MenuItem{Text: tr("深色"), Icon: lucide.Moon, Checked: func() bool { return w.prefs.mode == "dark" }, OnSelect: func() { w.setPreference("theme", "dark") }},
-		}
-		themeMenu := ui.Menu{Placement: core.PlaceBottom, TestID: "theme-menu", Label: tr("主题"), Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: themeIcon, Label: tr("主题")}, Children: themeItems}
-		accentOpen := core.NewSignal(cx, false)
-		accentDraft := core.NewSignal(cx, w.prefs.accent)
-		accentNodes := []node{
-			ui.ColorPicker{TestID: "accent-color-picker", Format: base.ColorFormatHex, NoAlpha: true, Value: func() core.Color {
-				color, err := core.ParseColor(hexColor(accentDraft.Get()))
-				if err != nil {
-					color, _ = core.ParseColor(w.prefs.accent)
-				}
-				return color
-			}, OnChange: func(_ core.Color, value string) { accentDraft.Set(value) }, OnChangeEnd: func(_ core.Color, value string) {
-				accentDraft.Set(value)
-				w.setAccent(value)
-			}},
-		}
-		for start := 0; start < len(swatches); start += 6 {
-			line := []node{}
-			for _, hex := range swatches[start : start+6] {
-				value := hex
-				color, _ := core.ParseColor(value)
-				line = append(line, core.View{TestID: "accent-" + strings.TrimPrefix(value, "#"), Label: value, Style: core.Style{Background: color, Width: core.Pt(24), Height: core.Pt(24), BorderWidth: 1, BorderColor: cx.Palette().Border}, OnPress: func(core.PressEvent) {
-					accentDraft.Set(value)
-					w.setAccent(value)
-				}})
-			}
-			accentNodes = append(accentNodes, row(line...))
-		}
-		accentNodes = append(accentNodes, row(ui.Input{TestID: "accent-input", Value: accentDraft.Get, Placeholder: tr("自定义颜色"), OnChange: accentDraft.Set}, primaryBtn(tr("应用"), func() {
-			w.setAccent(accentDraft.Get())
-			accentOpen.Set(false)
-		})))
-		accentPicker := ui.Popover{Placement: core.PlaceBottom, TestID: "accent-popover", Label: tr("主题色"), Open: accentOpen.Get, OnOpenChange: func(value bool, _ base.Reason) {
-			accentOpen.Set(value)
-			if value {
-				accentDraft.Set(w.prefs.accent)
-			}
-		}, Trigger: ui.Button{Variant: ui.ButtonGhost, Icon: lucide.Palette, Label: tr("主题色")}, Children: accentNodes, Style: core.Style{Width: core.Pt(300)}}
-		headerControls := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []node{
-			w.projectPicker(), languageMenu, accentPicker, themeMenu,
-		}}
 		body := ui.ResizablePanelGroup{
 			Axis: base.Horizontal, HandleLabel: tr("调整宽度"), Style: ui.FillRest,
 			Panels: []base.ResizablePanel{
 				{Visible: func() bool { return sidebarState().Get() }, Size: sidebarWidth.Get, OnResize: sidebarWidth.Set, MinSize: 180, Children: []node{
-					ui.Sidebar{TestID: "app-sidebar", Selected: selectedPage, OnSelect: selectPage, Sections: sections},
+					ui.Sidebar{TestID: "app-sidebar", Selected: selectedPage, OnSelect: selectPage, Sections: sections}, w.serverFooter(),
 				}},
 				{MinSize: 320, Children: []node{core.Dynamic(func(cx *core.Scope) node {
 					w.tick.Get()
@@ -717,14 +706,14 @@ func (w *workspace) shell(cx *core.Scope) node {
 				ui.IconButton{TestID: "sidebar-toggle", Icon: lucide.PanelLeft, Label: tr("侧栏"), Size: 32, OnPress: func() { s := sidebarState(); s.Set(!s.Get()) }},
 				ui.Button{Variant: ui.ButtonGhost, Text: "ReqMocker", OnPress: func() { w.open("tree") }},
 			},
-			Actions: []node{headerControls},
-			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastBottomEnd, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
+			Actions: []node{core.View{Style: core.Style{Height: core.Pct(100), JustifyContent: core.JustifyCenter, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []node{w.projectPicker()}}},
+			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastTopEnd, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
 				if !w.nameDialogBusy.Get() {
 					w.nameDialogOpen.Set(open)
 				}
 			}, TitleFunc: func() string { return tr(w.nameDialogTitle) }, Children: []node{core.Dynamic(func(cx *core.Scope) node {
 				value := core.NewSignal(cx, w.nameDialogValue)
-				return ui.Input{TestID: "name-prompt-input", Placeholder: tr("输入名称"), Value: value.Get,
+				return desktopInput{TestID: "name-prompt-input", Placeholder: tr("输入名称"), Value: value.Get,
 					Disabled: w.nameDialogBusy.Get, Invalid: func() bool { return w.nameDialogError.Get() != "" }, OnChange: func(v string) { w.nameDialogValue = v; value.Set(v); w.nameDialogError.Set("") },
 					OnSubmit: func(string) { w.submitName() }}
 			}), core.Dynamic(func(cx *core.Scope) node {

@@ -126,7 +126,7 @@ func (w *workspace) httpHistoryPanel(cx *core.Scope) []node {
 		w.redrawList()
 	}
 	nodes := []node{
-		ui.Input{TestID: "http-history-search", Placeholder: tr("搜索历史记录"), Value: func() string { w.listTick.Get(); return f.query }, OnChange: func(value string) {
+		desktopInput{TestID: "http-history-search", Placeholder: tr("搜索历史记录"), Value: func() string { w.listTick.Get(); return f.query }, OnChange: func(value string) {
 			f.query = value
 			w.clientHistoryPage = 1
 			w.redrawList()

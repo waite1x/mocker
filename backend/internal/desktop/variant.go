@@ -170,7 +170,7 @@ func (w *workspace) conditions(cx *core.Scope, group *[]mockapi.MatchCondition, 
 		value := core.NewSignal(cx, item.Value)
 		rows = append(rows, []node{fieldWithID(cx, &item.Key, hint, false, "condition-key-"+suffix),
 			w.picker(item.Operator, "equals not_equals contains not_contains exists not_exists regex", 184, func(op string) { item.Operator = op }),
-			ui.Input{TestID: "condition-value-" + suffix, Placeholder: valueHint, Disabled: func() bool { return noValue(item.Operator) }, Value: value.Get, OnChange: func(v string) { item.Value = v; value.Set(v) }},
+			desktopInput{TestID: "condition-value-" + suffix, Placeholder: valueHint, Disabled: func() bool { return noValue(item.Operator) }, Value: value.Get, OnChange: func(v string) { item.Value = v; value.Set(v) }},
 			ui.IconButton{TestID: "condition-remove-" + suffix, Icon: lucide.Trash, Label: tr("删除"), Size: 24, OnPress: func() { *group = slices.Delete(*group, i, i+1); w.redrawDetail() }}})
 	}
 	return append(nodes, formTable("condition-table", "匹配条件", []tableColumn{{"名称", 0}, {"操作符", 184}, {"匹配值", 0}, {"", 24}}, rows))

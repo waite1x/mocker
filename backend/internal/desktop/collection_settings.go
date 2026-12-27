@@ -106,7 +106,7 @@ func (w *workspace) collectionEditor(g object) {
 func collectionAuthorization(cx *core.Scope, a *collectionAuth, env environment, save, change func()) node {
 	input := func(p *string, hint, id string, masked bool) node {
 		value := core.NewSignal(cx, *p)
-		return withVariableHint(cx, ui.Input{TestID: "collection-auth-" + id, Placeholder: tr(hint), Masked: masked, Value: value.Get, OnChange: func(text string) { *p = text; value.Set(text); save() }}, p, env)
+		return withVariableHint(cx, desktopInput{TestID: "collection-auth-" + id, Placeholder: tr(hint), Masked: masked, Value: value.Get, OnChange: func(text string) { *p = text; value.Set(text); save() }}, p, env)
 	}
 	picker := ui.Select[string]{TestID: "collection-auth-type", Placement: core.PlaceBottom, Style: selectStyle(192), Options: []ui.Option[string]{
 		{Value: "none", Label: tr("无")}, {Value: "bearer", Label: tr("Bearer 令牌")}, {Value: "basic", Label: tr("Basic 认证")}, {Value: "api-key", Label: tr("API 密钥")},

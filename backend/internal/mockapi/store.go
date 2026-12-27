@@ -30,6 +30,10 @@ func OpenStore(path string) (*Store, error) {
 		root.Close()
 		return nil, err
 	}
+	if err := root.migrateTreeOrder(); err != nil {
+		root.Close()
+		return nil, err
+	}
 	return root, nil
 }
 
@@ -333,7 +337,7 @@ func (s *Store) listEndpoints(search, method, enabled string, folderID *string) 
 	if len(where) > 0 {
 		query += ` WHERE ` + strings.Join(where, ` AND `)
 	}
-	query += ` GROUP BY e.id ORDER BY e.rowid ASC`
+	query += ` GROUP BY e.id ORDER BY e.tree_position IS NULL,e.tree_position,e.rowid ASC`
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -351,7 +355,7 @@ func (s *Store) listEndpoints(search, method, enabled string, folderID *string) 
 }
 
 func (s *Store) ListFolders() ([]Folder, error) {
-	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.project_id=f.project_id AND e.folder_id=f.id),(SELECT COUNT(*) FROM mock_variants v WHERE v.project_id=f.project_id AND v.folder_id=f.id) FROM mock_folders f WHERE f.project_id=? ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.name,f.rowid`, s.projectID)
+	rows, err := s.db.Query(`SELECT f.id,f.parent_id,f.parent_endpoint_id,f.name,f.created_at,f.updated_at,(SELECT COUNT(*) FROM mock_endpoints e WHERE e.project_id=f.project_id AND e.folder_id=f.id),(SELECT COUNT(*) FROM mock_variants v WHERE v.project_id=f.project_id AND v.folder_id=f.id) FROM mock_folders f WHERE f.project_id=? ORDER BY COALESCE(f.parent_id,f.parent_endpoint_id),f.tree_position IS NULL,f.tree_position,f.name,f.rowid`, s.projectID)
 	if err != nil {
 		return nil, err
 	}
@@ -520,11 +524,11 @@ func (s *Store) DeleteFolder(id string) (bool, error) {
 			endpointFolderID = parentFolderID.String
 		}
 	}
-	if _, err := tx.Exec(`UPDATE mock_endpoints SET folder_id=? WHERE folder_id=? AND project_id=?`, endpointFolderID, id, s.projectID); err != nil {
+	if _, err := tx.Exec(`UPDATE mock_endpoints SET tree_position=NULL,folder_id=? WHERE folder_id=? AND project_id=?`, endpointFolderID, id, s.projectID); err != nil {
 		tx.Rollback()
 		return false, err
 	}
-	if _, err := tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=?,updated_at=? WHERE parent_id=? AND project_id=?`, promotedFolderParent, promotedEndpointParent, nowString(), id, s.projectID); err != nil {
+	if _, err := tx.Exec(`UPDATE mock_folders SET tree_position=NULL,parent_id=?,parent_endpoint_id=?,updated_at=? WHERE parent_id=? AND project_id=?`, promotedFolderParent, promotedEndpointParent, nowString(), id, s.projectID); err != nil {
 		tx.Rollback()
 		return false, err
 	}
@@ -571,6 +575,9 @@ func (s *Store) ManagementTree() (ManagementTree, error) {
 // MoveTreeNode changes a node's parent while preserving the separation between
 // API folders and API-owned response groups.
 func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
+	if input.Position != "" || input.TargetID != "" {
+		return s.sortTreeNode(input)
+	}
 	if input.ID == "" || (input.ParentType != "root" && input.ParentID == "") {
 		return false, errors.New("invalid tree move")
 	}
@@ -591,7 +598,7 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 			if !current.Valid {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=NULL,updated_at=? WHERE id=? AND project_id=?`, nowString(), input.ID, s.projectID)
+			_, err = tx.Exec(`UPDATE mock_endpoints SET tree_position=NULL,folder_id=NULL,updated_at=? WHERE id=? AND project_id=?`, nowString(), input.ID, s.projectID)
 		} else if input.ParentType == "folder" {
 			var owner *string
 			owner, err = s.folderResponseOwner(tx, input.ParentID)
@@ -610,7 +617,7 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 			if exists == 0 {
 				return false, sql.ErrNoRows
 			}
-			_, err = tx.Exec(`UPDATE mock_endpoints SET folder_id=?,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
+			_, err = tx.Exec(`UPDATE mock_endpoints SET tree_position=NULL,folder_id=?,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
 		} else {
 			return false, errors.New("invalid tree move")
 		}
@@ -673,17 +680,17 @@ func (s *Store) MoveTreeNode(input TreeMoveInput) (bool, error) {
 			if !sourceParent.Valid && !sourceEndpoint.Valid {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=NULL,updated_at=? WHERE id=? AND project_id=?`, nowString(), input.ID, s.projectID)
+			_, err = tx.Exec(`UPDATE mock_folders SET tree_position=NULL,parent_id=NULL,parent_endpoint_id=NULL,updated_at=? WHERE id=? AND project_id=?`, nowString(), input.ID, s.projectID)
 		} else if input.ParentType == "folder" {
 			if sourceParent.Valid && sourceParent.String == input.ParentID {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=?,parent_endpoint_id=NULL,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
+			_, err = tx.Exec(`UPDATE mock_folders SET tree_position=NULL,parent_id=?,parent_endpoint_id=NULL,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
 		} else {
 			if sourceEndpoint.Valid && sourceEndpoint.String == input.ParentID {
 				return false, nil
 			}
-			_, err = tx.Exec(`UPDATE mock_folders SET parent_id=NULL,parent_endpoint_id=?,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
+			_, err = tx.Exec(`UPDATE mock_folders SET tree_position=NULL,parent_id=NULL,parent_endpoint_id=?,updated_at=? WHERE id=? AND project_id=?`, input.ParentID, nowString(), input.ID, s.projectID)
 		}
 	case "variant":
 		if input.EndpointID == "" {
@@ -982,7 +989,7 @@ func (s *Store) UpdateEndpoint(id string, input EndpointInput) (Endpoint, bool, 
 		folderID = &currentFolderID.String
 	}
 	now := nowString()
-	if _, err := s.db.Exec(`UPDATE mock_endpoints SET name=?,description=?,enabled=?,method=?,path=?,folder_id=?,updated_at=? WHERE id=? AND project_id=?`, input.Name, input.Description, input.Enabled, input.Method, input.Path, nullableID(folderID), now, id, s.projectID); err != nil {
+	if _, err := s.db.Exec(`UPDATE mock_endpoints SET name=?,description=?,enabled=?,method=?,path=?,tree_position=CASE WHEN folder_id IS ? THEN tree_position END,folder_id=?,updated_at=? WHERE id=? AND project_id=?`, input.Name, input.Description, input.Enabled, input.Method, input.Path, nullableID(folderID), nullableID(folderID), now, id, s.projectID); err != nil {
 		return Endpoint{}, true, err
 	}
 	var total, enabled int

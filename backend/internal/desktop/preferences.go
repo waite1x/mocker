@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -141,35 +142,21 @@ func (w *workspace) setAccent(value string) {
 }
 
 func (w *workspace) preferencesView(cx *core.Scope) node {
-	option := func(key, value, title string, active bool) node {
-		if active {
-			title = "● " + title
-		}
-		return ui.Button{Variant: ui.ButtonOutline, TestID: key + "-" + value, Text: title, OnPress: func() { w.setPreference(key, value) }}
-	}
+
 	p := w.prefs
-	locale := func(value, title string) node { return option("locale", value, title, p.locale == value) }
-	mode := func(value, title string) node { return option("theme", value, tr(title), p.mode == value) }
-	nodes := []node{core.Text{Content: tr("偏好设置"), Style: ui.TypeHeading},
-		label(tr("语言")), row(locale("zh-CN", "简体中文"), locale("zh-TW", "繁體中文"), locale("en", "English")),
-		label(tr("外观")), row(mode("system", "跟随系统"), mode("light", "浅色"), mode("dark", "深色")),
-		label(tr("主题色"))}
-	for start := 0; start < len(swatches); start += 6 {
-		var line []node
-		for _, hex := range swatches[start : start+6] {
-			c, _ := core.ParseColor(hex)
-			style := core.Style{Background: c, Width: core.Pt(44), Height: core.Pt(32)}
-			if hex == p.accent {
-				style.BorderWidth = 3
-				style.BorderColor = cx.Palette().Text
-			}
-			line = append(line, core.View{TestID: "accent-" + hex[1:], Label: hex, Style: style, OnPress: func(core.PressEvent) { w.setAccent(hex) }})
-		}
-		nodes = append(nodes, row(line...))
+	selectRow := func(title, id, current string, options []ui.Option[string], change func(string)) node {
+		return row(grow(label(tr(title))), ui.Select[string]{TestID: id, Style: selectStyle(184), Options: options, Value: func() string { return current }, OnChange: change})
 	}
-	color := core.NewSignal(cx, p.accent)
-	nodes = append(nodes, row(ui.Input{TestID: "accent-input", Value: color.Get, OnChange: color.Set, Placeholder: tr("自定义颜色")},
-		primaryBtn(tr("应用"), func() { w.setAccent(color.Get()) }), btn(tr("重置"), func() { w.setAccent(defaultAccent) })))
+	nodes := []node{core.Text{Content: tr("偏好设置"), Style: ui.TypeHeading},
+		selectRow("语言", "locale-select", p.locale, []ui.Option[string]{
+			{Label: "简体中文", Value: "zh-CN", TestID: "locale-zh-CN"}, {Label: "繁體中文", Value: "zh-TW", TestID: "locale-zh-TW"}, {Label: "English", Value: "en", TestID: "locale-en"},
+		}, func(value string) { w.setPreference("locale", value) }),
+		selectRow("主题", "theme-select", p.mode, []ui.Option[string]{
+			{Label: tr("跟随系统"), Value: "system", TestID: "theme-system"}, {Label: tr("浅色"), Value: "light", TestID: "theme-light"}, {Label: tr("深色"), Value: "dark", TestID: "theme-dark"},
+		}, func(value string) { w.setPreference("theme", value) }),
+	}
+	nodes = append(nodes, w.accentSettings(cx)...)
+	nodes = append(nodes, w.serverSettings(cx)...)
 	return scroll(nodes...)
 }
 
@@ -215,4 +202,40 @@ func (w *workspace) activate(id, name string) {
 		w.selectProject(id, name)
 		w.open("dashboard")
 	})
+}
+
+func (w *workspace) accentSettings(cx *core.Scope) []node {
+	active := w.prefs.accent
+	if active == "" {
+		active = defaultAccent
+	}
+	current, _ := core.ParseColor(active)
+	open := core.NewSignal(cx, false)
+	draft := core.NewSignal(cx, active)
+	preview := func() core.Color {
+		if c, err := core.ParseColor(hexColor(draft.Get())); err == nil {
+			return c
+		}
+		return current
+	}
+	show := func() { draft.Set(active); open.Set(true) }
+	trigger := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Width: core.Pt(184)}, Children: []node{
+		core.View{TestID: "accent-preview", Style: core.Style{Background: current, Width: core.Pt(28), Height: core.Pt(28), CornerRadius: 6, BorderWidth: 1, BorderColor: core.ColorBorder}, OnPress: func(core.PressEvent) { show() }},
+		grow(ui.Button{TestID: "accent-select", Variant: ui.ButtonOutline, Text: active, OnPress: show}),
+	}}
+	change := func(_ core.Color, value string) { draft.Set(value) }
+	content := []node{ui.ColorPicker{TestID: "accent-color-picker", Format: base.ColorFormatHex, NoAlpha: true, Value: preview, OnChange: change, OnChangeEnd: change}}
+	for start := 0; start < len(swatches); start += 6 {
+		var line []node
+		for _, hex := range swatches[start:min(start+6, len(swatches))] {
+			c, _ := core.ParseColor(hex)
+			line = append(line, core.View{TestID: "accent-" + hex[1:], Label: hex, Style: core.Style{Background: c, Height: core.Pt(24), FlexGrow: 1, CornerRadius: 4}, OnPress: func(core.PressEvent) { draft.Set(hex) }})
+		}
+		content = append(content, row(line...))
+	}
+	content = append(content, row(grow(desktopInput{TestID: "accent-input", Value: draft.Get, OnChange: draft.Set, Placeholder: tr("自定义颜色")}), btn(tr("重置"), func() { draft.Set(defaultAccent) })))
+	return []node{row(grow(label(tr("主题色"))), trigger), ui.Dialog{TestID: "accent-dialog", Title: tr("主题色"), Open: open.Get, OnOpenChange: func(v bool, _ base.Reason) { open.Set(v) }, Children: content, Footer: []node{
+		ui.Button{TestID: "accent-cancel", Text: tr("取消"), Variant: ui.ButtonGhost, OnPress: func() { open.Set(false) }},
+		ui.Button{TestID: "accent-apply", Text: tr("应用"), Disabled: func() bool { return hexColor(draft.Get()) == "" }, OnPress: func() { w.setAccent(draft.Get()) }},
+	}}}
 }

@@ -342,7 +342,7 @@ export function VariantEditor({
             </div>
           ) : form.responseType !== "empty" ? (
             <Field label={t("variant.responseBody")}>
-              <Text size="xs" c="dimmed" mb="xs">{t("variant.requestPlaceholderHelp")}</Text>
+              <Text size="xs" c="dimmed" mb="xs">{t("requests.requestPlaceholderHelp")}</Text>
               {form.responseType === "json" || form.responseType === "xml" ? (
                 <SyntaxTextarea
                   syntax={form.responseType}

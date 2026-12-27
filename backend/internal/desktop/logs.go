@@ -293,7 +293,7 @@ func (w *workspace) filterControls(cx *core.Scope) node {
 		status = "true false"
 	}
 	search := core.NewSignal(cx, w.search)
-	return row(grow(ui.Input{TestID: "log-search", Placeholder: tr("搜索请求路径或匹配规则"), Value: search.Get, OnChange: func(v string) {
+	return row(grow(desktopInput{TestID: "log-search", Placeholder: tr("搜索请求路径或匹配规则"), Value: search.Get, OnChange: func(v string) {
 		w.search = v
 		search.Set(v)
 		if w.page == "requests" {

@@ -541,7 +541,7 @@ function DetailBlock({
   contentType?: string;
   syntax?: BodySyntax;
   truncated?: boolean;
-  truncatedLabel: string;
+  truncatedLabel?: string;
 }) {
   return (
     <div className="min-w-0">
@@ -568,6 +568,9 @@ function ConditionSummary({
   t: ReturnType<typeof usePreferences>["t"];
 }) {
   const operatorLabels = {
+    not_equals: t("conditions.notEquals"),
+    not_contains: t("conditions.notContains"),
+    not_exists: t("conditions.notExists"),
     equals: t("conditions.equals"),
     contains: t("conditions.contains"),
     exists: t("conditions.exists"),

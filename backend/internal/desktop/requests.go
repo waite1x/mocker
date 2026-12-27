@@ -390,7 +390,7 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 	}}
 	if !slices.Contains(requestMethodNames, c.Method) {
 		method := core.NewSignal(cx, c.Method)
-		methodControls = append(methodControls, ui.Input{TestID: "http-custom-method", Style: core.Style{Width: core.Pt(100), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Placeholder: tr("自定义方法"), Value: method.Get, OnChange: func(value string) {
+		methodControls = append(methodControls, desktopInput{TestID: "http-custom-method", Style: core.Style{Width: core.Pt(100), MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Placeholder: tr("自定义方法"), Value: method.Get, OnChange: func(value string) {
 			wasCustom := !slices.Contains(requestMethodNames, c.Method)
 			c.Method = value
 			method.Set(value)
@@ -401,12 +401,12 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 	}
 	methodEditor := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MaxWidth: core.Pct(55), FlexShrink: core.Shrink(1), Gap: 4}, Children: methodControls}
 	description := core.NewSignal(cx, c.Description)
-	descriptionField := ui.Input{TestID: "http-description", Placeholder: tr("请求说明"), Multiline: true, Value: description.Get, OnChange: func(value string) {
+	descriptionField := desktopInput{TestID: "http-description", Placeholder: tr("请求说明"), Multiline: true, Value: description.Get, OnChange: func(value string) {
 		c.Description = value
 		description.Set(value)
 	}, Style: core.Style{Height: core.Pt(56)}}
 	address := core.NewSignal(cx, c.URL)
-	urlField := ui.Input{TestID: "http-url", Placeholder: "https://", Value: address.Get,
+	urlField := desktopInput{TestID: "http-url", Placeholder: "https://", Value: address.Get,
 		OnChange: func(v string) { c.URL = v; address.Set(v) },
 		OnSubmit: func(string) { send() },
 		OnBlur: func() {
@@ -595,7 +595,7 @@ func (w *workspace) environmentForm(env environment) func(*core.Scope) node {
 		cx.OnKey("mod+s", save)
 		input := func(p *string, hint, id string, name bool) node {
 			value := core.NewSignal(cx, *p)
-			field := ui.Input{TestID: id, Placeholder: tr(hint), Value: value.Get, OnChange: func(v string) {
+			field := desktopInput{TestID: id, Placeholder: tr(hint), Value: value.Get, OnChange: func(v string) {
 				*p = v
 				value.Set(v)
 				if !name {
