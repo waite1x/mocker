@@ -414,8 +414,12 @@ var translations = map[string]struct{ english, traditional string }{
 	"粘贴":          {"Paste", "貼上"},
 	"正文":          {"Body", "本文"},
 	"已切换至 %s":     {"Switched to %s", "已切換至 %s"},
+	"操作失败，请重试":    {"The operation failed. Please try again.", "操作失敗，請重試。"},
 	"连接 %s 失败：%w": {"Could not connect to %s: %w", "連線至 %s 失敗：%w"},
 	"正在连接…":       {"Connecting…", "正在連線…"},
+	"连接超时，请检查服务地址和网络后重试": {"Connection timed out. Check the server address and network, then try again.", "連線逾時，請檢查伺服器位址和網路後重試。"},
+	"操作已取消": {"Operation cancelled.", "操作已取消。"},
+	"无法连接到服务，请检查服务地址和网络": {"Could not connect to the service. Check the server address and network.", "無法連線至服務，請檢查伺服器位址和網路。"},
 
 	"值":                   {"Value", "值"},
 	"重定向过多":               {"Too many redirects", "重新導向過多"},

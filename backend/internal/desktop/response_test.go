@@ -11,7 +11,7 @@ import (
 )
 
 func TestResponseModes(t *testing.T) {
-	c := &composer{draft: newTab().Request, section: "正文"}
+	c := &composer{draft: newTab().Request, section: "正文", historyID: "history-1"}
 	c.showResponse(&mockapi.HTTPResponse{Status: 200, Body: `{"large":9007199254740993}`, Headers: map[string]string{"content-type": "application/problem+json"}, Truncated: true})
 	w := workspace{page: "client", active: c, tabs: []*composer{c}}
 	a := startDesktop(t, func(cx *core.Scope) node {
@@ -21,12 +21,23 @@ func TestResponseModes(t *testing.T) {
 		return w.shell(cx)
 	}, nsgotest.Size(1280, 960))
 	a.Find("id:http-request-response-split")
-	a.Find("id:response-body-table")
+	a.Find("id:response-content")
+	a.Find("id:http-history-response-actions")
+	a.Find("id:http-history-request-actions")
+	if a.Exists("id:http-send-location") || a.Exists("role:tab 环境") {
+		t.Fatal("request detail should follow its selected environment")
+	}
+	responseTabs := a.Find("id:http-response-tabs").Bounds()
+	responseActions := a.Find("id:http-history-response-actions").Bounds()
+	if responseActions.Origin.X < responseTabs.Origin.X+responseTabs.Size.Width-4 {
+		t.Fatalf("response actions should sit to the right of the response tabs: tabs=%#v actions=%#v", responseTabs, responseActions)
+	}
+	if a.Exists("id:response-body-table") {
+		t.Fatal("response body should stay in the code view")
+	}
 	a.Find("text:9007199254740993")
 	page, editor := w.tick.GetUntracked(), w.detailTick.GetUntracked()
-	a.Press("id:http-send-location")
 	a.Press("role:tab 请求头")
-	a.Press("role:button 代码")
 	requestPane := a.Find("id:http-request-form-panel").Bounds()
 	responsePane := a.Find("id:http-response-panel").Bounds()
 	if height := a.Find("id:response-content-scroll").Bounds().Size.Height; height < responsePane.Size.Height-215 {
@@ -38,15 +49,18 @@ func TestResponseModes(t *testing.T) {
 	if !strings.Contains(c.responseText(), "\n") || !strings.Contains(c.responseText(), "9007199254740993") {
 		t.Fatal(c.responseText())
 	}
-	a.Press("role:button 原始内容")
+	a.Press("id:http-history-response-actions")
+	a.Press("text:原始内容")
 	if c.responseText() != c.response.Body {
 		t.Fatal(c.responseText())
 	}
 	a.Press("role:tab 响应头")
 	a.Find("id:response-headers-table")
-	a.Press("role:button 复制响应头")
+	a.Press("id:http-history-response-actions")
+	a.Press("text:复制响应头")
 	a.Find("text:响应头已复制")
-	a.Find("role:button 保存响应头")
+	a.Press("id:http-history-response-actions")
+	a.Find("text:保存响应头")
 	if got := a.Find("id:http-response-panel").Bounds(); got != responsePane {
 		t.Fatalf("copy notification moved the response pane: %v to %v", responsePane, got)
 	}

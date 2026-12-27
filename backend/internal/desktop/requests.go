@@ -291,6 +291,9 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 	case "查询", "路径":
 		c.section = "参数"
 	}
+	if !slices.Contains([]string{"参数", "请求头", "认证", "正文", "保存", "参数"}, c.section) {
+		c.section = "正文"
+	}
 	cx.OnKey("mod+t", func() { w.add(newTab().Request) })
 	send := func() {
 		if !c.sending && strings.TrimSpace(c.URL) != "" {
@@ -356,13 +359,6 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 		}
 	}}
 	cx.OnKey("mod+w", func() { closeTab(c) })
-	remote := core.NewSignal(cx, c.remote)
-	source := ui.Button{TestID: "http-send-location", Variant: ui.ButtonOutline, Style: autoButtonStyle(), TextFunc: func() string {
-		if remote.Get() {
-			return tr("服务端发送")
-		}
-		return tr("本机发送")
-	}, OnPress: func() { c.remote = !c.remote; remote.Set(c.remote) }}
 	methodOptions := make([]ui.Option[string], 0, len(requestMethodNames)+1)
 	for _, method := range requestMethodNames {
 		methodOptions = append(methodOptions, ui.Option[string]{Value: method, Label: method, TestID: "http-method-" + strings.ToLower(method)})
@@ -436,7 +432,7 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 	if w.server != w.local {
 		header = append(header, label(tr("请求与响应历史将保存到 ")+w.server))
 	}
-	nodes := []node{row(grow(fieldWithID(cx, &c.Name, tr("请求名"), false, "http-request-name")), source)}
+	nodes := []node{row(grow(fieldWithID(cx, &c.Name, tr("请求名"), false, "http-request-name")))}
 	nodes = append(nodes, descriptionField)
 	keyVersion := core.NewSignal(cx, 0)
 	keyChanged := func() { keyVersion.Update(func(i int) int { return i + 1 }) }
@@ -456,7 +452,7 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 		keyVersion.Get()
 		section.Get()
 		var sectionOptions []ui.Option[string]
-		for _, s := range []string{"参数", "请求头", "认证", "正文", "环境"} {
+		for _, s := range []string{"参数", "请求头", "认证", "正文"} {
 			title := tr(s)
 			count := 0
 			switch s {
@@ -523,18 +519,19 @@ func (w *workspace) requestEditor(cx *core.Scope) node {
 			case "api-key":
 				nodes = append(nodes, row(grow(withVariableHint(cx, field(cx, &c.APIKeyName, "Key", false), &c.APIKeyName, c.env)), grow(withVariableHint(cx, masked(cx, &c.APIKeyValue, tr("值")), &c.APIKeyValue, c.env)), choice(cx, &c.APIKeyLocation, "header query", 112)))
 			}
-		case "环境":
-			var envs []environment
-			json.Unmarshal([]byte(w.read("environments")), &envs)
-			nodes = append(nodes, label(tr("当前环境  ")+c.env.Name), btn(tr("无环境"), func() { c.env = environment{}; c.remote = false; w.redrawDetail() }))
-			for _, env := range envs {
-				nodes = append(nodes, btn(env.Name, func() { w.selectEnv(env.ID) }))
-			}
 		default:
 			nodes = append(nodes, w.pairSection(cx, c, c.section, keyChanged)...)
 		}
 		if c.section != "保存" {
-			nodes = append(nodes, row(primaryBtn(tr("保存"), save), btn(tr("另存为"), func() { c.beforeSave = c.section; selectSection("保存") }), btn("cURL", func() { w.send(c, true) })))
+			if c.historyID != "" {
+				nodes = append(nodes, ui.Menu{TestID: "http-history-request-actions", Placement: core.PlaceBottom, Label: tr("请求操作"), Trigger: ui.Button{Variant: ui.ButtonOutline, Icon: lucide.Ellipsis, Label: tr("请求操作")}, Children: []node{
+					ui.MenuItem{Text: tr("保存"), OnSelect: save},
+					ui.MenuItem{Text: tr("另存为"), OnSelect: func() { c.beforeSave = c.section; selectSection("保存") }},
+					ui.MenuItem{Text: "cURL", OnSelect: func() { w.send(c, true) }},
+				}})
+			} else {
+				nodes = append(nodes, row(primaryBtn(tr("保存"), save), btn(tr("另存为"), func() { c.beforeSave = c.section; selectSection("保存") }), btn("cURL", func() { w.send(c, true) })))
+			}
 		}
 		return core.View{Style: core.Style{Gap: 10}, Children: nodes}
 	}))

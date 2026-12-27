@@ -138,7 +138,8 @@ func TestQuickSaveCollectionAndSaveAs(t *testing.T) {
 		t.Fatalf("collection selected %q", w.selectedCollectionID)
 	}
 	a.Key("escape")
-	a.Press("role:button 保存")
+	a.Press("id:http-history-request-actions")
+	a.Press("text:保存")
 	a.WaitUntil(2*time.Second, func() bool { return c.ref["collectionId"] == "g2" })
 	if c.Name != "User" || c.historyID != "" || c.section != "认证" || len(c.Params) != 1 || c.Params[0].Key != "q" {
 		t.Fatal(c)

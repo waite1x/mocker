@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -52,6 +53,18 @@ func TestNativeWorkspace(t *testing.T) {
 	a.Press("id:nav-settings")
 	a.WaitUntil(2*time.Second, func() bool { return w.page == "preferences" })
 	a.Find("id:server-add")
+}
+
+func TestAsyncPanicsBecomeErrors(t *testing.T) {
+	_, err := runSafely(func(context.Context) (object, error) {
+		panic("unexpected worker panic")
+	}, context.Background())
+	if err == nil {
+		t.Fatal("background panic was not converted to an error")
+	}
+	if err := callSafely(func() { panic("unexpected completion panic") }); err == nil {
+		t.Fatal("completion panic was not converted to an error")
+	}
 }
 
 func TestProjectManagement(t *testing.T) {

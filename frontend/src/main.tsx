@@ -114,7 +114,7 @@ function App() {
   return (
     <PreferencesProvider>
       <RouterProvider router={router} />
-      <Notifications position="top-right" />
+      <Notifications position="top-left" />
     </PreferencesProvider>
   );
 }

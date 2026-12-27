@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -100,7 +101,7 @@ func Run() {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "portable")); err == nil {
 		if err = os.Chdir(dir); err != nil {
-			panic(err)
+			log.Printf("could not enter portable directory %q: %v", dir, err)
 		}
 	}
 	if os.Getenv("REQMOCKER_HOST") == "" {
@@ -217,7 +218,7 @@ func (w *workspace) runOperation(mockKey string, fn func(context.Context) (objec
 		w.message.Set("")
 	}
 	go func() {
-		result, err := fn(ctx)
+		result, err := runSafely(fn, ctx)
 		w.cx.Post(func() {
 			if id != w.seq {
 				return
@@ -245,9 +246,32 @@ func (w *workspace) runOperation(mockKey string, fn func(context.Context) (objec
 				}
 				return
 			}
-			done(result)
+			if err := callSafely(func() { done(result) }); err != nil {
+				w.message.Set(err.Error())
+			}
 		})
 	}()
+}
+
+func runSafely(fn func(context.Context) (object, error), ctx context.Context) (result object, err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			err = fmt.Errorf("%s", tr("操作失败，请重试"))
+			log.Printf("desktop background operation panicked: %v\n%s", value, debug.Stack())
+		}
+	}()
+	return fn(ctx)
+}
+
+func callSafely(fn func()) (err error) {
+	defer func() {
+		if value := recover(); value != nil {
+			err = fmt.Errorf("%s", tr("操作失败，请重试"))
+			log.Printf("desktop operation completion panicked: %v\n%s", value, debug.Stack())
+		}
+	}()
+	fn()
+	return nil
 }
 
 func (w *workspace) api(method, path string, input any, done func(object)) {
@@ -658,7 +682,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 				{ID: "mocks", Text: tr("管理 API"), Icon: lucide.Braces, TestID: "nav-manage-apis"},
 				{ID: "requests", Text: tr("请求记录"), Icon: lucide.Activity, TestID: "nav-request-logs"},
 			}},
-			{Title: tr("HTTP 请求"), Collapsible: true, TestID: "sidebar-http-request", Items: []ui.SidebarItem{
+			{Title: tr("Mock 服务器"), Collapsible: true, TestID: "sidebar-mock-server", Items: []ui.SidebarItem{
 				{ID: "http", Text: tr("发送请求"), Icon: lucide.Send, TestID: "nav-send-request"},
 				{ID: "environments", Text: tr("环境设置"), Icon: lucide.Settings2, TestID: "nav-environments"},
 			}},
@@ -707,7 +731,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 				ui.Button{Variant: ui.ButtonGhost, Text: "ReqMocker", OnPress: func() { w.open("tree") }},
 			},
 			Actions: []node{core.View{Style: core.Style{Height: core.Pct(100), JustifyContent: core.JustifyCenter, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []node{w.projectPicker()}}},
-			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastTopEnd, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
+			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastTopStart, Inset: 48, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
 				if !w.nameDialogBusy.Get() {
 					w.nameDialogOpen.Set(open)
 				}

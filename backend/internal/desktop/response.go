@@ -73,27 +73,19 @@ func (w *workspace) responseContent(cx *core.Scope, c *composer, refresh func())
 	if c.showHeaders {
 		selected = "headers"
 	}
-	tabs := ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("响应内容"), Options: []ui.Option[string]{{Value: "body", Label: tr("响应正文")}, {Value: "headers", Label: tr("响应头")}}, Value: func() string { return selected }, OnChange: func(v string) { c.showHeaders = v == "headers"; refresh() }}
+	tabs := ui.Tabs[string]{TestID: "http-response-tabs", Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: tr("响应内容"), Options: []ui.Option[string]{{Value: "body", Label: tr("响应正文")}, {Value: "headers", Label: tr("响应头")}}, Value: func() string { return selected }, OnChange: func(v string) { c.showHeaders = v == "headers"; refresh() }}
 	actions := []node{}
 	text := c.responseText()
-	var fields []bodyField
 	data, filename := r.Body, "response.txt"
 	copyLabel, copied, saveLabel, savedMessage := "复制正文", "响应正文已复制", "保存正文", "已保存响应正文"
 	if c.showHeaders {
 		data, filename = text, "headers.json"
 		copyLabel, copied, saveLabel, savedMessage = "复制响应头", "响应头已复制", "保存响应头", "已保存响应头"
-	} else {
-		fields = bodyFields(r.Body)
-		if len(fields) > 0 {
-			toggle := "代码"
-			if c.showCode || c.raw {
-				toggle = "表格"
-			}
-			actions = append(actions, btn(tr(toggle), func() { c.showCode = !(c.showCode || c.raw); c.raw = false; refresh() }))
-		}
-		actions = append(actions, btn(mode, func() { c.raw = !c.raw; c.showCode = true; refresh() }))
+	} else if c.historyID == "" {
+		actions = append(actions, ui.Button{TestID: "response-format-toggle", Variant: ui.ButtonOutline, Text: mode, OnPress: func() { c.raw = !c.raw; c.showCode = true; refresh() }})
 	}
-	actions = append(actions, btn(tr(copyLabel), func() { cx.SetClipboard(data); w.message.Set(tr(copied)) }), primaryBtn(tr(saveLabel), func() {
+	copyAction := func() { cx.SetClipboard(data); w.message.Set(tr(copied)) }
+	saveAction := func() {
 		cx.SaveFile(core.SaveOptions{Name: filename, Data: []byte(data)}, func(saved bool, _ string, err error) {
 			if err != nil {
 				w.message.Set(err.Error())
@@ -101,16 +93,32 @@ func (w *workspace) responseContent(cx *core.Scope, c *composer, refresh func())
 				w.message.Set(tr(savedMessage))
 			}
 		})
-	}))
+	}
+	if c.historyID != "" {
+		items := []node{}
+		if !c.showHeaders {
+			items = append(items, ui.MenuItem{Text: mode, OnSelect: func() { c.raw = !c.raw; c.showCode = true; refresh() }})
+		}
+		items = append(items,
+			ui.MenuItem{Text: tr(copyLabel), OnSelect: copyAction},
+			ui.MenuItem{Text: tr(saveLabel), OnSelect: saveAction},
+		)
+		actions = append(actions, ui.Menu{TestID: "http-history-response-actions", Placement: core.PlaceBottom, Label: tr("响应操作"), Trigger: ui.Button{Variant: ui.ButtonOutline, Icon: lucide.Ellipsis, Label: tr("响应操作")}, Children: items})
+	} else {
+		actions = append(actions, btn(tr(copyLabel), copyAction), primaryBtn(tr(saveLabel), saveAction))
+	}
 	toolbar := func(n node) node {
 		return core.Scroll{Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(34)}, Children: []node{n}}
 	}
-	nodes := []node{toolbar(summary), tabs, toolbar(row(actions...))}
+	var nodes []node
+	if c.historyID != "" {
+		nodes = []node{toolbar(summary), row(grow(tabs), actions[0])}
+	} else {
+		nodes = []node{toolbar(summary), tabs, toolbar(row(actions...))}
+	}
 	fill := core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	if c.showHeaders {
 		nodes = append(nodes, scroll(responseHeadersTable(r.Headers)))
-	} else if len(fields) > 0 && !c.raw && !c.showCode {
-		nodes = append(nodes, scroll(responseBodyTable(fields)))
 	} else if text == "" {
 		nodes = append(nodes, core.View{Style: fill, Children: []node{label(tr("响应正文为空"))}})
 	} else {

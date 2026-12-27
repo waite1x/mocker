@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,7 +41,13 @@ func call(ctx context.Context, server, method, path string, input any) (object, 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := transport.Do(req)
 	if err != nil {
-		return nil, err
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%s", tr("连接超时，请检查服务地址和网络后重试"))
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, fmt.Errorf("%s", tr("操作已取消"))
+		}
+		return nil, fmt.Errorf("%s: %w", tr("无法连接到服务，请检查服务地址和网络"), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == 204 {
