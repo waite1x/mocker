@@ -133,25 +133,26 @@ jobs:
 
   desktop:
     needs: [prepare, draft-release]
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { runner: ubuntu-latest, os: windows, arch: amd64 }
-          - { runner: ubuntu-latest, os: windows, arch: arm64 }
-          - { runner: ubuntu-latest, os: linux, arch: amd64 }
-          - { runner: ubuntu-latest, os: linux, arch: arm64 }
-          - { runner: macos-15, os: darwin, arch: arm64 }
-          - { runner: macos-15-intel, os: darwin, arch: amd64 }
+    runs-on: macos-15
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-workflow
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      - uses: nsgo-dev/setup-nsgo@v1
+        with:
+          version: go.mod
+          working-directory: backend
+          fetch: macos,windows,linux
       - uses: pnpm/action-setup@v4
         with:
           version: 9.1.0
@@ -166,13 +167,16 @@ jobs:
         run: |
           mkdir -p backend/web/dist
           cp -R frontend/dist/. backend/web/dist/
-      - run: bash scripts/package-desktop.sh "${{ matrix.os }}" "${{ matrix.arch }}" "${{ needs.prepare.outputs.version }}"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: desktop-${{ matrix.os }}-${{ matrix.arch }}
-          path: release/reqmocker-desktop-*
-          if-no-files-found: error
-      - name: Upload desktop portable package
+      - name: Build all desktop targets with NSGo
+        working-directory: backend/cmd/desktop
+        run: nsgo build -target macos,windows,linux -installers=false -version "$VERSION" -output ../../dist
+      - name: Package desktop archives
+        run: |
+          for platform in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do
+            IFS=/ read -r goos goarch <<< "$platform"
+            bash .release-workflow/scripts/package-desktop.sh "$goos" "$goarch" "$VERSION"
+          done
+      - name: Upload desktop portable packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" release/reqmocker-desktop-* --repo "$GITHUB_REPOSITORY" --clobber
