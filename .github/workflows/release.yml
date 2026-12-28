@@ -148,11 +148,6 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: nsgo-dev/setup-nsgo@v1
-        with:
-          version: go.mod
-          working-directory: backend
-          fetch: macos,windows,linux
       - uses: pnpm/action-setup@v4
         with:
           version: 9.1.0
@@ -169,7 +164,7 @@ jobs:
           cp -R frontend/dist/. backend/web/dist/
       - name: Build all desktop targets with NSGo
         working-directory: backend/cmd/desktop
-        run: nsgo build -target macos,windows,linux -installers=false -version "$VERSION" -output ../../dist
+        run: go tool nsgo build -target macos,windows,linux -installers=false -version "$VERSION" -output ../../dist
       - name: Package desktop archives
         run: |
           for platform in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do
