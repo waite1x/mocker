@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { usePreferences } from "@/lib/preferences";
-import { ActionIcon, Box, Group, HoverCard, Menu, NavLink, Text } from "@mantine/core";
+import { ActionIcon, Box, Group, Menu, NavLink, Text } from "@mantine/core";
 import { createContext, useContext, useId, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
 
 const BranchContext = createContext<{
@@ -48,6 +48,7 @@ export function Branch({ label, icon, actions, expanded, onToggleExpanded, activ
           <Text size="sm" truncate>{label}</Text>
         </Group>
       }
+      title={!tree.current ? title : undefined}
       onClick={onSelect}
       onDoubleClick={onToggleExpanded}
       onKeyDown={(event) => {
@@ -102,16 +103,7 @@ export function Branch({ label, icon, actions, expanded, onToggleExpanded, activ
                 {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
               </ActionIcon>
             )}
-            {title && !tree.current ? (
-              <HoverCard position="top" withArrow openDelay={400} closeDelay={0}>
-                <HoverCard.Target>{row}</HoverCard.Target>
-                <HoverCard.Dropdown p="xs">
-                  <Text size="xs">{title}</Text>
-                </HoverCard.Dropdown>
-              </HoverCard>
-            ) : (
-              row
-            )}
+            {row}
           </Box>
         </Menu.ContextMenu>
         <Menu.Dropdown>{actions}</Menu.Dropdown>

@@ -15,7 +15,6 @@ import {
   Menu,
   Tabs,
   Checkbox,
-  HoverCard,
   Autocomplete,
   Modal,
   Stack,
@@ -27,9 +26,9 @@ import {
   Paper,
   ScrollArea,
   SimpleGrid,
-  Tooltip,
   UnstyledButton,
 } from "@mantine/core";
+import { NativeTooltip } from "@/components/native-tooltip";
 import { toast } from "@/components/toast";
 import {
   useEffect,
@@ -987,14 +986,9 @@ function variableFieldHint(value: string, variables: Record<string, string>, mis
 }
 function VariableHint({ content, children }: { content?: string; children: React.ReactElement }) {
   return content ? (
-    <HoverCard withArrow position="top" openDelay={400}>
-      <HoverCard.Target>{children}</HoverCard.Target>
-      <HoverCard.Dropdown p="xs">
-        <Text size="xs" className="whitespace-pre-wrap break-all">
-          {content}
-        </Text>
-      </HoverCard.Dropdown>
-    </HoverCard>
+    <NativeTooltip title={content}>
+      {children}
+    </NativeTooltip>
   ) : (
     children
   );
@@ -1438,6 +1432,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     ? collections.find((collection) => collection.id === selectedContainer.collectionId)
     : undefined;
   const selectedRequest = selectedContainer ? undefined : activeTab?.savedRef;
+  const activeHistoryId = activeTab?.savedRef ? undefined : activeTab?.sourceHistoryId;
   useEffect(() => {
     const strip = tabStrip.current;
     if (!strip) return;
@@ -2635,19 +2630,20 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               )}
             </FileButton>
           ) : (
-            <ActionIcon
-              size="xs"
-              variant="subtle"
-              aria-label={text.remove}
-              title={text.remove}
-              onClick={() => {
-                persistHistory([]);
-                setHistoryPage(1);
-              }}
-              disabled={!history.length}
-            >
-              <Trash2 size={16} />
-            </ActionIcon>
+            <NativeTooltip title={text.remove}>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                aria-label={text.remove}
+                onClick={() => {
+                  persistHistory([]);
+                  setHistoryPage(1);
+                }}
+                disabled={!history.length}
+              >
+                <Trash2 size={16} />
+              </ActionIcon>
+            </NativeTooltip>
           )}
         </div>
         {sidebarMode === "collections" ? (
@@ -2797,7 +2793,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                   comboboxProps={{ withinPortal: true }}
                 />
                 {historyFiltersActive && (
-                  <Tooltip label={text.resetHistoryFilters}>
+                  <NativeTooltip title={text.resetHistoryFilters}>
                     <ActionIcon
                       variant="light"
                       size="md"
@@ -2806,7 +2802,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     >
                       <RotateCcw size={14} />
                     </ActionIcon>
-                  </Tooltip>
+                  </NativeTooltip>
                 )}
               </Group>
             </Stack>
@@ -2816,10 +2812,13 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                   <UnstyledButton
                     key={entry.id}
                     w="100%"
+                    className="http-history-entry"
+                    data-selected={activeHistoryId === entry.id ? "" : undefined}
+                    aria-current={activeHistoryId === entry.id ? "true" : undefined}
                     onClick={() => openHistory(entry)}
                     aria-label={`${entry.request.name || text.requestTab} ${entry.request.method} ${entry.request.url}`}
                   >
-                    <Paper withBorder p="xs" radius="sm">
+                    <Paper withBorder p="xs" radius="sm" className="http-history-entry-paper">
                       <Group align="flex-start" wrap="nowrap" gap="sm">
                         <HttpMethodText method={entry.request.method} />
                         <Stack gap={4} flex={1} miw={0}>
@@ -2835,9 +2834,9 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                               {entry.response.status}
                             </Badge>
                           </Group>
-                          <Text size="xs" c="dimmed" truncate title={entry.request.url}>
-                            {entry.request.url}
-                          </Text>
+                          <NativeTooltip title={entry.request.url}>
+                            <Text size="xs" c="dimmed" truncate>{entry.request.url}</Text>
+                          </NativeTooltip>
                           <Text size="xs" c="dimmed">
                             {new Date(entry.createdAt).toLocaleString(locale)}
                           </Text>
@@ -2896,16 +2895,17 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       </div>
       <Stack ref={workspaceRef} miw={0} flex={1} gap="xs" className="overflow-hidden">
         <Card withBorder p="xs" className="flex flex-row! flex-wrap items-center gap-2 shrink-0">
-          <ActionIcon
-            size="xs"
-            variant="subtle"
-            hiddenFrom="md"
-            aria-label={text.collections}
-            title={text.collections}
-            onClick={() => setMobileSidebarOpen(true)}
-          >
-            <PanelLeft size={16} />
-          </ActionIcon>
+          <NativeTooltip title={text.collections}>
+            <ActionIcon
+              size="xs"
+              variant="subtle"
+              hiddenFrom="md"
+              aria-label={text.collections}
+              onClick={() => setMobileSidebarOpen(true)}
+            >
+              <PanelLeft size={16} />
+            </ActionIcon>
+          </NativeTooltip>
           <Group ref={tabStrip} gap={4} wrap="nowrap" className="min-w-32 flex-1 overflow-x-auto">
             <Tabs
               variant="none"
@@ -2926,34 +2926,34 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                       ref={requestFloatingTabs.tabRef(tab.id)}
                       className="floating-tabs-tab"
                       value={tab.id}
-                      title={label}
                     >
                       <span className="inline-flex max-w-44 items-center gap-1">
-                        <Text component="span" size="sm" truncate maw={150}>
-                          {label}
-                        </Text>
-                        <ActionIcon
-                          component="span"
-                          variant="subtle"
-                          size="xs"
-                          role="button"
-                          tabIndex={0}
-                          aria-label={`${text.close}: ${label}`}
-                          title={text.close}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            closeTab(tab.id);
-                          }}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter" || event.key === " ") {
-                              event.preventDefault();
+                        <NativeTooltip title={label}>
+                          <Text component="span" size="sm" truncate maw={150}>{label}</Text>
+                        </NativeTooltip>
+                        <NativeTooltip title={text.close}>
+                          <ActionIcon
+                            component="span"
+                            variant="subtle"
+                            size="xs"
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`${text.close}: ${label}`}
+                            onClick={(event) => {
                               event.stopPropagation();
                               closeTab(tab.id);
-                            }
-                          }}
-                        >
-                          <X size={12} />
-                        </ActionIcon>
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                closeTab(tab.id);
+                              }
+                            }}
+                          >
+                            <X size={12} />
+                          </ActionIcon>
+                        </NativeTooltip>
                       </span>
                     </Tabs.Tab>
                   );
@@ -2961,16 +2961,17 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                 {requestFloatingTabs.indicator}
               </Tabs.List>
             </Tabs>
-            <ActionIcon
-              size="xs"
-              variant="subtle"
-              className="shrink-0"
-              aria-label={text.newRequest}
-              title={text.newRequest}
-              onClick={() => addTab()}
-            >
-              <Plus size={16} />
-            </ActionIcon>
+            <NativeTooltip title={text.newRequest}>
+              <ActionIcon
+                size="xs"
+                variant="subtle"
+                className="shrink-0"
+                aria-label={text.newRequest}
+                onClick={() => addTab()}
+              >
+                <Plus size={16} />
+              </ActionIcon>
+            </NativeTooltip>
           </Group>
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <Select
@@ -2988,17 +2989,16 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               }}
               data={environments.map((environment) => ({ value: environment.id, label: environment.name }))}
             />
-            <ActionIcon
-              size="sm"
-              variant="subtle"
-              aria-label={
-                text.environmentSettings
-              }
-              title={text.environmentSettings}
-              onClick={() => navigate("/http/environments")}
-            >
-              <Settings2 size={16} />
-            </ActionIcon>
+            <NativeTooltip title={text.environmentSettings}>
+              <ActionIcon
+                size="sm"
+                variant="subtle"
+                aria-label={text.environmentSettings}
+                onClick={() => navigate("/http/environments")}
+              >
+                <Settings2 size={16} />
+              </ActionIcon>
+            </NativeTooltip>
           </div>
         </Card>
         {selectedCollection ? (
@@ -3043,15 +3043,16 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                       value={draft.name}
                       onChange={(event) => updateDraft({ name: event.target.value })}
                     />
-                    <ActionIcon
-                      size="sm"
-                      variant="subtle"
-                      aria-label={text.copyCurl}
-                      title={text.copyCurl}
-                      onClick={() => void copyCurl()}
-                    >
-                      <Copy size={16} />
-                    </ActionIcon>
+                    <NativeTooltip title={text.copyCurl}>
+                      <ActionIcon
+                        size="sm"
+                        variant="subtle"
+                        aria-label={text.copyCurl}
+                        onClick={() => void copyCurl()}
+                      >
+                        <Copy size={16} />
+                      </ActionIcon>
+                    </NativeTooltip>
                   </div>
                   <div className="mb-3 flex items-start gap-2">
                     <label htmlFor="request-description" className="mt-1.5 shrink-0 text-xs font-medium">
@@ -4126,15 +4127,16 @@ function EnvironmentSettingsWorkspace() {
       <Card withBorder className="flex min-h-0 flex-col overflow-hidden p-0">
         <div className="flex h-12 shrink-0 items-center justify-between px-3">
           <h1 className="text-sm font-semibold">{title}</h1>
-          <ActionIcon
-            size="sm"
-            variant="subtle"
-            aria-label={addLabel}
-            title={addLabel}
-            onClick={() => setNamePromptOpen(true)}
-          >
-            <Plus size={16} />
-          </ActionIcon>
+          <NativeTooltip title={addLabel}>
+            <ActionIcon
+              size="sm"
+              variant="subtle"
+              aria-label={addLabel}
+              onClick={() => setNamePromptOpen(true)}
+            >
+              <Plus size={16} />
+            </ActionIcon>
+          </NativeTooltip>
         </div>
         <List
           aria-label={title}
@@ -4148,19 +4150,20 @@ function EnvironmentSettingsWorkspace() {
             const selected = environment.id === active?.id;
             return (
               <List.Item key={environment.id}>
-                <NavLink
-                  component="button"
-                  active={selected}
-                  aria-current={selected ? "true" : undefined}
-                  leftSection={<Globe size={16} />}
-                  rightSection={selected ? <Check size={16} /> : null}
-                  label={<Text component="span" display="block" size="sm" truncate>{environment.name || nameLabel}</Text>}
-                  title={environment.name}
-                  onClick={() => {
-                    setActiveId(environment.id);
-                    projectData.write("active-environment", environment.id);
-                  }}
-                />
+                <NativeTooltip title={environment.name}>
+                  <NavLink
+                    component="button"
+                    active={selected}
+                    aria-current={selected ? "true" : undefined}
+                    leftSection={<Globe size={16} />}
+                    rightSection={selected ? <Check size={16} /> : null}
+                    label={<Text component="span" display="block" size="sm" truncate>{environment.name || nameLabel}</Text>}
+                    onClick={() => {
+                      setActiveId(environment.id);
+                      projectData.write("active-environment", environment.id);
+                    }}
+                  />
+                </NativeTooltip>
               </List.Item>
             );
           })}
@@ -4358,13 +4361,9 @@ function PairEditor({
                 aria-label={text.add}
               />
               {keyReadOnly ? (
-                <TextInput
-                  aria-label={text.key}
-                  title={row.key}
-                  value={row.key}
-                  readOnly
-                  variant="filled"
-                />
+                <NativeTooltip title={row.key}>
+                  <TextInput aria-label={text.key} value={row.key} readOnly variant="filled" />
+                </NativeTooltip>
               ) : keySuggestions ? (
                 <AutocompleteInput
                   value={row.key}
@@ -4428,15 +4427,11 @@ function PairEditor({
                     }}
                   >
                     {(props) => (
-                      <Button
-                        {...props}
-                        variant="outline"
-                        size="xs"
-                        miw={0}
-                        title={row.fileName || text.chooseFile}
-                      >
-                        {files?.[row.id]?.map((file) => file.name).join(", ") || text.chooseFile}
-                      </Button>
+                      <NativeTooltip title={row.fileName || text.chooseFile}>
+                        <Button {...props} variant="outline" size="xs" miw={0}>
+                          {files?.[row.id]?.map((file) => file.name).join(", ") || text.chooseFile}
+                        </Button>
+                      </NativeTooltip>
                     )}
                   </FileButton>
                   {files?.[row.id]?.length ? (

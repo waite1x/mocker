@@ -90,7 +90,12 @@ export function SyntaxTextarea({ syntax, value, onScroll, onFormat, ...props }: 
     align();
     const observer = new ResizeObserver(align);
     observer.observe(input);
-    return () => observer.disconnect();
+    if (layer.parentElement) observer.observe(layer.parentElement);
+    window.addEventListener("resize", align);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", align);
+    };
   }, []);
   const text = typeof value === "string" ? value : String(value ?? "");
   function syncScroll(event: UIEvent<HTMLTextAreaElement>) {
@@ -102,7 +107,7 @@ export function SyntaxTextarea({ syntax, value, onScroll, onFormat, ...props }: 
   }
 
   return (
-    <div className="syntax-editor-surface relative">
+    <div>
       {onFormat && (
         <div className="mb-1 flex justify-end">
           <Button size="xs" variant="subtle" leftSection={<AlignLeft size={14} />} onClick={() => onFormat(formatSyntaxText(text, syntax))}>
@@ -110,29 +115,31 @@ export function SyntaxTextarea({ syntax, value, onScroll, onFormat, ...props }: 
           </Button>
         </div>
       )}
-      <pre
-        ref={highlightRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute top-px left-px z-0 m-0 select-none overflow-hidden rounded bg-transparent"
-      >
-        <SyntaxMarkup value={text} syntax={syntax} />
-        {text.endsWith("\n") ? " " : null}
-      </pre>
-      <Textarea
-        {...props}
-        ref={inputRef}
-        value={value}
-        onScroll={syncScroll}
-        className={`relative z-10 ${props.className ?? ""}`}
-        styles={{
-          input: {
-            color: "transparent",
-            WebkitTextFillColor: "transparent",
-            caretColor: "var(--mantine-color-text)",
-            backgroundColor: "transparent",
-          },
-        }}
-      />
+      <div className="syntax-editor-surface relative">
+        <pre
+          ref={highlightRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-px left-px z-0 m-0 select-none overflow-hidden rounded bg-transparent"
+        >
+          <SyntaxMarkup value={text} syntax={syntax} />
+          {text.endsWith("\n") ? " " : null}
+        </pre>
+        <Textarea
+          {...props}
+          ref={inputRef}
+          value={value}
+          onScroll={syncScroll}
+          className={`relative z-10 ${props.className ?? ""}`}
+          styles={{
+            input: {
+              color: "transparent",
+              WebkitTextFillColor: "transparent",
+              caretColor: "var(--mantine-color-text)",
+              backgroundColor: "transparent",
+            },
+          }}
+        />
+      </div>
     </div>
   );
 }

@@ -32,3 +32,32 @@
   background-color: var(--mantine-color-body);
   box-shadow: var(--mantine-shadow-xs);
 }
+
+@media (max-width: 22.5rem) {
+  .app-project-select {
+    width: 110px !important;
+  }
+}
+
+.http-history-entry {
+  display: block;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.http-history-entry-paper {
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.http-history-entry:hover .http-history-entry-paper {
+  background-color: var(--mantine-color-default-hover);
+}
+
+.http-history-entry:focus-visible .http-history-entry-paper {
+  outline: 2px solid var(--mantine-primary-color-5);
+  outline-offset: 1px;
+}
+
+.http-history-entry[data-selected] .http-history-entry-paper {
+  background-color: var(--mantine-primary-color-light);
+  border-color: var(--mantine-primary-color-5);
+}

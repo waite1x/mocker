@@ -123,13 +123,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {t("app.name")}
             </Button>
           </Group>
-          <Group gap="xs" wrap="nowrap">
+          <Group gap={6} wrap="nowrap">
             <LocalDownloads />
             <Select
               withAlignedLabels
               checkIconPosition="right"
               size="sm"
-              w={{ base: 110, sm: 180 }}
+              w={{ base: 140, sm: 180 }}
+              className="app-project-select"
               aria-label={t("app.project")}
               placeholder={t("app.project")}
               value={activeProjectId || null}

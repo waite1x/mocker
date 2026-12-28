@@ -6,6 +6,7 @@ import { usePreferences } from "@/lib/preferences";
 import { PageHeading } from "@/components/page-heading";
 import { ConfirmDialog, PromptDialog } from "@/components/managed-dialog";
 import { toast } from "@/components/toast";
+import { NativeTooltip } from "@/components/native-tooltip";
 
 type Project = { id: string; name: string };
 
@@ -72,8 +73,8 @@ export default function ProjectsPage() {
           <Table.Td><Group gap="xs"><Text>{project.name}</Text>{project.id === activeProjectId && <Text size="xs" c="dimmed">{t("projects.current")}</Text>}</Group></Table.Td>
           <Table.Td><Text size="sm" ff="monospace">{project.id}</Text></Table.Td>
           <Table.Td><Group justify="end" gap="xs">
-            <ActionIcon variant="subtle" aria-label={editLabel} title={editLabel} onClick={() => setPrompt({ project })}><Pencil size={16} /></ActionIcon>
-            <ActionIcon variant="subtle" color="red" aria-label={deleteLabel} title={deleteLabel} onClick={() => setDeleting(project)}><Trash2 size={16} /></ActionIcon>
+            <NativeTooltip title={editLabel}><ActionIcon variant="subtle" aria-label={editLabel} onClick={() => setPrompt({ project })}><Pencil size={16} /></ActionIcon></NativeTooltip>
+            <NativeTooltip title={deleteLabel}><ActionIcon variant="subtle" color="red" aria-label={deleteLabel} onClick={() => setDeleting(project)}><Trash2 size={16} /></ActionIcon></NativeTooltip>
           </Group></Table.Td>
         </Table.Tr>)}</Table.Tbody>
       </Table>

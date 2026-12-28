@@ -3,6 +3,7 @@ import { useClipboard } from "@mantine/hooks";
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 import { usePreferences } from "@/lib/preferences";
+import { NativeTooltip } from "@/components/native-tooltip";
 
 export function ProjectId({ id }: { id: string }) {
   const { t } = usePreferences();
@@ -12,19 +13,20 @@ export function ProjectId({ id }: { id: string }) {
 
   return (
     <>
-      <Button
-        size="compact-sm"
-        variant="subtle"
-        aria-label={label}
-        title={label + " · " + id}
-        leftSection={clipboard.copied ? <Check size={15} /> : <Copy size={15} />}
-        onClick={() => {
-          if (!navigator.clipboard) return setManual(true);
-          clipboard.copy(id);
-        }}
-      >
-        {t("common.id")}
-      </Button>
+      <NativeTooltip title={label + " · " + id}>
+        <Button
+          size="compact-sm"
+          variant="subtle"
+          aria-label={label}
+          leftSection={clipboard.copied ? <Check size={15} /> : <Copy size={15} />}
+          onClick={() => {
+            if (!navigator.clipboard) return setManual(true);
+            clipboard.copy(id);
+          }}
+        >
+          {t("common.id")}
+        </Button>
+      </NativeTooltip>
       <Modal opened={manual || Boolean(clipboard.error)} onClose={() => {
         setManual(false);
         clipboard.reset();
