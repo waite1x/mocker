@@ -22,30 +22,6 @@ fi
 
 mkdir -p "$release_dir"
 
-copy_matching() {
-  local dir="$1"
-  shift
-  local pattern file
-  local files=()
-
-  shopt -s nullglob
-  for pattern in "$@"; do
-    for file in "$dir"/$pattern; do
-      files+=("$file")
-    done
-  done
-  shopt -u nullglob
-
-  if [[ ${#files[@]} -eq 0 ]]; then
-    echo "missing expected release artifact in $dir: $*" >&2
-    exit 1
-  fi
-
-  for file in "${files[@]}"; do
-    cp -f "$file" "$release_dir/"
-  done
-}
-
 zip_app_entries() {
   local zip_file="$1"
   shift
@@ -81,15 +57,22 @@ zip_app_entries() {
 
 case "$goos" in
   darwin)
-    copy_matching "$build_dir" "*.dmg" "*.pkg"
     shopt -s nullglob
+    packages=("$build_dir"/*.dmg "$build_dir"/*.pkg)
     apps=("$build_dir"/*.app)
     shopt -u nullglob
+    if [[ ${#packages[@]} -eq 0 ]]; then
+      echo "missing macOS installer in $build_dir" >&2
+      exit 1
+    fi
+    for package in "${packages[@]}"; do
+      cp -f "$package" "$release_dir/$slug-desktop-$version-macos-$goarch.${package##*.}"
+    done
     if [[ ${#apps[@]} -eq 0 ]]; then
       echo "missing macOS app bundle in $build_dir" >&2
       exit 1
     fi
-    zip_file="$release_dir/$slug-$version-macos-$goarch.zip"
+    zip_file="$release_dir/$slug-desktop-$version-macos-$goarch.zip"
     rm -f "$zip_file"
     if command -v ditto >/dev/null 2>&1; then
       ditto -c -k --sequesterRsrc --keepParent "${apps[0]}" "$zip_file"
@@ -98,15 +81,27 @@ case "$goos" in
     fi
     ;;
   windows)
-    copy_matching "$build_dir" "*-setup-*.exe"
-    zip_file="$release_dir/$slug-$version-windows-$goarch.zip"
+    shopt -s nullglob
+    installers=("$build_dir"/*-setup-*.exe)
+    shopt -u nullglob
+    if [[ ${#installers[@]} -gt 0 ]]; then
+      cp -f "${installers[0]}" "$release_dir/$slug-desktop-$version-windows-$goarch-setup.exe"
+    fi
+    zip_file="$release_dir/$slug-desktop-$version-windows-$goarch.zip"
     zip_app_entries "$zip_file" "*-setup-*.exe" ".mygo-files" "install.ps1" "*.pdb"
     ;;
   linux)
-    copy_matching "$build_dir" "*.deb"
-    copy_matching "$build_dir" "*.rpm"
-    copy_matching "$build_dir" "*.tar.gz"
-    zip_file="$release_dir/$slug-$version-linux-$goarch.zip"
+    shopt -s nullglob
+    packages=("$build_dir"/*.deb "$build_dir"/*.rpm)
+    shopt -u nullglob
+    if [[ ${#packages[@]} -eq 0 ]]; then
+      echo "missing Linux package in $build_dir" >&2
+      exit 1
+    fi
+    for package in "${packages[@]}"; do
+      cp -f "$package" "$release_dir/$slug-desktop-$version-linux-$goarch.${package##*.}"
+    done
+    zip_file="$release_dir/$slug-desktop-$version-linux-$goarch.zip"
     zip_app_entries "$zip_file" "*.deb" "*.rpm" "*.tar.gz" "install.sh" "PKGBUILD" ".mygo-files"
     ;;
   *)

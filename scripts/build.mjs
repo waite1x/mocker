@@ -17,11 +17,7 @@ function run(command, args, cwd = root) {
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
 
-const desktop = process.argv.includes("--desktop");
 const tray = process.argv.includes("--tray");
-if (desktop && tray) {
-  throw new Error("Choose either --desktop or --tray");
-}
 run("pnpm", ["--dir", "frontend", "build"]);
 
 mkdirSync(embeddedDist, { recursive: true });
@@ -31,7 +27,7 @@ for (const name of readdirSync(embeddedDist)) {
   }
 }
 cpSync(frontendDist, embeddedDist, { recursive: true });
-const output = desktop ? "mock-desktop" : tray ? "ReqMocker" : "mock-api";
+const output = tray ? "ReqMocker" : "mock-api";
 const buildTags = tray ? ["-tags", "tray"] : [];
 
 run(
@@ -43,7 +39,7 @@ run(
     ...windowsGuiFlags,
     "-o",
     resolve(root, process.platform === "win32" ? output + ".exe" : output),
-    desktop ? "./cmd/desktop" : "./cmd/server",
+    "./cmd/server",
   ],
   resolve(root, "backend"),
 );

@@ -1,3 +1,4 @@
+import { useEditorSave } from "./use-save-cycle";
 import { FileButton } from "@mantine/core";
 import { ActionIcon, Button, Card, Group, Text, Select, TextInput, Badge, Switch, Textarea } from "@mantine/core";
 import { toast } from "@/components/toast";
@@ -51,6 +52,7 @@ export function VariantEditor({
   const [headerRows, setHeaderRows] = useState<Array<[string, string]>>([]);
   const [fileName, setFileName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -77,6 +79,7 @@ export function VariantEditor({
             }
           }
         }
+        if (active) setLoaded(true);
       } catch (error) {
         if (active) toast.error(error instanceof Error ? error.message : t("variant.failedLoad"));
       } finally {
@@ -93,8 +96,9 @@ export function VariantEditor({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
+  const saveForm = useEditorSave(!loading && loaded, { form, headerRows }, save);
+
+  async function save(automatic: boolean) {
     setSaving(true);
     try {
       const payload = {
@@ -107,11 +111,12 @@ export function VariantEditor({
         variantId ? `/endpoints/${endpointId}/variants/${variantId}` : `/endpoints/${endpointId}/variants`,
         { method: variantId ? "PUT" : "POST", body: JSON.stringify(payload) },
       );
-      toast.success(variantId ? t("variant.updated") : t("variant.responseVariant"));
+      if (!automatic) toast.success(variantId ? t("variant.updated") : t("variant.responseVariant"));
       if (onSaved) onSaved(result.data.id);
-      else navigate(`/mocks/${endpointId}${returnQuery}`);
+      else if (!automatic || !variantId) navigate(`/mocks/${endpointId}${returnQuery}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.saveFailed"));
+      throw error;
     } finally {
       setSaving(false);
     }
@@ -156,7 +161,7 @@ export function VariantEditor({
     );
 
   return (
-    <form onSubmit={save} className="space-y-4">
+    <form {...saveForm} className="space-y-4">
       <PageHeading
         title={variantId ? t("variant.editResponse") : t("common.addResponse")}
         actions={

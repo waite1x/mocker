@@ -1,5 +1,5 @@
 import { Alert, Center, Code, FileButton, Loader } from "@mantine/core";
-import { useElementSize } from "@mantine/hooks";
+import { type SplitterPaneSize, useElementSize } from "@mantine/hooks";
 import { Branch, BranchList } from "./branch";
 import {
   Button,
@@ -45,7 +45,6 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Activity,
   Ellipsis,
   Check,
   Globe,
@@ -572,7 +571,6 @@ function createHttpRequestLabels(t: ReturnType<typeof usePreferences>["t"]): Lab
     responseHeaders: t("httpRequest.responseHeaders"),
     pretty: t("httpRequest.pretty"),
     raw: t("httpRequest.raw"),
-    noResponse: t("httpRequest.noResponse"),
     status: t("httpRequest.status"),
     time: t("httpRequest.time"),
     size: t("httpRequest.size"),
@@ -608,6 +606,11 @@ function createHttpRequestLabels(t: ReturnType<typeof usePreferences>["t"]): Lab
     basicAuth: t("httpRequest.basicAuth"),
     export: t("httpRequest.export"),
     rawHeaders: t("httpRequest.rawHeaders"),
+    closeTab: t("httpRequest.closeTab"),
+    closeOthers: t("httpRequest.closeOthers"),
+    closeLeft: t("httpRequest.closeLeft"),
+    closeRight: t("httpRequest.closeRight"),
+    closeAll: t("httpRequest.closeAll"),
     requestTab: t("httpRequest.requestTab"),
     cancel: t("httpRequest.cancel"),
     remove: t("httpRequest.remove"),
@@ -1380,9 +1383,11 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     ),
   );
   const { ref: workspaceRef, width: workspaceWidth } = useElementSize<HTMLDivElement>();
+  const [paneSizes, setPaneSizes] = useState<SplitterPaneSize[]>([56, 44]);
   const sideBySide = workspaceWidth >= 760;
   const [binaryFiles, setBinaryFiles] = useState<Record<string, File>>({});
   const [formFiles, setFormFiles] = useState<Record<string, File[]>>({});
+  const sendingTabId = useRef<string | undefined>(undefined);
   const requestControllerRef = useRef<AbortController | null>(null);
   const [activeTabId, setActiveTabId] = useState(() => readBrowserStorage(activeTabStorageKey, ""));
   const [section, setSection] = useState<"params" | "headers" | "auth" | "body">("params");
@@ -1425,8 +1430,6 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
   const tabStrip = useRef<HTMLDivElement>(null);
   const activeTab = tabs.find((tab) => tab.id === activeTabId);
   const sidebarFloatingTabs = useFloatingTabs(sidebarMode);
-  const requestFloatingTabs = useFloatingTabs(activeTab?.id ?? null);
-  const sectionFloatingTabs = useFloatingTabs(section);
   const responseFloatingTabs = useFloatingTabs(responseSection);
   const selectedCollection = selectedContainer && !selectedContainer.folderId
     ? collections.find((collection) => collection.id === selectedContainer.collectionId)
@@ -1631,16 +1634,28 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     setActiveTabId(id);
     setSection("params");
   }
-  function closeTab(id: string) {
-    if (id === activeTab?.id) setSelectedContainer(null);
-    setBinaryFiles((current) => {
-      const next = { ...current };
-      delete next[id];
-      return next;
+  function closeTab(id: string, mode: "one" | "others" | "left" | "right" | "all" = "one") {
+    const index = tabs.findIndex((tab) => tab.id === id);
+    if (index < 0) return;
+    const remaining = tabs.filter((_, i) => {
+      switch (mode) {
+        case "one": return i !== index;
+        case "others": return i === index;
+        case "left": return i >= index;
+        case "right": return i <= index;
+        case "all": return false;
+      }
     });
-    const remaining = tabs.filter((tab) => tab.id !== id);
+    const kept = new Set(remaining.map((tab) => tab.id));
+    if (sendingTabId.current && !kept.has(sendingTabId.current)) requestControllerRef.current?.abort();
+    const fields = new Set(remaining.flatMap((tab) => tab.request.formParams.map((pair) => pair.id)));
+    setBinaryFiles((files) => Object.fromEntries(Object.entries(files).filter(([key]) => kept.has(key))));
+    setFormFiles((files) => Object.fromEntries(Object.entries(files).filter(([key]) => fields.has(key))));
     setTabs(remaining);
-    if (id === activeTabId) setActiveTabId(remaining.at(-1)?.id ?? "");
+    if (!kept.has(activeTabId)) {
+      setSelectedContainer(null);
+      setActiveTabId(kept.has(id) ? id : remaining[Math.min(index, remaining.length - 1)]?.id ?? "");
+    }
   }
   function createCollection() {
     setNamePrompt({ mode: "collection", initialValue: "" });
@@ -2352,6 +2367,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
     };
     setBusy(true);
     const controller = new AbortController();
+    sendingTabId.current = activeTab?.id;
     requestControllerRef.current = controller;
     try {
       const formData: Array<{
@@ -2453,6 +2469,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       if (!(error instanceof DOMException && error.name === "AbortError"))
         toast.error(error instanceof Error ? error.message : text.requestFailed);
     } finally {
+      sendingTabId.current = undefined;
       requestControllerRef.current = null;
       setBusy(false);
     }
@@ -2893,8 +2910,8 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       >
         <GripVertical size={16} />
       </div>
-      <Stack ref={workspaceRef} miw={0} flex={1} gap="xs" className="overflow-hidden">
-        <Card withBorder p="xs" className="flex flex-row! flex-wrap items-center gap-2 shrink-0">
+      <Card ref={workspaceRef} withBorder p={0} miw={0} mih={0} flex={1}>
+        <div className="request-toolbar flex shrink-0 flex-wrap items-center gap-2">
           <NativeTooltip title={text.collections}>
             <ActionIcon
               size="xs"
@@ -2906,7 +2923,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               <PanelLeft size={16} />
             </ActionIcon>
           </NativeTooltip>
-          <Group ref={tabStrip} gap={4} wrap="nowrap" className="min-w-32 flex-1 overflow-x-auto">
+          <Group ref={tabStrip} gap={4} wrap="nowrap" className="request-strip min-w-32 flex-1 overflow-x-auto">
             <Tabs
               variant="none"
               miw="max-content"
@@ -2917,48 +2934,52 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                 setActiveTabId(value as string);
               }}
             >
-              <Tabs.List ref={requestFloatingTabs.listRef} className="floating-tabs-list flex-nowrap!">
-                {tabs.map((tab) => {
+              <Tabs.List className="request-browser-list">
+                {tabs.map((tab, index) => {
                   const label = tab.request.name || text.requestTab;
                   return (
-                    <Tabs.Tab
-                      key={tab.id}
-                      ref={requestFloatingTabs.tabRef(tab.id)}
-                      className="floating-tabs-tab"
-                      value={tab.id}
-                    >
-                      <span className="inline-flex max-w-44 items-center gap-1">
-                        <NativeTooltip title={label}>
-                          <Text component="span" size="sm" truncate maw={150}>{label}</Text>
-                        </NativeTooltip>
-                        <NativeTooltip title={text.close}>
-                          <ActionIcon
-                            component="span"
-                            variant="subtle"
-                            size="xs"
-                            role="button"
-                            tabIndex={0}
-                            aria-label={`${text.close}: ${label}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              closeTab(tab.id);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" || event.key === " ") {
-                                event.preventDefault();
+                    <Menu key={tab.id} position="bottom-start" offset={2} transitionProps={{ duration: 0 }}>
+                      <Menu.ContextMenu>
+                        <Tabs.Tab className="request-browser-tab" value={tab.id}>
+                          <NativeTooltip title={label}>
+                            <Text component="span" fz={13} truncate miw={0}>{label}</Text>
+                          </NativeTooltip>
+                          <NativeTooltip title={text.close}>
+                            <ActionIcon
+                              component="span"
+                              variant="subtle"
+                              size="xs"
+                              role="button"
+                              tabIndex={0}
+                              aria-label={`${text.close}: ${label}`}
+                              onClick={(event) => {
                                 event.stopPropagation();
                                 closeTab(tab.id);
-                              }
-                            }}
-                          >
-                            <X size={12} />
-                          </ActionIcon>
-                        </NativeTooltip>
-                      </span>
-                    </Tabs.Tab>
+                              }}
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" || event.key === " ") {
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  closeTab(tab.id);
+                                }
+                              }}
+                            >
+                              <X size={12} />
+                            </ActionIcon>
+                          </NativeTooltip>
+                        </Tabs.Tab>
+                      </Menu.ContextMenu>
+                      <Menu.Dropdown>
+                        <Menu.Item onClick={() => closeTab(tab.id)}>{text.closeTab}</Menu.Item>
+                        <Menu.Item disabled={tabs.length === 1} onClick={() => closeTab(tab.id, "others")}>{text.closeOthers}</Menu.Item>
+                        <Menu.Item disabled={index === 0} onClick={() => closeTab(tab.id, "left")}>{text.closeLeft}</Menu.Item>
+                        <Menu.Item disabled={index === tabs.length - 1} onClick={() => closeTab(tab.id, "right")}>{text.closeRight}</Menu.Item>
+                        <Menu.Divider />
+                        <Menu.Item onClick={() => closeTab(tab.id, "all")}>{text.closeAll}</Menu.Item>
+                      </Menu.Dropdown>
+                    </Menu>
                   );
                 })}
-                {requestFloatingTabs.indicator}
               </Tabs.List>
             </Tabs>
             <NativeTooltip title={text.newRequest}>
@@ -3000,7 +3021,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
               </ActionIcon>
             </NativeTooltip>
           </div>
-        </Card>
+        </div>
         {selectedCollection ? (
           <CollectionSettingsPanel
             collection={selectedCollection}
@@ -3012,7 +3033,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
             }
           />
         ) : !activeTab ? (
-          <Card withBorder flex={1} className="items-center justify-center">
+          <Stack flex={1} align="center" justify="center">
             <Stack align="center" gap="sm">
               <Send size={32} color="var(--mantine-color-dimmed)" />
               <Text size="sm" c="dimmed" ta="center">{text.noActiveRequest}</Text>
@@ -3020,18 +3041,21 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                 {text.newRequest}
               </Button>
             </Stack>
-          </Card>
+          </Stack>
         ) : (
           <Splitter
             flex={1}
             mih={0}
             miw={0}
             orientation={sideBySide ? "horizontal" : "vertical"}
+            sizes={response ? paneSizes : [100]}
+            onSizeChange={response ? setPaneSizes : undefined}
             lineSize={8}
+            classNames={{ handle: "request-response-divider" }}
             getHandleProps={() => ({ "aria-label": `${text.requestTab} / ${text.response}` })}
           >
             <Splitter.Pane defaultSize={56} min={30} miw={0} mih={0}>
-              <Card withBorder h="100%" className="min-h-0 min-w-0 overflow-y-auto!">
+              <div className="h-full p-4 min-h-0 min-w-0 overflow-y-auto!">
                 <div className="pb-1">
                   <div className="mb-3 flex items-center gap-2">
                     <label htmlFor="request-name" className="shrink-0 text-xs font-medium ">
@@ -3118,12 +3142,12 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     </Button>
                   </div>
                   <Tabs
-                    variant="none"
+                    variant="default"
                     className="mt-4"
                     value={section}
                     onChange={(value) => value && setSection(value as typeof section)}
                   >
-                    <Tabs.List ref={sectionFloatingTabs.listRef} className="floating-tabs-list">
+                    <Tabs.List>
                       {(
                         [
                           { id: "params", label: text.params },
@@ -3134,8 +3158,6 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                       ).map((item) => (
                         <Tabs.Tab
                           key={item.id}
-                          ref={sectionFloatingTabs.tabRef(item.id)}
-                          className="floating-tabs-tab"
                           value={item.id}
                         >
                           {item.label}
@@ -3145,7 +3167,6 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                             : ""}
                         </Tabs.Tab>
                       ))}
-                      {sectionFloatingTabs.indicator}
                     </Tabs.List>
                   </Tabs>
                   <div className="min-h-44 pt-3">
@@ -3371,14 +3392,14 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     )}
                   </div>
                 </div>
-              </Card>
+              </div>
             </Splitter.Pane>
-            <Splitter.Pane defaultSize={44} min={30} miw={0} mih={0}>
-              <Card withBorder h="100%" className="flex min-h-0 min-w-0 flex-col overflow-y-auto!">
-                <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-sm font-semibold">{text.response}</h2>
-                    {response && (
+            {response && (
+              <Splitter.Pane defaultSize={44} min={30} miw={0} mih={0}>
+                <div className="h-full p-4 flex min-h-0 min-w-0 flex-col overflow-y-auto!">
+                  <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <h2 className="text-sm font-semibold">{text.response}</h2>
                       <div className="flex items-center gap-2">
                         <Badge
                           variant={response.status >= 400 ? "filled" : "light"}
@@ -3389,9 +3410,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                         <span className="text-xs">{response.durationMs} {text.milliseconds}</span>
                         <span className="text-xs">{formatBytes(response.size)}</span>
                       </div>
-                    )}
-                  </div>
-                  {response && (
+                    </div>
                     <div className="flex items-center gap-2">
                       <Button
                         size="xs"
@@ -3409,71 +3428,60 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                         {responseMode === "pretty" ? text.raw : text.pretty}
                       </Button>
                     </div>
-                  )}
-                </div>
-                {response ? (
-                  <>
-                    <Tabs
-                      variant="none"
-                      value={responseSection}
-                      onChange={(value) => value && setResponseSection(value as typeof responseSection)}
-                    >
-                      <Tabs.List ref={responseFloatingTabs.listRef} className="floating-tabs-list">
-                        {(
-                          [
-                            { id: "body", label: text.responseBody },
-                            { id: "headers", label: text.responseHeaders },
-                          ] as const
-                        ).map((item) => (
-                          <Tabs.Tab
-                            key={item.id}
-                            ref={responseFloatingTabs.tabRef(item.id)}
-                            className="floating-tabs-tab"
-                            value={item.id}
-                          >
-                            {item.label}
-                          </Tabs.Tab>
-                        ))}
-                        {responseFloatingTabs.indicator}
-                      </Tabs.List>
-                    </Tabs>
-                    <div className="min-h-32 flex-1 overflow-auto pt-3">
-                      {responseSection === "body" ? (
-                        response.body ? (
-                          <SyntaxCode
-                            value={
-                              responseMode === "pretty"
-                                ? prettyBody(
-                                    response.body,
-                                    response.headers["Content-Type"] || response.headers["content-type"] || "",
-                                  )
-                                : response.body
-                            }
-                            contentType={response.headers["Content-Type"] || response.headers["content-type"] || ""}
-                          />
-                        ) : (
-                          <p className="text-xs">{text.responseEmpty}</p>
-                        )
+                  </div>
+                  <Tabs
+                    variant="none"
+                    value={responseSection}
+                    onChange={(value) => value && setResponseSection(value as typeof responseSection)}
+                  >
+                    <Tabs.List ref={responseFloatingTabs.listRef} className="floating-tabs-list">
+                      {(
+                        [
+                          { id: "body", label: text.responseBody },
+                          { id: "headers", label: text.responseHeaders },
+                        ] as const
+                      ).map((item) => (
+                        <Tabs.Tab
+                          key={item.id}
+                          ref={responseFloatingTabs.tabRef(item.id)}
+                          className="floating-tabs-tab"
+                          value={item.id}
+                        >
+                          {item.label}
+                        </Tabs.Tab>
+                      ))}
+                      {responseFloatingTabs.indicator}
+                    </Tabs.List>
+                  </Tabs>
+                  <div className="min-h-32 flex-1 overflow-auto pt-3">
+                    {responseSection === "body" ? (
+                      response.body ? (
+                        <SyntaxCode
+                          value={
+                            responseMode === "pretty"
+                              ? prettyBody(
+                                  response.body,
+                                  response.headers["Content-Type"] || response.headers["content-type"] || "",
+                                )
+                              : response.body
+                          }
+                          contentType={response.headers["Content-Type"] || response.headers["content-type"] || ""}
+                        />
                       ) : (
-                        <Code block>{JSON.stringify(response.headers, null, 2)}</Code>
-                      )}
-                      {response.truncated && <p className="mt-4">{text.truncated}</p>}
-                      {response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}
-                    </div>
-                  </>
-                ) : (
-                  <Stack flex={1} align="center" justify="center" gap="xs" c="dimmed">
-                    <Activity size={32} />
-                    <Text size="sm" ta="center">
-                      {text.noResponse}
-                    </Text>
-                  </Stack>
-                )}
-              </Card>
-            </Splitter.Pane>
+                        <p className="text-xs">{text.responseEmpty}</p>
+                      )
+                    ) : (
+                      <Code block>{JSON.stringify(response.headers, null, 2)}</Code>
+                    )}
+                    {response.truncated && <p className="mt-4">{text.truncated}</p>}
+                    {response.finalUrl && <p className="mt-4 break-all text-[10px]">{response.finalUrl}</p>}
+                  </div>
+                </div>
+              </Splitter.Pane>
+            )}
           </Splitter>
         )}
-      </Stack>
+      </Card>
       <PromptDialog
         open={Boolean(namePrompt)}
         onOpenChange={(open) => {
@@ -4544,7 +4552,7 @@ function CollectionSettingsPanel({
       },
     });
   return (
-    <Card withBorder flex={1} className="min-h-0 min-w-0 overflow-y-auto!">
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4">
       <Stack className="mx-auto w-full max-w-5xl" gap="md">
         <div>
           <Text size="sm" c="dimmed">
@@ -4683,7 +4691,7 @@ function CollectionSettingsPanel({
           </div>
         )}
       </Stack>
-    </Card>
+    </div>
   );
 }
 

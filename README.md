@@ -1,37 +1,37 @@
 # ReqMocker
 
-ReqMocker runs a Gin management API and mock server. Use the embedded React frontend in a browser, start the optional system tray build, or use the native NSGo desktop window.
+ReqMocker runs a Gin management API and mock server. Use the embedded React frontend in a browser, start the optional system tray build, or use the native MyGo desktop window.
 
 | Mode | Development | Build | Executable |
 | --- | --- | --- | --- |
 | Server + Web | `pnpm start:backend` and `pnpm dev` | `pnpm build` | `mock-api` |
 | Web + system tray | `pnpm build` then `pnpm start:tray` | `pnpm build:tray` | `ReqMocker` |
-| Server + desktop | `pnpm start:desktop` | `pnpm build:desktop` | `mock-desktop` |
+| Server + desktop | `pnpm start:desktop` | `pnpm build:desktop` | MyGo package in `backend/dist` |
 
 Windows executables have the `.exe` suffix. The tray build opens the Web interface in the default browser and keeps the service in the system tray. Its menu opens the page again or shuts down ReqMocker cleanly. When no graphical desktop is available, it runs as an HTTP service without trying to create a tray icon or open a browser. Set `REQMOCKER_HEADLESS=1` to force this mode. Building the tray target requires CGO and a C compiler. The tray library uses the Linux StatusNotifierItem/D-Bus interface, which some desktop environments may hide unless a tray extension is installed.
 
-Run the NSGo desktop app with `pnpm start:desktop`, which uses `nsgo dev`. It starts the API and mock listener in the same process and shuts them down on exit. The default desktop listener uses loopback and asks the OS for an available port; an explicit `PORT` value is preserved. Set `REQMOCKER_HOST` to override the address. Under 服务连接 enter the server URL including any Web subpath, such as `https://example.org/reqmocker`. The client adds `/api` and saves a verified address beside the database in `desktop-server`. Use 使用本机服务 to switch back.
+Run the MyGo desktop app with `pnpm start:desktop`, which uses `go tool mygo dev`. It starts the API and mock listener in the same process and shuts them down on exit. The default desktop listener uses loopback and asks the OS for an available port; an explicit `PORT` value is preserved. Set `REQMOCKER_HOST` to override the address. Under 服务连接 enter the server URL including any Web subpath, such as `https://example.org/reqmocker`. The client adds `/api` and saves a verified address beside the database in `desktop-server`. Use 使用本机服务 to switch back.
 
-HTTP requests use the local API by default. The server option routes execution through the selected server, subject to its loopback restriction. Both modes save request and response history to the selected project. Only connect to a server you trust. Press Ctrl+T for a new request, Ctrl+Enter to send, Ctrl+W to close a tab, Ctrl+S to save, and Ctrl+R to refresh. Use Command on macOS.
+HTTP requests run from the desktop app. Their request and response history is saved to the selected project on the connected server. Press Ctrl+T for a new request, Ctrl+Enter to send, Ctrl+W to close a tab, Ctrl+S to save, and Ctrl+R to refresh. Use Command on macOS.
 
-The release workflow packages Windows and macOS ZIP archives and Linux tarballs for AMD64 and ARM64. Extract the entire archive to a writable folder and keep the `portable` marker beside the executable or macOS app. Relative paths including the default SQLite database resolve from this folder. The macOS bundle uses an ad hoc signature and is not notarized.
+The desktop release workflow publishes a MyGo macOS disk image and portable ZIPs for macOS, Windows and Linux on AMD64 and ARM64. It also publishes MyGo's Linux DEB and RPM packages. The macOS bundle uses an ad hoc signature and is not notarized.
 
-In 请求集合, right-click a collection to manage folders, default authentication and shared headers. Drag a request onto a folder to move it or onto a sibling to reorder it. Choose 导入或同步 OpenAPI to preview changes from a URL, JSON or YAML before applying them. On desktop, choose one file or a folder of documents; folder imports let you pick the main JSON or YAML document and resolve local references under the selected folder. Single-file imports resolve local references beside that file. The in-process API parses the specification and the selected server prepares the import. Enabling Basic Auth for a linked source saves its credentials in the project on that server.
+The MyGo desktop uses native sidebar, tree, tabs, tables, selects, text inputs and dialogs. Its endpoint tree supports folders, endpoint enable/disable, moving, ordering, copying and response editing, including conditions and response headers. Mock endpoints can be imported from and exported to JSON. HTTP requests support tabs, query/header pairs, collection auth and shared headers, text, form and binary bodies, environment interpolation, saving requests in collections, Postman v2.1 import/export, OpenAPI import and synchronization, and send history. Request logs support filtering, paging, request/response details, and opening the matched response.
 
-Open request tabs and responses are saved locally under `desktop-server.tabs` beside the database when switching projects or exiting. This data can include request credentials. File uploads require reselecting files after restart. Treat the extracted data directory as private.
+Saved collections, environments, HTTP request history and mock data stay in the selected project's database. The active server address, saved server list and open HTTP tabs are kept in `desktop-server` files beside the database. `desktop-server.tabs` can contain request credentials and response bodies.
 
-Press F1 for the offline guide or Ctrl+, for Preferences (Command+, on macOS). Language, appearance and the active project follow the connected server's Web settings. The accent color stays on this device. The project picker in the toolbar switches projects while keeping the current page open. In the Mock folder tree, drag endpoints and responses between compatible folders, right-click a row to move, duplicate and reorder them. Access logs link captured match conditions to the corresponding response editor.
+The project picker in the toolbar switches projects while keeping the current page open. Preferences set language and appearance, and F1 opens the offline guide. The Mock tree includes searchable endpoints and request logs show captured request, response and match details.
 
 All three modes use the same database schema. Run one mode at a time on a given port. Set an absolute `DATABASE_PATH` to share data when switching between development commands (working directory `backend/`) and binaries started elsewhere.
 
 ## Code layout
 
 - `backend/cmd/server` supplies the embedded Vite build from `backend/web` to the shared server. The React source is in `frontend/`.
-- `backend/cmd/desktop` starts the native views in `backend/internal/desktop`. This build needs no web bundle.
+- `backend/cmd/desktop` starts the MyGo native UI in `backend/internal/desktop`. This build needs no web bundle.
 - `backend/internal/application` owns configuration, the listener, the SQLite store and shutdown.
 - `backend/internal/mockapi` contains project-scoped storage, validation, matching, outgoing HTTP execution, OpenAPI merging and Gin handlers. Native views call Go methods directly. Both clients use the same workspace JSON format.
 
-Run `go -C backend test ./...` for the Go suite, including NSGo interaction tests and API integration checks.
+Run `go -C backend test ./...` for the Go suite and API integration checks.
 
 ## Run locally
 
@@ -68,6 +68,8 @@ Pushing a semantic version tag such as `v1.2.3` (or `v1.2.3-beta.1`) runs `.gith
 | Linux | `amd64`, `arm64` | — | `reqmocker-<version>-linux-<arch>.tar.gz` |
 
 Each release image includes six portable archives in `/app/downloads`. Choose **Download local version** in the header and select the operating system and architecture to download a Windows ZIP or a macOS or Linux tar.gz archive. Windows and macOS installers remain available on GitHub Releases. For local builds, put portable archives in the repository's `downloads/` directory before building the image, or mount a read-only archive directory at `/app/downloads` at runtime.
+
+Desktop portable archives use the `reqmocker-desktop-<version>-<os>-<arch>.zip` naming pattern and are published separately from the server archives.
 
 Use `GET <WEB_SUB_PATH>/api/downloads` to list packages. Each entry in `data` contains `os`, `arch`, `version`, `format`, and `filename`. Download a listed file with `GET <WEB_SUB_PATH>/api/downloads/<filename>`. An empty or missing directory returns an empty list.
 
@@ -109,7 +111,7 @@ For a subpath deployment, set `WEB_SUB_PATH` and `MOCK_API_PREFIX` when starting
 
 ## OpenAPI import
 
-In HTTP Request, open Collection actions → Import OpenAPI. Select a collection and target folder, then preview the changes before applying them. The browser downloads JSON or YAML and external references directly, regardless of the request execution setting. Remote servers must allow browser access through CORS. Local files and folders are also supported.
+In the browser client, open Collection actions → Import OpenAPI. In the desktop app, use the OpenAPI file picker or enter a document URL in 请求集合. Preview changes before applying them. The browser downloads JSON or YAML and external references directly, regardless of the request execution setting; remote servers must allow browser access through CORS. Desktop file imports can resolve local references beside the selected file or inside a selected folder.
 
 Imported request URLs use the `{{baseUrl}}` environment variable. On the first import, its value is initialized from the first applicable OpenAPI server URL, including server-variable defaults. If the active environment already has `baseUrl`, its value is kept. Operations with a different server override keep their absolute URL. OpenAPI path variables keep their `{name}` syntax and are listed under Params → Path parameters.
 

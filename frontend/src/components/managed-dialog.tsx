@@ -1,3 +1,4 @@
+import { useSaveCycle } from "./use-save-cycle";
 import { Modal, Text, TextInput, Group, Button } from "@mantine/core";
 
 import { useEffect, useId, useState } from "react";
@@ -9,6 +10,7 @@ export function PromptDialog({
   title,
   description,
   initialValue = "",
+  autoSave = false,
   submitLabel,
   onSubmit,
 }: {
@@ -17,12 +19,17 @@ export function PromptDialog({
   title: string;
   description?: string;
   initialValue?: string;
+  autoSave?: boolean;
   submitLabel: string;
   onSubmit: (value: string) => void;
 }) {
   const { t } = usePreferences();
   const [value, setValue] = useState(initialValue);
   const formId = useId();
+  useSaveCycle(open, (automatic) => {
+    if (!value.trim() || (automatic && (!autoSave || value === initialValue))) return;
+    (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit();
+  }, true);
   useEffect(() => {
     if (open) setValue(initialValue);
   }, [open, initialValue]);

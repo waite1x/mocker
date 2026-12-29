@@ -61,3 +61,83 @@
   background-color: var(--mantine-primary-color-light);
   border-color: var(--mantine-primary-color-5);
 }
+
+.request-toolbar {
+  padding-inline: 8px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.request-response-divider::before {
+  content: "";
+  position: absolute;
+  background: var(--mantine-color-default-border);
+  pointer-events: none;
+}
+
+.request-response-divider[data-orientation="horizontal"]::before {
+  inset-block: 0;
+  width: 1px;
+}
+
+.request-response-divider[data-orientation="vertical"]::before {
+  inset-inline: 0;
+  height: 1px;
+}
+
+.request-strip {
+  --tab-hover: color-mix(in srgb, currentColor 9%, transparent);
+
+  scrollbar-width: thin;
+}
+
+.request-strip .request-browser-list {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+
+.request-strip .request-browser-tab {
+  flex: none;
+  width: max-content;
+  max-width: 180px;
+  height: 32px;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--mantine-color-dimmed);
+}
+
+.request-strip .request-browser-tab:hover {
+  background: transparent;
+  color: var(--mantine-color-text);
+}
+
+.request-strip .request-browser-tab[data-active] {
+  background: color-mix(in srgb, var(--mantine-primary-color-filled) 7%, transparent);
+  color: var(--mantine-color-text);
+  box-shadow: inset 0 -2px var(--mantine-primary-color-filled);
+}
+
+.request-browser-tab .mantine-Tabs-tabLabel {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.request-strip .mantine-ActionIcon-root {
+  flex: none;
+  border-radius: 4px;
+  color: inherit;
+}
+
+.request-strip .mantine-ActionIcon-root:hover {
+  background: var(--tab-hover);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .request-browser-tab:not([data-active], :hover, :focus-within) .mantine-ActionIcon-root {
+    opacity: 0;
+  }
+}

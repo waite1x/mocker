@@ -79,7 +79,7 @@ export default function ProjectsPage() {
         </Table.Tr>)}</Table.Tbody>
       </Table>
     </Card>
-    <PromptDialog open={prompt !== null} onOpenChange={(open) => { if (!open && !saving) setPrompt(null); }}
+    <PromptDialog autoSave open={prompt !== null} onOpenChange={(open) => { if (!open && !saving) setPrompt(null); }}
       title={prompt?.project ? editLabel : createLabel} initialValue={prompt?.project?.name ?? ""}
       submitLabel={t("projects.save")} onSubmit={save} />
     <ConfirmDialog open={deleting !== null} onOpenChange={(open) => { if (!open) setDeleting(null); }} title={deleteLabel}

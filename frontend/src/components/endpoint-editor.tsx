@@ -1,3 +1,4 @@
+import { useEditorSave } from "./use-save-cycle";
 import { ActionIcon, Button, Card, Group, Text, Table, Select, TextInput, Badge, Switch } from "@mantine/core";
 import { toast } from "@/components/toast";
 
@@ -110,24 +111,25 @@ export function EndpointEditor({
     };
   }, [id]);
 
-  async function save(event: React.FormEvent) {
-    event.preventDefault();
+  const saveForm = useEditorSave(!loading && (!id || !!detail), form, save);
+
+  async function save(automatic: boolean) {
     setSaving(true);
     try {
       const response = await api<{ data: { id: string } }>(id ? `/endpoints/${id}` : "/endpoints", {
         method: id ? "PUT" : "POST",
         body: JSON.stringify(form),
       });
-      toast.success(id ? t("endpoint.endpointUpdated") : t("endpoint.endpointCreated"));
+      if (!automatic) toast.success(id ? t("endpoint.endpointUpdated") : t("endpoint.endpointCreated"));
       if (!id) {
         if (onSaved) onSaved(response.data.id);
         else navigate(`/mocks/${response.data.id}${returnQuery}`);
       } else {
-        await reload();
         onSaved?.(id);
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.saveFailed"));
+      throw error;
     } finally {
       setSaving(false);
     }
@@ -217,7 +219,7 @@ export function EndpointEditor({
           )
         }
       />
-      <form onSubmit={save}>
+      <form {...saveForm}>
         <Card withBorder>
           <Group justify="space-between" mb="md">
             <Text fw={600}>{t("endpoint.level1")}</Text>

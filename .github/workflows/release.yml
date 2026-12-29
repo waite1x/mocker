@@ -140,10 +140,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: refs/tags/${{ env.RELEASE_TAG }}
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .release-workflow
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
@@ -156,22 +152,15 @@ jobs:
           node-version: 22
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - name: Build embedded web frontend
-        run: pnpm --dir frontend install --frozen-lockfile && pnpm --dir frontend build
-      - name: Stage embedded web assets
-        run: |
-          mkdir -p backend/web/dist
-          cp -R frontend/dist/. backend/web/dist/
-      - name: Build all desktop targets with NSGo
-        working-directory: backend/cmd/desktop
-        run: go tool nsgo build -target macos,windows,linux -installers=false -version "$VERSION" -output ../../dist
+      - name: Build all desktop targets with MyGo
+        run: go -C backend tool mygo build -platform darwin/amd64,darwin/arm64,windows/amd64,windows/arm64,linux/amd64,linux/arm64 -skip-installer -version "$VERSION"
       - name: Package desktop archives
         run: |
           for platform in darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 linux/amd64 linux/arm64; do
             IFS=/ read -r goos goarch <<< "$platform"
-            bash .release-workflow/scripts/package-desktop.sh "$goos" "$goarch" "$VERSION"
+            bash scripts/package-release.sh "$goos" "$goarch" "$VERSION"
           done
-      - name: Upload desktop portable packages
+      - name: Upload MyGo desktop packages
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$RELEASE_TAG" release/reqmocker-desktop-* --repo "$GITHUB_REPOSITORY" --clobber
