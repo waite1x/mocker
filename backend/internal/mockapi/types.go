@@ -94,6 +94,7 @@ type VariantInput struct {
 	BodyFormat      string            `json:"bodyFormat"`
 	Body            []MatchCondition  `json:"body"`
 	Status          int               `json:"status"`
+	DelayMs         int               `json:"delayMs"`
 	ResponseType    string            `json:"responseType"`
 	ResponseBody    string            `json:"responseBody"`
 	ResponseHeaders map[string]string `json:"responseHeaders"`
@@ -128,6 +129,7 @@ type VariantSummary struct {
 	BodyFormat      string           `json:"bodyFormat"`
 	Body            []MatchCondition `json:"body"`
 	Status          int              `json:"status"`
+	DelayMs         int              `json:"delayMs"`
 	ResponseType    string           `json:"responseType"`
 	Position        int              `json:"position"`
 	CreatedAt       time.Time        `json:"createdAt"`

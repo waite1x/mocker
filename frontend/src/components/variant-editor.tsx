@@ -66,7 +66,7 @@ export function VariantEditor({
         if (variantId) {
           const result = await api<{ data: MockVariant }>(`/endpoints/${endpointId}/variants/${variantId}`);
           if (active) {
-            setForm(result.data);
+            setForm({ ...result.data, delayMs: result.data.delayMs ?? 0 });
             setHeaderRows(Object.entries(result.data.responseHeaders ?? {}));
             if (result.data.responseType === "file") {
               try {
@@ -283,7 +283,7 @@ export function VariantEditor({
           <Text fw={600}>{t("variant.responseMatch")}</Text>
         </Group>
         <div className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-4">
             <Field label={t("variant.httpStatus")}>
               <TextInput
                 className="w-full"
@@ -307,6 +307,18 @@ export function VariantEditor({
                     set("responseType", optionValue as ResponseType);
                 }}
                 data={responseTypes.map((value) => ({ value, label: value.toUpperCase() }))}
+              />
+            </Field>
+            <Field label={t("variant.delayMs")}>
+              <TextInput
+                className="w-full"
+                type="number"
+                min={0}
+                max={60000}
+                step={1}
+                value={String(form.delayMs)}
+                onChange={(event) => set("delayMs", Number(event.target.value))}
+                required
               />
             </Field>
             <Field label={t("variant.automaticContent")}>

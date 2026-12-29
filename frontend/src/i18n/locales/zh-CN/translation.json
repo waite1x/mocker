@@ -482,6 +482,7 @@
     "requestParameter": "请求参数匹配",
     "responseBody": "响应体",
     "responseBodyEmpty": "响应体为空。",
+    "delayMs": "响应延迟 (毫秒)",
     "responseFile": "响应文件",
     "responseMatch": "命中后的响应",
     "responseType": "响应类型",

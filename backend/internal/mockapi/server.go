@@ -778,6 +778,9 @@ func (input *VariantInput) Validate() error {
 	if input.Status < 200 || input.Status > 599 {
 		return validationFailure("status", "status must be an integer from 200 to 599")
 	}
+	if input.DelayMs < 0 || input.DelayMs > 60000 {
+		return validationFailure("delayMs", "delayMs must be an integer from 0 to 60000 milliseconds")
+	}
 	switch input.ResponseType {
 	case "json", "xml", "text", "file", "empty":
 	default:

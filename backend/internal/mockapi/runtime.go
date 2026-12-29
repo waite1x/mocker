@@ -203,6 +203,9 @@ func (s *Server) runtime(c *gin.Context) {
 	} else if variant == nil {
 		c.JSON(status, gin.H{"error": "No mock API matched this request", "method": method, "path": mockPath})
 	} else {
+		if variant.DelayMs > 0 {
+			time.Sleep(time.Duration(variant.DelayMs) * time.Millisecond)
+		}
 		responseBody := []byte(renderResponseTemplate(variant.ResponseBody, request))
 		for key, value := range variant.ResponseHeaders {
 			c.Header(key, value)

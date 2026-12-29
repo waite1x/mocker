@@ -482,6 +482,7 @@
     "responseBody": "響應體",
     "requestPlaceholderHelp": "請求運算式用雙大括號包住。範例：request.body.$.user.id(json)、request.body.user.id(xml)、request.header.X-Token。",
     "responseBodyEmpty": "響應體為空。",
+    "delayMs": "回應延遲 (毫秒)",
     "responseFile": "響應檔案",
     "responseMatch": "命中後的響應",
     "responseType": "響應型別",

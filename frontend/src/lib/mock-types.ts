@@ -52,6 +52,7 @@ export type MockVariant = {
   bodyFormat: "json" | "xml";
   body: MatchCondition[];
   status: number;
+  delayMs: number;
   responseType: ResponseType;
   responseBody: string;
   responseHeaders: Record<string, string>;
@@ -120,6 +121,7 @@ export const EMPTY_VARIANT = {
   bodyFormat: "json" as const,
   body: [] as MatchCondition[],
   status: 200,
+  delayMs: 0,
   responseType: "json" as ResponseType,
   responseBody: '{\n  "success": true,\n  "message": "Mock response"\n}',
   responseHeaders: {} as Record<string, string>,

@@ -488,6 +488,7 @@ export default interface Resources {
       "requestParameter": "Request parameter matching",
       "responseBody": "Response body",
       "responseBodyEmpty": "Response body is empty.",
+      "delayMs": "Response delay (ms)",
       "responseFile": "Response file",
       "responseMatch": "Response on match",
       "responseType": "Response type",

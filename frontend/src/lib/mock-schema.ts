@@ -28,6 +28,7 @@ export const variantSchema = z.object({
   bodyFormat: z.enum(["json", "xml"]).default("json"),
   body: z.array(condition).max(50).default([]),
   status: z.number().int().min(200).max(599),
+  delayMs: z.number().int().min(0).max(60_000).default(0),
   responseType: z.enum(["json", "xml", "text", "file", "empty"]),
   responseBody: z.string().max(7_000_000).default(""),
   responseHeaders: z.record(z.string().max(256), z.string().max(8192)).default({}),

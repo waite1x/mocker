@@ -26,10 +26,10 @@ type variantFields mockapi.VariantInput
 
 type variantForm struct {
 	mockapi.VariantInput
-	status, section string
-	showTable       bool
-	rows            []headerRow
-	bodies          map[string]string
+	status, delayMs, section string
+	showTable                bool
+	rows                     []headerRow
+	bodies                   map[string]string
 }
 
 func newVariantForm(o object) (*variantForm, error) {
@@ -41,6 +41,7 @@ func newVariantForm(o object) (*variantForm, error) {
 	f.BodyFormat = "json"
 	f.ResponseType = "json"
 	f.Status = 200
+	f.DelayMs = 0
 	b, err := json.Marshal(o)
 	if err != nil {
 		return nil, err
@@ -49,6 +50,7 @@ func newVariantForm(o object) (*variantForm, error) {
 		return nil, err
 	}
 	f.status = strconv.Itoa(f.Status)
+	f.delayMs = strconv.Itoa(f.DelayMs)
 	for _, k := range slices.Sorted(maps.Keys(f.ResponseHeaders)) {
 		f.rows = append(f.rows, headerRow{k, f.ResponseHeaders[k]})
 	}
@@ -62,6 +64,14 @@ func (f *variantForm) input() (mockapi.VariantInput, error) {
 		return v, fmt.Errorf("%s", tr("状态码应为 200 至 599 的整数"))
 	}
 	v.Status = status
+	delayMs, err := strconv.Atoi(strings.TrimSpace(f.delayMs))
+	if err != nil {
+		return v, fmt.Errorf("%s", tr("响应延迟应为 0 至 60000 毫秒的整数"))
+	}
+	if delayMs < 0 || delayMs > 60000 {
+		return v, fmt.Errorf("%s", tr("响应延迟应为 0 至 60000 毫秒的整数"))
+	}
+	v.DelayMs = delayMs
 	v.ResponseHeaders = map[string]string{}
 	for _, h := range f.rows {
 		key := http.CanonicalHeaderKey(strings.TrimSpace(h.key))
@@ -294,6 +304,7 @@ func (w *workspace) editVariant(path string, o object) {
 				f.ResponseBody = f.bodies[t]
 			})))
 			nodes = append(nodes, row(label(tr("自动 Content-Type")), grow(label(variantContentType(f)))))
+			nodes = append(nodes, row(label(tr("响应延迟 (ms)")), grow(fieldWithID(cx, &f.delayMs, "0", false, "variant-delay-ms"))))
 			switch f.ResponseType {
 			case "file":
 				var file struct{ Name string }

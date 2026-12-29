@@ -281,8 +281,8 @@ func (s *Store) migrateLegacy() error {
 		} else {
 			endpointID = endpointIDs[key]
 		}
-		data := map[string]any{"query": legacy["query"], "headers": legacy["headers"], "bodyFormat": legacy["bodyFormat"], "body": legacy["body"], "status": legacy["status"], "responseType": legacy["responseType"], "responseBody": legacy["responseBody"], "responseHeaders": legacy["responseHeaders"]}
-		defaults := map[string]any{"query": []any{}, "headers": []any{}, "bodyFormat": "json", "body": []any{}, "status": 200, "responseType": "json", "responseBody": "", "responseHeaders": map[string]any{}}
+		data := map[string]any{"query": legacy["query"], "headers": legacy["headers"], "bodyFormat": legacy["bodyFormat"], "body": legacy["body"], "status": legacy["status"], "delayMs": legacy["delayMs"], "responseType": legacy["responseType"], "responseBody": legacy["responseBody"], "responseHeaders": legacy["responseHeaders"]}
+		defaults := map[string]any{"query": []any{}, "headers": []any{}, "bodyFormat": "json", "body": []any{}, "status": 200, "delayMs": 0, "responseType": "json", "responseBody": "", "responseHeaders": map[string]any{}}
 		for key, value := range defaults {
 			if data[key] == nil {
 				data[key] = value
@@ -1535,7 +1535,7 @@ func (s *Store) insertVariant(ex execer, endpointID string, input VariantInput, 
 }
 
 func encodeVariantData(input VariantInput) (string, error) {
-	data := map[string]any{"query": input.Query, "headers": input.Headers, "bodyFormat": input.BodyFormat, "body": input.Body, "status": input.Status, "responseType": input.ResponseType, "responseBody": input.ResponseBody, "responseHeaders": input.ResponseHeaders}
+	data := map[string]any{"query": input.Query, "headers": input.Headers, "bodyFormat": input.BodyFormat, "body": input.Body, "status": input.Status, "delayMs": input.DelayMs, "responseType": input.ResponseType, "responseBody": input.ResponseBody, "responseHeaders": input.ResponseHeaders}
 	encoded, err := json.Marshal(data)
 	return string(encoded), err
 }
@@ -1564,7 +1564,7 @@ func summarizeVariant(item Variant) VariantSummary {
 	if len(preview) > 140 {
 		preview = preview[:140]
 	}
-	return VariantSummary{ID: item.ID, EndpointID: item.EndpointID, Name: item.Name, Enabled: item.Enabled, Query: item.Query, Headers: item.Headers, BodyFormat: item.BodyFormat, Body: item.Body, Status: item.Status, ResponseType: item.ResponseType, Position: item.Position, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ResponsePreview: preview}
+	return VariantSummary{ID: item.ID, EndpointID: item.EndpointID, Name: item.Name, Enabled: item.Enabled, Query: item.Query, Headers: item.Headers, BodyFormat: item.BodyFormat, Body: item.Body, Status: item.Status, DelayMs: item.DelayMs, ResponseType: item.ResponseType, Position: item.Position, CreatedAt: item.CreatedAt, UpdatedAt: item.UpdatedAt, ResponsePreview: preview}
 }
 
 func normalizeEndpointPath(path string) string {
