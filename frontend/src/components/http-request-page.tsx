@@ -2365,6 +2365,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       params,
       pathParams: prepared.pathParams,
     };
+    void Promise.resolve().then(() => saveRequest());
     setBusy(true);
     const controller = new AbortController();
     sendingTabId.current = activeTab?.id;

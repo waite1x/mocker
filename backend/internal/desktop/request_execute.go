@@ -114,6 +114,9 @@ func (a *app) sendRequest(d *requestDraft) {
 		}
 	}
 	input := mockapi.HTTPRequest{Method: method, URL: parsed.String(), Headers: headers, Body: body, BodyMode: bodyMode, BodyBase64: bodyBase64, BodyContentType: bodyContentType, FormData: formData}
+	if len(a.collections.Peek()) > 0 {
+		a.saveRequestToCollection()
+	}
 	projectID, server := a.selected.Peek(), a.server
 	sendLocation := a.sendLocation.Peek()
 	requestCtx, cancel := context.WithCancel(context.Background())
