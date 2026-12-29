@@ -731,7 +731,7 @@ func (w *workspace) shell(cx *core.Scope) node {
 				ui.Button{Variant: ui.ButtonGhost, Text: "ReqMocker", OnPress: func() { w.open("tree") }},
 			},
 			Actions: []node{core.View{Style: core.Style{Height: core.Pct(100), JustifyContent: core.JustifyCenter, MinWidth: core.Pt(0), FlexShrink: core.Shrink(1)}, Children: []node{w.projectPicker()}}},
-			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastTopStart, Inset: 48, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
+			Content: []node{body, ui.Toasts{Toaster: toaster, Placement: ui.ToastTopEnd, Inset: 48, NoCloseOnEscape: true, CloseLabel: tr("关闭提示")}, ui.Dialog{TestID: "name-dialog", Open: w.nameDialogOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
 				if !w.nameDialogBusy.Get() {
 					w.nameDialogOpen.Set(open)
 				}
