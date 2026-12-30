@@ -96,9 +96,9 @@ export function VariantEditor({
     setForm((current) => ({ ...current, [key]: value }));
   }
 
-  const saveForm = useEditorSave(!loading && loaded, { form, headerRows }, save);
+  const saveForm = useEditorSave(!loading && loaded, save);
 
-  async function save(automatic: boolean) {
+  async function save() {
     setSaving(true);
     try {
       const payload = {
@@ -111,9 +111,9 @@ export function VariantEditor({
         variantId ? `/endpoints/${endpointId}/variants/${variantId}` : `/endpoints/${endpointId}/variants`,
         { method: variantId ? "PUT" : "POST", body: JSON.stringify(payload) },
       );
-      if (!automatic) toast.success(variantId ? t("variant.updated") : t("variant.responseVariant"));
+      toast.success(variantId ? t("variant.updated") : t("variant.responseVariant"));
       if (onSaved) onSaved(result.data.id);
-      else if (!automatic || !variantId) navigate(`/mocks/${endpointId}${returnQuery}`);
+      else navigate(`/mocks/${endpointId}${returnQuery}`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("common.saveFailed"));
       throw error;

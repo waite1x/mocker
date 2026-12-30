@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	_ "embed"
 	"log"
 	"net"
 	"os"
@@ -18,6 +19,9 @@ import (
 
 var frame = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 var field = s.Of(s.Width(s.Fill), s.MinWidth(0))
+
+//go:embed assets/reqmocker-icon.png
+var trayIcon []byte
 
 func Run() {
 	exe, _ := os.Executable()
@@ -75,6 +79,31 @@ func Run() {
 			TitleBarHeight: 60,
 			Content:        ui.View(a.view),
 		})
+		a.window = window
+		window.OnClose(func(event *mygo.CloseEvent) {
+			if !event.Quitting {
+				event.PreventDefault()
+				window.Hide()
+			}
+		})
+		tray, trayErr := mygo.NewTray(mygo.TrayOptions{
+			ID:      "reqmocker-desktop",
+			Icon:    trayIcon,
+			ToolTip: "ReqMocker",
+			Menu: mygo.NewMenu([]*mygo.MenuItem{
+				{Label: "显示窗口", Click: func(*mygo.MenuItem, *mygo.Window) {
+					window.Show()
+					window.Focus()
+				}},
+				mygo.Separator(),
+				{Label: "退出 ReqMocker", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+			}),
+		})
+		if trayErr != nil {
+			log.Printf("create desktop tray: %v", trayErr)
+		} else {
+			a.tray = tray
+		}
 		width, _ := window.Size()
 		a.resize(width)
 		window.OnResize(func() {

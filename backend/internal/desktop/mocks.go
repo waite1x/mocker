@@ -15,7 +15,6 @@ import (
 )
 
 func (a *app) mocksView() {
-	a.mockSaveCycle()
 	a.mockLayout()
 }
 
@@ -175,13 +174,10 @@ func (a *app) saveVariant() {
 		method = http.MethodPut
 		path += "/" + url.PathEscape(variant.ID)
 	}
-	session, snapshot := a.editor, a.editorSnapshot()
+	session := a.editor
 	session.pending = true
 	a.async(method, path, input, func(result map[string]any, err error) {
 		session.pending = false
-		if err == nil {
-			session.baseline = snapshot
-		}
 		if session != a.editor {
 			a.refreshEndpoints()
 			return

@@ -1917,7 +1917,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       </Branch>
     );
   }
-  function saveRequest() {
+  function saveRequest(showSuccess = true) {
     const name = draft.name.trim();
     if (!name) {
       toast.error(requestNameRequired);
@@ -1971,7 +1971,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       );
     setSelectedCollectionId(collection.id);
     setSelectedContainer(null);
-    toast.success(text.saved);
+    if (showSuccess) toast.success(text.saved);
   }
   function deleteCollection(collection: Collection) {
     setDeleteTarget(collection);
@@ -2365,7 +2365,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
       params,
       pathParams: prepared.pathParams,
     };
-    void Promise.resolve().then(() => saveRequest());
+    saveRequest(false);
     setBusy(true);
     const controller = new AbortController();
     sendingTabId.current = activeTab?.id;
@@ -3138,7 +3138,7 @@ function ProjectRequestWorkspace({ projectId }: { projectId: string }) {
                     >
                       {busy ? stopLabel : text.send}
                     </Button>
-                    <Button variant="outline" onClick={saveRequest} leftSection={<Save size={16} />}>
+                    <Button variant="outline" onClick={() => saveRequest()} leftSection={<Save size={16} />}>
                       {text.save}
                     </Button>
                   </div>

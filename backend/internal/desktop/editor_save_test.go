@@ -10,7 +10,7 @@ import (
 	"github.com/waite1x/mocker/internal/mockapi"
 )
 
-func TestDesktopMockSaveCycle(t *testing.T) {
+func TestDesktopManualAndSendSave(t *testing.T) {
 	store, err := mockapi.OpenStore(filepath.Join(t.TempDir(), "mock.sqlite"))
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestDesktopMockSaveCycle(t *testing.T) {
 	}
 	a.endpointName.Set("查询订单")
 	a.endpointPath.Set("/orders")
-	v.Advance(11 * time.Second)
+	v.Key(ui.Cmd, ui.KeyS)
 	await(func() bool { return len(a.endpoints.Peek()) == 1 && a.endpointEditingID.Peek() != "" })
 	if err := v.Click("添加条件响应"); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestDesktopMockSaveCycle(t *testing.T) {
 	await(func() bool { return a.variantID.Peek() != "" && len(a.endpoints.Peek()[0].Variants) == 1 })
 	id := a.variantID.Peek()
 	a.variantName.Set("已更新")
-	v.Advance(11 * time.Second)
+	v.Key(ui.Cmd, ui.KeyS)
 	await(func() bool { return a.endpoints.Peek()[0].Variants[0].Name == "已更新" })
 	if len(a.endpoints.Peek()[0].Variants) != 1 || a.variantID.Peek() != id {
 		t.Fatal("save duplicated a response")

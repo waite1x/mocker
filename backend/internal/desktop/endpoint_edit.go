@@ -63,13 +63,10 @@ func (a *app) createEndpoint() {
 	if endpointID != "" {
 		method, endpointPath, success = http.MethodPut, endpointPath+"/"+url.PathEscape(endpointID), "接口已保存"
 	}
-	session, snapshot := a.editor, a.editorSnapshot()
+	session := a.editor
 	session.pending = true
 	a.async(method, endpointPath, input, func(result map[string]any, err error) {
 		session.pending = false
-		if err == nil {
-			session.baseline = snapshot
-		}
 		if session != a.editor || a.endpointTreeSelection.Peek() == "" || strings.HasPrefix(a.endpointTreeSelection.Peek(), "folder:") {
 			a.refreshEndpoints()
 			return

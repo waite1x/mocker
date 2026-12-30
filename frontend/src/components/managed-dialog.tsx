@@ -10,7 +10,6 @@ export function PromptDialog({
   title,
   description,
   initialValue = "",
-  autoSave = false,
   submitLabel,
   onSubmit,
 }: {
@@ -19,15 +18,14 @@ export function PromptDialog({
   title: string;
   description?: string;
   initialValue?: string;
-  autoSave?: boolean;
   submitLabel: string;
   onSubmit: (value: string) => void;
 }) {
   const { t } = usePreferences();
   const [value, setValue] = useState(initialValue);
   const formId = useId();
-  useSaveCycle(open, (automatic) => {
-    if (!value.trim() || (automatic && (!autoSave || value === initialValue))) return;
+  useSaveCycle(open, () => {
+    if (!value.trim()) return;
     (document.getElementById(formId) as HTMLFormElement | null)?.requestSubmit();
   }, true);
   useEffect(() => {

@@ -21,7 +21,7 @@ func (a *app) view() {
 			a.sendRequest(d)
 		}
 	})
-	ui.Shortcut(ui.Cmd, ui.KeyS, func() { a.saveEditor(false) })
+	ui.Shortcut(ui.Cmd, ui.KeyS, a.saveEditor)
 	ui.Shortcut(ui.Cmd, ui.KeyR, a.refreshProjects)
 	ui.Shortcut(0, ui.KeyF1, func() { a.page.Set("help") })
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.page.Set("settings") })

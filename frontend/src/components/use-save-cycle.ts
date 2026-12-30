@@ -1,9 +1,9 @@
 import { useEffect, useEffectEvent, useRef } from "react";
 
-export function useSaveCycle(enabled: boolean, save: (automatic: boolean) => void, modal = false) {
-  const run = useEffectEvent((automatic: boolean) => {
+export function useSaveCycle(enabled: boolean, save: () => void, modal = false) {
+  const run = useEffectEvent(() => {
     if (!modal && document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-    save(automatic);
+    save();
   });
   useEffect(() => {
     if (!enabled) return;
@@ -12,51 +12,38 @@ export function useSaveCycle(enabled: boolean, save: (automatic: boolean) => voi
           !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s") return;
       if (!modal && document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       event.preventDefault();
-      if (!event.repeat) run(false);
+      if (!event.repeat) run();
     }
-    const timer = window.setInterval(() => run(true), 10_000);
     window.addEventListener("keydown", shortcut);
     return () => {
-      window.clearInterval(timer);
       window.removeEventListener("keydown", shortcut);
     };
   }, [enabled, modal]);
 }
 
-// Compare against the submitted snapshot so edits made during a write stay dirty.
-export function useEditorSave(ready: boolean, data: unknown, save: (automatic: boolean) => Promise<void>) {
+export function useEditorSave(ready: boolean, save: () => Promise<void>) {
   const formRef = useRef<HTMLFormElement>(null);
-  const baseline = useRef<string | undefined>(undefined);
   const pending = useRef(false);
-  const snapshot = JSON.stringify(data);
-  useEffect(() => {
-    if (!ready) baseline.current = undefined;
-    else baseline.current ??= snapshot;
-  }, [ready, snapshot]);
 
-  async function submit(automatic: boolean) {
-    if (!ready || pending.current || (automatic && baseline.current === snapshot)) return;
+  async function submit() {
+    if (!ready || pending.current) return;
     pending.current = true;
     try {
-      await save(automatic);
-      baseline.current = snapshot;
+      await save();
     } catch {
-      // The editor reports API errors. Keep the previous baseline for retry.
+      // The editor reports API errors.
     } finally {
       pending.current = false;
     }
   }
 
-  useSaveCycle(ready, (automatic) => {
-    if (!automatic) formRef.current?.requestSubmit();
-    else if (baseline.current !== snapshot && formRef.current?.checkValidity()) void submit(true);
-  });
+  useSaveCycle(ready, () => formRef.current?.requestSubmit());
 
   return {
     ref: formRef,
     onSubmit(event: React.FormEvent) {
       event.preventDefault();
-      void submit(false);
+      void submit();
     },
   };
 }

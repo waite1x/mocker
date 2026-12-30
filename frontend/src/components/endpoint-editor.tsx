@@ -111,16 +111,16 @@ export function EndpointEditor({
     };
   }, [id]);
 
-  const saveForm = useEditorSave(!loading && (!id || !!detail), form, save);
+  const saveForm = useEditorSave(!loading && (!id || !!detail), save);
 
-  async function save(automatic: boolean) {
+  async function save() {
     setSaving(true);
     try {
       const response = await api<{ data: { id: string } }>(id ? `/endpoints/${id}` : "/endpoints", {
         method: id ? "PUT" : "POST",
         body: JSON.stringify(form),
       });
-      if (!automatic) toast.success(id ? t("endpoint.endpointUpdated") : t("endpoint.endpointCreated"));
+      toast.success(id ? t("endpoint.endpointUpdated") : t("endpoint.endpointCreated"));
       if (!id) {
         if (onSaved) onSaved(response.data.id);
         else navigate(`/mocks/${response.data.id}${returnQuery}`);

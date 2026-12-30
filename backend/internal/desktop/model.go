@@ -3,6 +3,7 @@ package desktop
 import (
 	"context"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/waite1x/mocker/internal/mockapi"
@@ -85,6 +86,8 @@ type serverEntry struct {
 }
 
 type app struct {
+	window                   *mygo.Window
+	tray                     *mygo.Tray
 	stackMock                *ui.Signal[bool]
 	collapseLibrary          *ui.Signal[bool]
 	logDetailSeq             uint64

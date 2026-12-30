@@ -865,7 +865,6 @@ export function MocksList() {
         </Card>
       </div>
       <PromptDialog
-        autoSave={folderPrompt?.mode === "rename"}
         open={Boolean(folderPrompt)}
         onOpenChange={(open) => {
           if (!open) setFolderPrompt(null);
