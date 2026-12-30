@@ -13,6 +13,8 @@ type savedProjectTabs struct {
 }
 
 type savedTab struct {
+	PathParams        []map[string]any `json:"pathParams"`
+	Description       string           `json:"description"`
 	ID                string           `json:"id"`
 	Name              string           `json:"name"`
 	Method            string           `json:"method"`
@@ -97,7 +99,7 @@ func (a *app) loadOpenTabsFor(server, projectID string) {
 	}
 	saved, ok := state[server+"\n"+projectID]
 	if !ok || len(saved.Tabs) == 0 {
-		draft := newRequestDraft("新请求")
+		draft := newRequestDraft(a.tr("新请求"))
 		a.tabs.Set([]*requestDraft{draft})
 		a.selectRequestTab(draft)
 		return
@@ -121,6 +123,7 @@ func (a *app) switchOpenTabs(server, projectID string) {
 	if server == a.tabsServer && projectID == a.tabsProject {
 		return
 	}
+	a.logDetailSeq++
 	a.logPage.Set(1)
 	a.logDetail.Set(map[string]any{})
 	if a.tabsProject != "" {
@@ -128,6 +131,10 @@ func (a *app) switchOpenTabs(server, projectID string) {
 	}
 	a.endpointTreeSelection.Set("")
 	a.beginNewEndpoint()
+	a.endpointTreeSelection.Set("")
+	a.promptOpen.Set(false)
+	a.collectionQuery.Set("")
+	a.clientDrawer.Set(false)
 	a.endpointTreeProject = ""
 	a.endpointFilterMethod.Set("all")
 	a.endpointFilterStatus.Set("all")
@@ -163,7 +170,7 @@ func (a *app) switchOpenTabs(server, projectID string) {
 
 func saveTab(d *requestDraft) savedTab {
 	return savedTab{
-		ID: d.ID, Name: d.Name.Peek(), Method: d.Method.Peek(), URL: d.URL.Peek(), Body: d.Body.Peek(), BodyMode: d.BodyMode.Peek(),
+		ID: d.ID, PathParams: serializePairs(d.PathParams.Peek()), Description: d.Description.Peek(), Name: d.Name.Peek(), Method: d.Method.Peek(), URL: d.URL.Peek(), Body: d.Body.Peek(), BodyMode: d.BodyMode.Peek(),
 		BodyFileName: d.BodyFileName.Peek(), BodyType: d.BodyType.Peek(),
 		FormData: serializePairs(d.FormData.Peek()), Section: d.Section.Peek(), Headers: serializePairs(d.Headers.Peek()), Params: serializePairs(d.Params.Peek()),
 		AuthType: d.AuthType.Peek(), AuthValue: d.AuthValue.Peek(), AuthPassword: d.AuthPassword.Peek(), APIKeyName: d.APIKeyName.Peek(),
@@ -178,7 +185,10 @@ func restoreTab(tab savedTab) *requestDraft {
 	d := newRequestDraft(defaultString(tab.Name, "新请求"))
 	d.ID = defaultString(tab.ID, d.ID)
 	d.Method.Set(defaultString(tab.Method, "GET"))
+	d.Description.Set(tab.Description)
 	d.URL.Set(tab.URL)
+	d.PathParams.Set(requestPairsFrom(tab.PathParams))
+	d.syncPathParams()
 	d.Body.Set(tab.Body)
 	d.BodyMode.Set(defaultString(tab.BodyMode, "raw"))
 	d.BodyFileName.Set(tab.BodyFileName)

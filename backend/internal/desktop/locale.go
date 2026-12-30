@@ -17,6 +17,8 @@ func (a *app) tr(key string) string {
 
 func (a *app) option(value string) string {
 	labels := map[string]string{
+		"equals": "等于", "not_equals": "不等于", "contains": "包含", "not_contains": "不包含", "regex": "正则匹配", "exists": "存在", "not_exists": "不存在",
+		"json": "JSON", "xml": "XML", "form-urlencoded": "URL 编码表单",
 		"all": "全部", "inherit": "继承集合", "none": "无", "bearer": "Bearer 令牌", "basic": "Basic 认证", "api-key": "API 密钥",
 		"header": "请求头", "query": "查询参数", "raw": "原始正文", "form-data": "表单数据", "urlencoded": "URL 编码表单", "binary": "二进制文件",
 		"hour": "最近一小时", "today": "今天", "week": "最近七天", "month": "最近三十天",

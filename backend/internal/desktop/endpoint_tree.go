@@ -29,26 +29,30 @@ func (a *app) endpointTree() {
 			ratio := float64(at.Y-bounds.Y) / float64(bounds.H)
 			a.dropEndpointTreeNode(source, ref, ratio)
 		})
-		surface.Children(func() {
+		surface.ContextMenu(func(m *ui.Menu) {
+			a.endpointNodeMenu(m, node)
+			m.Separator()
+			m.Item(a.tr("移动")).OnClick(func() { a.openTreeMove(ref.Kind, ref.ID) })
+		}).Children(func() {
 			ui.Text("⠿").Style(s.TextColor(s.Palette.TextMuted)).Drag(ref)
 			switch node.Kind {
 			case "folder":
 				ui.Text(a.tr("文件夹")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
 				ui.Text(node.Name).Style(s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0), s.MaxLines(1)).OnClick(func() { a.openEndpointTreeNode(node) })
 			case "endpoint":
-				ui.Text(node.Endpoint.Method).Style(s.FontWeight(s.Bold), s.MaxLines(1))
+				ui.Text(node.Endpoint.Method).Style(s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.MaxLines(1))
 				ui.Text(node.Name).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(1)).Tooltip(node.Endpoint.Method + " " + node.Endpoint.Path).OnClick(func() { a.openEndpointTreeNode(node) })
 				if !node.Endpoint.Enabled {
 					ui.Text(a.tr("已停用")).Style(s.TextColor(s.Palette.TextMuted))
 				}
 			case "variant":
-				ui.Text(a.tr("响应")).Style(s.TextColor(s.Palette.TextMuted), s.Width(68)).OnClick(func() { a.openEndpointTreeNode(node) })
+				ui.Text(a.tr("响应")).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(11)).OnClick(func() { a.openEndpointTreeNode(node) })
 				ui.Text(node.Name).Style(s.Grow(1), s.MinWidth(0), s.MaxLines(1)).OnClick(func() { a.openEndpointTreeNode(node) })
 				if !node.Variant.Enabled {
 					ui.Text(a.tr("已停用")).Style(s.TextColor(s.Palette.TextMuted))
 				}
 			}
-			ui.MenuButton(a.tr("操作"), func(menu *ui.Menu) { a.endpointNodeMenu(menu, node) })
+			ui.Button("…").Style(flatButton, s.Padding(2, 4)).Label(a.tr("操作")).Tooltip(a.tr("操作")).PopoverMenuButton(func(menu *ui.Menu) { a.endpointNodeMenu(menu, node) })
 		})
 	})
 	tree.Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Expanded(a.endpointTreeExpanded).Select(a.endpointTreeSelection).OnActivate(a.openEndpointTreeNode)
@@ -124,65 +128,6 @@ func (a *app) reorderVariant(endpointID, variantID string, direction int) {
 			})
 			return
 		}
-	}
-}
-
-func (a *app) reorderEndpoint(endpoint mockapi.TreeEndpoint, direction int) {
-	siblings := make([]mockapi.TreeEndpoint, 0)
-	for _, candidate := range a.endpoints.Peek() {
-		if sameOptionalID(candidate.FolderID, endpoint.FolderID) {
-			siblings = append(siblings, candidate)
-		}
-	}
-	for i, candidate := range siblings {
-		if candidate.ID != endpoint.ID {
-			continue
-		}
-		target := i + direction
-		if target < 0 || target >= len(siblings) {
-			return
-		}
-		position := "before"
-		if direction > 0 {
-			position = "after"
-		}
-		a.moveTreeNode(mockapi.TreeMoveInput{Type: "endpoint", ID: endpoint.ID, TargetID: siblings[target].ID, Position: position})
-		return
-	}
-}
-
-func (a *app) reorderFolder(folderID string, direction int) {
-	folders := a.folders.Peek()
-	var current *mockapi.Folder
-	for i := range folders {
-		if folders[i].ID == folderID {
-			current = &folders[i]
-			break
-		}
-	}
-	if current == nil {
-		return
-	}
-	siblings := make([]mockapi.Folder, 0)
-	for _, candidate := range folders {
-		if sameOptionalID(candidate.ParentID, current.ParentID) && sameOptionalID(candidate.ParentEndpointID, current.ParentEndpointID) {
-			siblings = append(siblings, candidate)
-		}
-	}
-	for i, candidate := range siblings {
-		if candidate.ID != folderID {
-			continue
-		}
-		target := i + direction
-		if target < 0 || target >= len(siblings) {
-			return
-		}
-		position := "before"
-		if direction > 0 {
-			position = "after"
-		}
-		a.moveTreeNode(mockapi.TreeMoveInput{Type: "folder", ID: folderID, TargetID: siblings[target].ID, Position: position})
-		return
 	}
 }
 

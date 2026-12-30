@@ -13,43 +13,32 @@ import (
 
 func (a *app) projectsView() {
 	ui.Column().Style(content).Children(func() {
-		ui.Text(a.tr("项目")).Style(s.FontSize(22), s.FontWeight(s.Bold))
-		ui.Text(a.tr("管理当前服务中的 Mock 项目。")).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(a.projectName).Placeholder(a.tr("项目名称")).Style(field)
-			ui.PrimaryButton(func() string {
-				if a.editingID.Get() != "" {
-					return a.tr("保存项目")
-				}
-				return a.tr("新建项目")
-			}).OnClick(a.saveProject)
-		})
-		ui.ScrollView().Style(s.Of(s.Grow(1), s.MinHeight(0))).Children(func() {
-			ui.For(a.projects, func(p project) string { return p.ID }, func(p project) {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Padding(10, 12), s.Align(s.Center))).Children(func() {
-					ui.Column().Style(s.Grow(1)).Children(func() {
-						ui.Text(p.Name).Style(s.FontWeight(s.Medium))
-						ui.Text(p.ID).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
-					})
-					ui.Button(a.tr("打开")).OnClick(func() {
-						a.selected.Set(p.ID)
-						a.saveActiveProject(p.ID)
-						a.page.Set("mocks")
-					})
-					ui.Button(a.tr("编辑")).OnClick(func() {
-						a.editingID.Set(p.ID)
-						a.projectName.Set(p.Name)
-					})
-					ui.Button(a.tr("复制 ID")).OnClick(func() {
-						ui.Current().WriteClipboard(p.ID)
-						a.message.Set(a.tr("项目 ID 已复制"))
-					})
-					ui.Button(a.tr("删除")).OnClick(func() { a.deleteProject(p) })
+		edit := func(p project) {
+			a.editingID.Set(p.ID)
+			a.projectName.Set(p.Name)
+			title := a.tr("新建项目")
+			if p.ID != "" {
+				title = a.tr("编辑项目")
+			}
+			a.prompt(title, a.tr("保存"), a.projectName, a.saveProject)
+		}
+		heading(a.tr("项目"), func() { ui.PrimaryButton("+ " + a.tr("新建项目")).OnClick(func() { edit(project{}) }) })
+		ui.Table(a.projects, func(p project) string { return p.ID }, []ui.TableColumn{{Title: a.tr("名称")}, {Title: a.tr("项目 ID")}, {Width: 160}}, func(p project, col int) {
+			switch col {
+			case 0:
+				ui.Row().Style(actionRow).Children(func() {
+					ui.Text(p.Name).Style(itemName).TooltipTruncated()
+					ui.Show(func() bool { return p.ID == a.selected.Get() }, func() { ui.Badge(a.tr("当前")) })
 				})
-				ui.Divider()
-			})
-		})
-		a.statusLine()
+			case 1:
+				ui.Text(p.ID).Style(s.Font("monospace"), s.SingleLine(true)).Tooltip(a.tr("复制 ID")).OnClick(func() { ui.Current().WriteClipboard(p.ID); a.message.Set(a.tr("项目 ID 已复制")) })
+			case 2:
+				ui.Row().Style(actionRow, s.Justify(s.End)).Children(func() {
+					ui.Button(a.tr("编辑")).Style(flatButton).OnClick(func() { edit(p) })
+					ui.Button(a.tr("删除")).Style(flatButton, s.TextColor(s.Palette.Danger)).OnClick(func() { a.deleteProject(p) })
+				})
+			}
+		}).Style(field, s.Grow(1), s.MinHeight(0))
 	})
 }
 
@@ -63,6 +52,7 @@ func (a *app) loadProjectsAtStart() {
 	for _, raw := range objects(result["data"]) {
 		rows = append(rows, project{ID: text(raw, "id"), Name: text(raw, "name")})
 	}
+	a.mockPrefix.Set(defaultString(text(result, "mockPrefix"), "/mock"))
 	a.projects.Set(rows)
 	if settings, settingsErr := request(a.server, http.MethodGet, "/settings", nil); settingsErr == nil {
 		if values, ok := settings["data"].(map[string]any); ok {
@@ -116,6 +106,7 @@ func (a *app) refreshProjects() {
 		for _, raw := range objects(result["data"]) {
 			rows = append(rows, project{ID: text(raw, "id"), Name: text(raw, "name")})
 		}
+		a.mockPrefix.Set(defaultString(text(result, "mockPrefix"), "/mock"))
 		a.projects.Set(rows)
 		if len(rows) == 0 {
 			a.selected.Set("")
@@ -151,7 +142,21 @@ func (a *app) saveProject() {
 	if id := a.editingID.Peek(); id != "" {
 		method, path, success = http.MethodPut, "/projects/"+url.PathEscape(id), "项目已保存"
 	}
-	a.async(method, path, map[string]any{"name": name}, func(_ map[string]any, err error) {
+	for _, p := range a.projects.Peek() {
+		if p.ID != a.editingID.Peek() && strings.EqualFold(name, p.Name) {
+			a.message.Set(a.tr("名称已存在"))
+			return
+		}
+	}
+	a.async(method, path, map[string]any{"name": name}, func(result map[string]any, err error) {
+		if err != nil {
+			a.message.Set(err.Error())
+			return
+		}
+		if id := textObject(result, "data", "id"); method == http.MethodPost && id != "" {
+			a.selected.Set(id)
+			a.saveActiveProject(id)
+		}
 		a.message.Set(errText(err, success))
 		a.projectName.Set("")
 		a.editingID.Set("")
@@ -182,6 +187,10 @@ func (a *app) confirmDelete() {
 			}
 			a.refreshEndpoints()
 		})
+		return
+	}
+	if kind == "请求" {
+		a.deleteSavedRequest(a.deleteCollectionID.Peek(), id)
 		return
 	}
 	if kind == "集合目录" {
@@ -223,8 +232,11 @@ func (a *app) confirmDelete() {
 				filtered = append(filtered, item)
 			}
 		}
+		if key == "collections" && a.settingsCollection.Peek() == id {
+			a.settingsCollection.Set("")
+		}
 		if key == "environments" && len(filtered) == 0 {
-			filtered = append(filtered, makeNamedItem("Development", "environments"))
+			filtered = append(filtered, makeNamedItem(a.tr("开发环境"), "environments"))
 		}
 		a.persistNamedItems(key, filtered)
 		return

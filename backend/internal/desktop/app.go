@@ -17,7 +17,6 @@ import (
 )
 
 var frame = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
-var content = s.Of(frame, s.Padding(20), s.Gap(12))
 var field = s.Of(s.Width(s.Fill), s.MinWidth(0))
 
 func Run() {
@@ -75,10 +74,10 @@ func Run() {
 			Content:   ui.View(a.view),
 		})
 		width, _ := window.Size()
-		a.compact.Set(width < 900)
+		a.resize(width)
 		window.OnResize(func() {
 			width, _ := window.Size()
-			a.compact.Set(width < 900)
+			a.resize(width)
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -86,10 +85,23 @@ func Run() {
 	}
 }
 
+func (a *app) resize(width int) {
+	a.compact.Set(width < 768)
+	a.stackMock.Set(width < 1280)
+	a.collapseLibrary.Set(width < 900)
+}
+
 func newApp(server string) *app {
 	a := &app{
+		mockPrefix:                 ui.NewSignal("/mock"),
+		promptOpen:                 ui.NewSignal(false),
+		stackMock:                  ui.NewSignal(true),
+		collapseLibrary:            ui.NewSignal(false),
+		clientSidebar:              ui.NewSignal(float32(288)),
+		collectionQuery:            ui.NewSignal(""),
+		clientDrawer:               ui.NewSignal(false),
 		server:                     server,
-		page:                       ui.NewSignal("projects"),
+		page:                       ui.NewSignal("mocks"),
 		selected:                   ui.NewSignal(""),
 		projects:                   ui.NewSignalFunc([]project{}, nil),
 		message:                    ui.NewSignal(""),
@@ -134,7 +146,7 @@ func newApp(server string) *app {
 		variantDelay:               ui.NewSignal("0"),
 		variantType:                ui.NewSignal("json"),
 		variantBodyFormat:          ui.NewSignal("json"),
-		variantSection:             ui.NewSignal(0),
+		variantFolder:              ui.NewSignal(""),
 		variantQuery:               ui.NewSignalFunc([]*matchDraft{}, nil),
 		variantMatches:             ui.NewSignalFunc([]*matchDraft{}, nil),
 		variantBodyRules:           ui.NewSignalFunc([]*matchDraft{}, nil),
@@ -152,7 +164,7 @@ func newApp(server string) *app {
 		requestTabIndex:            ui.NewSignal(0),
 		requestCancels:             map[string]context.CancelFunc{},
 		compact:                    ui.NewSignal(false),
-		mockSplitSize:              ui.NewSignal[float32](38),
+		mockSplitSize:              ui.NewSignal[float32](320),
 		serverDraft:                ui.NewSignal(server),
 		knownServers:               ui.NewSignalFunc([]string{}, nil),
 		locale:                     ui.NewSignal(""),
@@ -202,8 +214,8 @@ func newApp(server string) *app {
 
 func newRequestDraft(name string) *requestDraft {
 	return &requestDraft{
-		ID: uuid.NewString(), Name: ui.NewSignal(name), Method: ui.NewSignal("GET"), URL: ui.NewSignal(""), Body: ui.NewSignal(""),
-		BodyMode: ui.NewSignal("raw"), FormData: ui.NewSignalFunc([]*requestPair{}, nil),
+		ID: uuid.NewString(), Name: ui.NewSignal(name), Description: ui.NewSignal(""), Method: ui.NewSignal("GET"), URL: ui.NewSignal(""), Body: ui.NewSignal(""),
+		PathParams: ui.NewSignalFunc([]*requestPair{}, nil), BodyMode: ui.NewSignal("none"), FormData: ui.NewSignalFunc([]*requestPair{}, nil),
 		BodyFileName: ui.NewSignal(""), BodyType: ui.NewSignal("application/octet-stream"), BodyBase64: ui.NewSignal(""),
 		Section: ui.NewSignal(0), Headers: ui.NewSignalFunc([]*requestPair{}, nil), Params: ui.NewSignalFunc([]*requestPair{}, nil),
 		AuthType: ui.NewSignal("inherit"), AuthValue: ui.NewSignal(""), AuthPassword: ui.NewSignal(""),

@@ -12,95 +12,103 @@ import (
 
 func (a *app) historyView() {
 	ui.Column().Style(content).Children(func() {
-		ui.Text(a.tr("访问日志")).Style(s.FontSize(22), s.FontWeight(s.Bold))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(a.logSearch).Placeholder(a.tr("搜索路径或匹配规则")).Style(s.Grow(1), s.MinWidth(150))
-			ui.SelectNamed(a.logMethod, []string{"", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}, func(value string) string {
-				if value == "" {
-					return a.tr("全部方法")
-				}
-				return value
-			}).Style(s.Width(150))
-			ui.SelectNamed(a.logStatus, []string{"", "success", "error"}, func(value string) string {
-				switch value {
-				case "success":
-					return a.tr("成功")
-				case "error":
-					return a.tr("错误")
-				default:
-					return a.tr("全部状态")
-				}
-			}).Style(s.Width(150))
-			ui.PrimaryButton(a.tr("搜索")).OnClick(func() { a.logPage.Set(1); a.logDetail.Set(map[string]any{}); a.refreshLogs() })
-			ui.Button(a.tr("重置")).OnClick(func() {
-				a.logSearch.Set("")
-				a.logMethod.Set("")
-				a.logStatus.Set("")
-				a.logPage.Set(1)
-				a.logDetail.Set(map[string]any{})
-				a.refreshLogs()
-			})
+		heading(a.tr("请求记录"), func() {
 			ui.Button(a.tr("刷新")).OnClick(a.refreshLogs)
-			ui.Button(a.tr("清空日志")).Disabled(func() bool { return a.logTotal.Get() == 0 }).OnClick(func() {
+			ui.Button(a.tr("清空记录")).Style(s.TextColor(s.Palette.Danger)).Disabled(func() bool { return a.logTotal.Get() == 0 }).OnClick(func() {
 				a.deleteID.Set("")
 				a.deleteName.Set("当前项目的全部访问日志")
 				a.deleteKind.Set("访问日志")
 				a.deleteOpen.Set(true)
 			})
 		})
-		ui.Table(a.logs, func(row map[string]any) string { return text(row, "id") }, []ui.TableColumn{
-			{Title: "请求", Width: 280}, {Title: "匹配响应", Width: 200}, {Title: "状态", Width: 72}, {Title: "耗时", Width: 86}, {Title: "时间"},
-		}, func(row map[string]any, col int) {
-			switch col {
-			case 0:
-				id := text(row, "id")
-				ui.Button(func() string { return text(row, "method") + "  " + text(row, "path") }).OnClick(func() { a.loadLogDetail(id) })
-			case 1:
-				name := text(row, "matchedRuleName")
-				if name == "" {
-					name = "未匹配"
+		ui.Column().Style(panel, s.Grow(1), s.MinHeight(0)).Children(func() {
+			filter := func() { a.changeLogPage(1) }
+			ui.Row().Style(actionRow).Children(func() {
+				ui.SearchField(a.logSearch).Placeholder(a.tr("搜索请求路径或匹配规则")).Style(flexible).OnChange(filter)
+				ui.SelectNamed(a.logMethod, []string{"", "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}, func(value string) string {
+					if value == "" {
+						return a.tr("全部方法")
+					}
+					return value
+				}).Style(s.MinWidth(116), s.Width(124)).OnChange(filter)
+				ui.SelectNamed(a.logStatus, []string{"", "success", "error"}, func(value string) string {
+					switch value {
+					case "success":
+						return a.tr("成功（< 400）")
+					case "error":
+						return a.tr("错误（≥ 400）")
+					default:
+						return a.tr("全部状态")
+					}
+				}).Style(s.MinWidth(116), s.Width(124)).OnChange(filter)
+			})
+			ui.DynamicOn(func() bool { return len(a.logs.Get()) > 0 }, func(hasRows bool) {
+				if !hasRows {
+					emptyHint(a.tr("没有请求记录"))
+					ui.Spacer()
+					return
 				}
-				ui.Text(name)
-			case 2:
-				ui.Text(text(row, "status"))
-			case 3:
-				ui.Text(fmt.Sprintf(a.tr("%d ms"), intValue(row["durationMs"])))
-			case 4:
-				ui.Text(text(row, "createdAt"))
-			}
-		}).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Text(func() string { return fmt.Sprintf(a.tr("第 %d 页 · 共 %d 条"), a.logPage.Get(), a.logTotal.Get()) })
-			ui.Spacer()
-			ui.Button(a.tr("首页")).Disabled(func() bool { return a.logPage.Get() <= 1 }).OnClick(func() { a.changeLogPage(1) })
-			ui.Button(a.tr("上一页")).Disabled(func() bool { return a.logPage.Get() <= 1 }).OnClick(func() { a.changeLogPage(a.logPage.Peek() - 1) })
-			ui.Button(a.tr("下一页")).Disabled(func() bool { return a.logPage.Get()*25 >= a.logTotal.Get() }).OnClick(func() { a.changeLogPage(a.logPage.Peek() + 1) })
-			ui.Button(a.tr("末页")).Disabled(func() bool { return a.logPage.Get()*25 >= a.logTotal.Get() }).OnClick(func() { a.changeLogPage(max(1, (a.logTotal.Peek()+24)/25)) })
+				ui.Table(a.logs, func(row map[string]any) string { return text(row, "id") }, []ui.TableColumn{
+					{Title: a.tr("方法"), Width: 68}, {Title: a.tr("请求路径"), MinWidth: 100}, {Title: a.tr("匹配规则"), Width: 84}, {Title: a.tr("状态"), Width: 58}, {Title: a.tr("耗时"), Width: 59}, {Title: a.tr("请求时间"), Width: 163}, {Width: 44},
+				}, func(row map[string]any, col int) {
+					open := func() { a.loadLogDetail(text(row, "id")) }
+					switch col {
+					case 0:
+						ui.Text(text(row, "method")).Style(s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent)).OnClick(open)
+					case 1:
+						ui.Text(text(row, "path")).Style(s.SingleLine(true)).TooltipTruncated().OnClick(open)
+					case 2:
+						name := text(row, "matchedRuleName")
+						if name == "" {
+							name = a.tr("未匹配")
+						}
+						ui.Text(name).Style(s.SingleLine(true)).TooltipTruncated().OnClick(open)
+					case 3:
+						ui.Text(text(row, "status")).OnClick(open)
+					case 4:
+						ui.Text(fmt.Sprintf(a.tr("%d ms"), intValue(row["durationMs"]))).OnClick(open)
+					case 6:
+						ui.Button("⧉").Style(flatButton).Label(a.tr("复制请求路径")).OnClick(func() { ui.Current().WriteClipboard(text(row, "path")); a.message.Set(a.tr("请求路径已复制")) })
+					case 5:
+						ui.Text(text(row, "createdAt")).Style(s.SingleLine(true)).TooltipTruncated().OnClick(open)
+					}
+				}).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
+			})
+
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+				ui.Text(func() string { return fmt.Sprintf(a.tr("共 %d 条记录"), a.logTotal.Get()) })
+				ui.Spacer()
+				ui.Button(a.tr("上一页")).Disabled(func() bool { return a.logPage.Get() <= 1 }).OnClick(func() { a.changeLogPage(a.logPage.Peek() - 1) })
+				ui.Text(func() string { return fmt.Sprintf("%d / %d", a.logPage.Get(), max(1, (a.logTotal.Get()+24)/25)) })
+				ui.Button(a.tr("下一页")).Disabled(func() bool { return a.logPage.Get()*25 >= a.logTotal.Get() }).OnClick(func() { a.changeLogPage(a.logPage.Peek() + 1) })
+			})
 		})
 		ui.Show(func() bool { return text(a.logDetail.Get(), "id") != "" }, func() {
 			ui.Divider()
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
 				ui.Text(a.tr("访问详情")).Style(s.FontWeight(s.Bold))
-				ui.Text(func() string { return text(a.logDetail.Get(), "method") + " " + text(a.logDetail.Get(), "path") }).Style(s.Font("monospace"), s.Grow(1))
+				ui.Text(func() string { return text(a.logDetail.Get(), "method") + " " + text(a.logDetail.Get(), "path") }).Style(s.Font("monospace"), flexible, s.SingleLine(true))
 				ui.Text(func() string {
 					return fmt.Sprintf(a.tr("%s · %d ms"), text(a.logDetail.Get(), "status"), intValue(a.logDetail.Get()["durationMs"]))
 				})
-				ui.Button(a.tr("关闭")).OnClick(func() { a.logDetail.Set(map[string]any{}) })
+				ui.Button(a.tr("关闭")).OnClick(func() { a.logDetailSeq++; a.logDetail.Set(map[string]any{}) })
 			})
 			ui.Tabs(a.logDetailTab, a.tr("请求"), a.tr("响应"), a.tr("匹配条件"))
-			ui.TabPanels(a.logDetailTab, func() { a.renderLogMessage("请求") }, func() { a.renderLogMessage("响应") }, a.renderLogMatch).Style(s.Of(s.Width(s.Fill), s.Height(230), s.MinHeight(160)))
+			ui.TabPanels(a.logDetailTab, func() { a.renderLogMessage("请求") }, func() { a.renderLogMessage("响应") }, a.renderLogMatch).Style(s.Of(s.Width(s.Fill), s.Height(190), s.MinHeight(160)))
 		})
-		a.statusLine()
 	})
 }
 
 func (a *app) changeLogPage(page int) {
 	a.logPage.Set(max(1, page))
+	a.logDetailSeq++
 	a.logDetail.Set(map[string]any{})
 	a.refreshLogs()
 }
 
 func (a *app) refreshLogs() {
+	a.logSequence++
+	seq := a.logSequence
 	projectID := a.selected.Get()
 	if projectID == "" {
 		a.logs.Set(nil)
@@ -110,7 +118,7 @@ func (a *app) refreshLogs() {
 	query := url.Values{"page": {fmt.Sprint(a.logPage.Peek())}, "limit": {"25"}, "search": {a.logSearch.Peek()}, "method": {a.logMethod.Peek()}, "status": {a.logStatus.Peek()}}
 	path := "/projects/" + url.PathEscape(projectID) + "/requests?" + query.Encode()
 	a.async(http.MethodGet, path, nil, func(result map[string]any, err error) {
-		if a.selected.Peek() != projectID {
+		if seq != a.logSequence || a.selected.Peek() != projectID {
 			return
 		}
 		if err != nil {
@@ -124,6 +132,8 @@ func (a *app) refreshLogs() {
 }
 
 func (a *app) loadLogDetail(id string) {
+	a.logDetailSeq++
+	seq := a.logDetailSeq
 	projectID := a.selected.Get()
 	path := "/projects/" + url.PathEscape(projectID) + "/requests/" + url.PathEscape(id)
 	a.async(http.MethodGet, path, nil, func(result map[string]any, err error) {
@@ -132,6 +142,9 @@ func (a *app) loadLogDetail(id string) {
 		}
 		if err != nil {
 			a.message.Set(err.Error())
+			return
+		}
+		if seq != a.logDetailSeq {
 			return
 		}
 		a.logDetail.Set(result)
@@ -203,6 +216,7 @@ func (a *app) clearHistory() {
 		if err == nil {
 			a.logs.Set(nil)
 			a.logTotal.Set(0)
+			a.logDetailSeq++
 			a.logDetail.Set(map[string]any{})
 		}
 	})

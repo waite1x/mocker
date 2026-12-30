@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -12,38 +13,49 @@ import (
 )
 
 func (a *app) requestForm(d *requestDraft) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(10), s.Padding(8, 10))).Children(func() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(8), s.Padding(8, 10))).Children(func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(d.Name).Placeholder(a.tr("请求名称")).Style(s.Width(180))
-			ui.SelectNamed(d.CollectionID, func() []string {
-				ids := make([]string, 0, len(a.collections.Get()))
-				for _, item := range a.collections.Get() {
-					ids = append(ids, item.ID)
-				}
-				return ids
-			}, func(id string) string {
-				for _, item := range a.collections.Get() {
-					if item.ID == id {
-						return item.Name
-					}
-				}
-				return a.tr("选择集合")
-			}).Label(a.tr("集合")).Style(s.Width(180))
-			ui.Spacer()
-			ui.Button(a.tr("关闭")).Label(a.tr("关闭请求标签")).OnClick(func() { a.closeRequestTab(d) })
+			ui.Text(a.tr("请求名称"))
+			ui.TextInput(d.Name).Style(flexible)
+			ui.Button("cURL").Label(a.tr("复制为 cURL")).Tooltip(a.tr("复制为 cURL")).Style(flatButton).OnClick(func() { a.copyCurl(d) })
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Select(d.Method, []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}).Label(a.tr("方法")).Style(s.Width(132))
-			ui.TextInput(d.URL).Placeholder(a.tr("https://")).Style(s.Grow(1), s.MinWidth(100))
+		ui.Row().Style(actionRow).Children(func() {
+			ui.Text(a.tr("请求描述"))
+			ui.TextArea(d.Description).Placeholder(a.tr("说明此请求的用途")).Style(flexible, s.Height(38), s.MinHeight(32))
+		})
+		ui.Row().Style(actionRow, s.Gap(5), s.Wrap(true)).Children(func() {
+			methods := []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"}
+			custom := ui.NewSignal(!slices.Contains(methods, d.Method.Peek()))
+			ui.Dynamic(func() {
+				if custom.Get() {
+					ui.TextInput(d.Method).Placeholder(a.tr("自定义方法")).Style(s.Width(80))
+				}
+				ui.SelectNamed(d.Method, append(methods, "CUSTOM"), func(method string) string {
+					if !slices.Contains(methods, method) {
+						return a.tr("自定义方法")
+					}
+					return method
+				}).Label(a.tr("方法")).Style(s.MinWidth(92), s.Width(104)).OnChange(func() {
+					custom.Set(d.Method.Peek() == "CUSTOM")
+					if custom.Peek() {
+						d.Method.Set("")
+					}
+				})
+			})
+			ui.TextInput(d.URL).OnSubmit(func() { syncQuery(d); a.sendRequest(d) }).Placeholder(a.tr("https://")).OnChange(d.syncPathParams).Style(s.Grow(1), s.MinWidth(60)).OnFocusLeave(func() { syncQuery(d) })
 			ui.Dynamic(func() {
 				if d.Sending.Get() {
 					ui.Button(a.tr("取消")).OnClick(func() { a.cancelRequest(d) })
 				} else {
-					ui.PrimaryButton(a.tr("发送")).OnClick(func() { a.sendRequest(d) })
+					ui.PrimaryButton(a.tr("发送")).Disabled(func() bool { return strings.TrimSpace(d.URL.Get()) == "" }).OnClick(func() { a.sendRequest(d) })
 				}
 			})
+			ui.Button(a.tr("保存")).OnClick(a.saveRequestToCollection)
 		})
-		ui.Tabs(d.Section, a.tr("参数"), a.tr("请求头"), a.tr("授权"), a.tr("正文"))
+		tabs := ui.Tabs(d.Section, a.tr("参数"), a.tr("请求头"), a.tr("授权"), a.tr("请求体"))
+		for i := range 4 {
+			tabs.Choice(i).Style(s.Padding(6, 7))
+		}
 		ui.TabPanels(d.Section,
 			func() { a.requestPairs(d, false) },
 			func() { a.requestPairs(d, true) },
@@ -54,23 +66,33 @@ func (a *app) requestForm(d *requestDraft) {
 }
 
 func (a *app) requestResponse(d *requestDraft) {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(8), s.Padding(8, 10))).Children(func() {
+	ui.Column().Style(s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Gap(6), s.Padding(8, 10), s.Background(s.Palette.Surface), s.Radius(8))).Children(func() {
 		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Text(d.ResponseInfo).Style(s.FontWeight(s.Medium), s.Grow(1), s.MinWidth(0))
-			ui.Button(a.tr("复制")).OnClick(func() {
+			ui.Text(func() string {
+				if d.ResponseInfo.Get() == "" {
+					return a.tr("响应")
+				}
+				return d.ResponseInfo.Get()
+			}).Style(itemName).TooltipTruncated()
+			ui.Button(a.tr("复制响应")).OnClick(func() {
 				mygo.Clipboard.WriteText(d.ResponseBody.Peek())
 				a.message.Set(a.tr("响应正文已复制"))
 			})
-			ui.Button(a.tr("保存")).OnClick(func() { a.saveResponseBody(d) })
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
-			ui.Text(func() string {
-				if d.ResponseInfo.Get() == "" {
-					return a.tr("")
+			ui.Button(func() string {
+				if d.ResponseRaw.Get() {
+					return a.tr("格式化")
 				}
-				return fmt.Sprintf(a.tr("%d B · %d ms"), d.ResponseSize.Get(), d.ResponseDuration.Get())
-			}).Style(s.TextColor(s.Palette.TextMuted))
-			ui.Text(d.ResponseFinalURL).Style(s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+				return a.tr("原文")
+			}).OnClick(func() { a.toggleResponseFormat(d) })
+			ui.Button("↓").Label(a.tr("保存响应正文")).Style(flatButton).OnClick(func() { a.saveResponseBody(d) })
+		})
+		ui.Show(func() bool { return d.ResponseInfo.Get() != "" }, func() {
+			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(12), s.Align(s.Center))).Children(func() {
+				ui.Text(func() string {
+					return fmt.Sprintf(a.tr("%d B · %d ms"), d.ResponseSize.Get(), d.ResponseDuration.Get())
+				}).Style(s.TextColor(s.Palette.TextMuted))
+				ui.Text(d.ResponseFinalURL).Style(s.TextColor(s.Palette.TextMuted), s.Grow(1), s.MinWidth(0), s.MaxLines(1))
+			})
 		})
 		ui.Tabs(d.ResponseSection, a.tr("正文"), a.tr("响应头"))
 		ui.Dynamic(func() {
@@ -79,17 +101,7 @@ func (a *app) requestResponse(d *requestDraft) {
 				return
 			}
 			ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(6))).Children(func() {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Align(s.Center))).Children(func() {
-					ui.Text(func() string {
-						if d.ResponseRaw.Get() {
-							return a.tr("原文")
-						}
-						return a.tr("格式化")
-					}).Style(s.TextColor(s.Palette.TextMuted))
-					ui.Spacer()
-					ui.Button(a.tr("切换显示")).OnClick(func() { a.toggleResponseFormat(d) })
-				})
-				ui.TextArea(d.ResponseDisplay).Disabled(true).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(120), s.Font("monospace")))
+				ui.TextArea(d.ResponseDisplay).ReadOnly(true).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Font("monospace")))
 				ui.Dynamic(func() {
 					if d.ResponseTruncated.Get() {
 						ui.Text(fmt.Sprintf(a.tr("响应正文已截断，完整内容超过可显示上限。请求耗时 %d ms"), d.ResponseDuration.Get())).Style(s.TextColor(s.Palette.TextMuted))

@@ -12,13 +12,10 @@ import (
 var accentSwatches = []string{"#228be6", "#15aabf", "#12b886", "#40c057", "#82c91e", "#fab005", "#fd7e14", "#fa5252", "#e64980", "#be4bdb", "#7950f2", "#495057"}
 
 func (a *app) accentSettings() {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center))).Children(func() {
-		ui.Text(a.tr("主题色")).Style(s.FontWeight(s.Medium))
-		ui.Button(a.accent).OnClick(func() {
-			a.accentDraft.Set(a.accent.Peek())
-			a.accentColor.Set(s.Hex(a.accent.Peek()))
-			a.accentOpen.Set(true)
-		})
+	ui.Button("").Style(s.Width(24), s.MinWidth(24), s.Height(24), s.Radius(12), s.Background(s.Palette.Accent)).Label(a.tr("主题色")).Tooltip(a.tr("主题色")).OnClick(func() {
+		a.accentDraft.Set(a.accent.Peek())
+		a.accentColor.Set(s.Hex(a.accent.Peek()))
+		a.accentOpen.Set(true)
 	})
 	ui.Dialog(a.accentOpen, func(panel ui.Element) {
 		panel.Style(s.Of(s.Width(480), s.Gap(12), s.Padding(18))).Children(func() {
@@ -29,7 +26,7 @@ func (a *app) accentSettings() {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6))).Children(func() {
 				for _, color := range accentSwatches {
 					color := color
-					ui.Button(color).OnClick(func() {
+					ui.Button("").Label(color).Tooltip(color).Style(s.MinWidth(0), s.Width(29), s.Height(26), s.Padding(0), s.Background(s.Hex(color))).OnClick(func() {
 						a.accentDraft.Set(color)
 						a.accentColor.Set(s.Hex(color))
 					})

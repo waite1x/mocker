@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"mime"
 	"os"
@@ -141,4 +142,40 @@ func fileField(pair *requestPair) (string, string, string, error) {
 		return "", "", "", errors.New("请选择表单文件：" + pair.Key.Peek())
 	}
 	return pair.FileName.Peek(), pair.FileContentType.Peek(), pair.FileBase64.Peek(), nil
+}
+
+func (a *app) responseFilePicker() {
+	ui.Row().Style(actionRow).Children(func() {
+		ui.Button(a.tr("选择文件")).OnClick(func() {
+			paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: mygo.FocusedWindow(), Title: a.tr("响应文件")})
+			if err != nil {
+				a.message.Set(err.Error())
+				return
+			}
+			if len(paths) == 0 {
+				return
+			}
+			info, err := os.Stat(paths[0])
+			if err != nil {
+				a.message.Set(err.Error())
+				return
+			}
+			if info.Size() > 5<<20 {
+				a.message.Set(a.tr("文件大小不能超过 5 MB"))
+				return
+			}
+			data, err := os.ReadFile(paths[0])
+			if err != nil {
+				a.message.Set(err.Error())
+				return
+			}
+			body, _ := json.Marshal(map[string]string{"name": filepath.Base(paths[0]), "mimeType": defaultString(mime.TypeByExtension(filepath.Ext(paths[0])), "application/octet-stream"), "data": base64.StdEncoding.EncodeToString(data)})
+			a.variantBody.Set(string(body))
+		})
+		ui.Text(func() string {
+			var f struct{ Name string }
+			_ = json.Unmarshal([]byte(a.variantBody.Get()), &f)
+			return defaultString(f.Name, a.tr("最大 5 MB，文件保存在 SQLite 中"))
+		}).Style(itemName)
+	})
 }

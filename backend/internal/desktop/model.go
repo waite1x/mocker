@@ -31,6 +31,8 @@ type requestPair struct {
 }
 
 type requestDraft struct {
+	PathParams        *ui.Signal[[]*requestPair]
+	Description       *ui.Signal[string]
 	ID                string
 	Name              *ui.Signal[string]
 	Method            *ui.Signal[string]
@@ -75,6 +77,20 @@ type matchDraft struct {
 }
 
 type app struct {
+	stackMock                *ui.Signal[bool]
+	collapseLibrary          *ui.Signal[bool]
+	logDetailSeq             uint64
+	editor                   *editorSave
+	mockPrefix               *ui.Signal[string]
+	promptOpen               *ui.Signal[bool]
+	promptTitle, promptLabel string
+	promptValue              *ui.Signal[string]
+	promptSubmit             func()
+	clientSidebar            *ui.Signal[float32]
+	collectionQuery          *ui.Signal[string]
+	clientDrawer             *ui.Signal[bool]
+	logSequence              uint64
+
 	server                     string
 	page                       *ui.Signal[string]
 	selected                   *ui.Signal[string]
@@ -123,7 +139,7 @@ type app struct {
 	variantDelay               *ui.Signal[string]
 	variantType                *ui.Signal[string]
 	variantBodyFormat          *ui.Signal[string]
-	variantSection             *ui.Signal[int]
+	variantFolder              *ui.Signal[string]
 	variantQuery               *ui.Signal[[]*matchDraft]
 	variantMatches             *ui.Signal[[]*matchDraft]
 	variantBodyRules           *ui.Signal[[]*matchDraft]

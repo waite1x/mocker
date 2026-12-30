@@ -12,49 +12,34 @@ import (
 )
 
 func (a *app) settingsView() {
-	ui.Column().Style(content).Children(func() {
-		ui.Text(a.tr("偏好设置")).Style(s.FontSize(22), s.FontWeight(s.Bold))
-		ui.Text(a.tr("语言")).Style(s.FontWeight(s.Medium))
-		ui.SelectNamed(a.locale, []string{"", "zh-CN", "zh-TW", "en"}, func(value string) string {
-			switch value {
-			case "zh-CN":
-				return a.tr("简体中文")
-			case "zh-TW":
-				return a.tr("繁體中文")
-			case "en":
-				return a.tr("English")
-			default:
-				return a.tr("跟随系统")
-			}
-		}).OnChange(func() { a.savePreference("locale", a.locale.Peek()) })
-		ui.Text(a.tr("主题")).Style(s.FontWeight(s.Medium))
-		ui.SelectNamed(a.theme, []string{"system", "light", "dark"}, func(value string) string {
-			switch value {
-			case "light":
-				return a.tr("浅色")
-			case "dark":
-				return a.tr("深色")
-			default:
-				return a.tr("跟随系统")
-			}
-		}).OnChange(func() { a.savePreference("theme", a.theme.Peek()) })
-		a.accentSettings()
-		ui.Text(a.tr("后端 API 地址")).Style(s.FontWeight(s.Medium))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(a.serverDraft).Placeholder(a.tr("http://127.0.0.1:3000")).Style(s.Grow(1))
-			ui.Button(a.tr("连接")).OnClick(a.connectServer)
-			ui.Button(a.tr("本机服务")).Disabled(func() bool { return a.localServer == "" }).OnClick(a.connectLocal)
-		})
-		ui.Text(func() string { return a.tr("当前：") + a.serverDraft.Get() }).Style(s.TextColor(s.Palette.TextMuted))
-		ui.Text(a.tr("已保存的服务")).Style(s.FontWeight(s.Medium))
-		ui.For(a.knownServers, func(server string) string { return server }, func(server string) {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-				ui.Text(server).Style(s.Grow(1), s.Font("monospace"))
-				ui.Button(a.tr("连接")).OnClick(func() { a.serverDraft.Set(server); a.connectServer() })
-				ui.Button(a.tr("移除")).Disabled(func() bool { return a.server == server }).OnClick(func() { a.removeServer(server) })
+	ui.ScrollView().Style(field, s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(field, s.MaxWidth(760), s.Padding(18), s.Gap(18)).Children(func() {
+			ui.Fieldset(a.tr("服务连接"), func() {
+				ui.Column().Style(panel).Children(func() {
+					ui.Row().Style(actionRow).Children(func() {
+						ui.Text(a.tr("后端 API 地址")).Style(s.FontWeight(s.Medium))
+						ui.Spacer()
+						ui.Text(func() string {
+							a.knownServers.Get()
+							return a.tr("当前服务") + " · " + a.server
+						}).Style(s.MinWidth(0), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).TooltipTruncated()
+					})
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+						ui.TextInput(a.serverDraft).Placeholder(a.tr("http://127.0.0.1:3000")).Style(s.Grow(1))
+						ui.PrimaryButton(a.tr("连接")).OnClick(a.connectServer)
+						ui.Button(a.tr("本机服务")).Disabled(func() bool { return a.localServer == "" }).OnClick(a.connectLocal)
+					})
+					ui.Show(func() bool { return len(a.knownServers.Get()) > 0 }, func() { ui.Divider(); ui.Text(a.tr("已保存的服务")).Style(s.FontWeight(s.Medium)) })
+					ui.For(a.knownServers, func(server string) string { return server }, func(server string) {
+						ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+							ui.Text(server).Style(flexible, s.SingleLine(true), s.Font("monospace")).TooltipTruncated()
+							ui.Button(a.tr("连接")).OnClick(func() { a.serverDraft.Set(server); a.connectServer() })
+							ui.Button(a.tr("移除")).Disabled(func() bool { a.knownServers.Get(); return a.server == server }).OnClick(func() { a.removeServer(server) })
+						})
+					})
+				})
 			})
 		})
-		a.statusLine()
 	})
 }
 

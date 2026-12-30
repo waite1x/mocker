@@ -13,70 +13,116 @@ import (
 	"github.com/google/uuid"
 )
 
+func (a *app) environmentPicker() {
+	ui.SelectNamed(a.activeEnvironment, func() []string {
+		ids := []string{}
+		for _, v := range a.environments.Get() {
+			ids = append(ids, v.ID)
+		}
+		return ids
+	}, func(id string) string {
+		for _, v := range a.environments.Get() {
+			if v.ID == id {
+				return v.Name
+			}
+		}
+		return a.tr("选择环境")
+	}).Label(a.tr("当前环境")).Style(s.Width(148)).OnChange(func() {
+		for _, v := range a.environments.Peek() {
+			if v.ID == a.activeEnvironment.Peek() {
+				a.activateEnvironment(v)
+				return
+			}
+		}
+	})
+}
+
 func (a *app) environmentsView() {
-	ui.Column().Style(content).Children(func() {
-		ui.Text(a.tr("环境变量")).Style(s.FontSize(22), s.FontWeight(s.Bold))
-		ui.Text(a.tr("环境及其变量保存在当前项目的请求数据中。"))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Text(a.tr("当前环境")).Style(s.TextColor(s.Palette.TextMuted))
-			ui.For(a.environments, func(v namedItem) string { return v.ID }, func(v namedItem) {
-				ui.Button(func() string {
-					if a.activeEnvironment.Get() == v.ID {
-						return v.Name + " ✓"
-					}
-					return v.Name
-				}).OnClick(func() { a.activateEnvironment(v) })
-			})
-			ui.Spacer()
-			ui.Button(a.tr("添加变量")).Disabled(func() bool { return a.activeEnvironment.Get() == "" }).OnClick(a.addVariable)
-			ui.Button(a.tr("导入 JSON")).OnClick(a.importEnvironment)
-			ui.Button(a.tr("导出 JSON")).Disabled(func() bool { return a.activeEnvironment.Get() == "" }).OnClick(a.exportEnvironment)
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.SelectNamed(a.sendLocation, func() []string { return []string{"browser", "server"} }, func(value string) string {
-				if value == "browser" {
-					return a.tr("本机发送")
-				}
-				return a.tr("服务端发送")
-			}).Label(a.tr("请求发送位置")).Style(s.Width(220)).Disabled(func() bool { return a.activeEnvironment.Get() == "" }).OnChange(a.saveSendLocation)
-			ui.Text(a.tr("本机发送由桌面所在设备发起；服务端发送由当前连接的 API 服务发起。")).Style(s.TextColor(s.Palette.TextMuted))
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(a.recordName).Placeholder(a.tr("环境名称")).Style(field)
-			ui.PrimaryButton(func() string {
-				if a.editingKind.Get() == "environments" {
-					return a.tr("保存环境")
-				}
-				return a.tr("新建环境")
-			}).OnClick(func() { a.saveNamedItem("environments") })
-		})
-		ui.ScrollView().Style(s.Of(s.Grow(1), s.MinHeight(0))).Children(func() {
-			ui.For(a.environments, func(v namedItem) string { return v.ID }, func(v namedItem) {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0), s.Align(s.Center))).Children(func() {
-					ui.Text(v.Name).Style(s.Grow(1))
-					ui.Button(a.tr("编辑")).OnClick(func() { a.editNamedItem("environments", v) })
-					ui.Button(a.tr("删除")).OnClick(func() { a.askDelete("environments", v.ID, v.Name) })
+	ui.Row().Style(content).Children(func() {
+		ui.Column().Style(panel, s.Width(198), s.Height(s.Fill)).Children(func() {
+			ui.Row().Style(actionRow).Children(func() {
+				ui.Text(a.tr("环境设置")).Style(itemName)
+				ui.Button("+").Label(a.tr("新建环境")).OnClick(func() {
+					a.editingKind.Set("")
+					a.recordName.Set("")
+					a.prompt(a.tr("新建环境"), a.tr("创建"), a.recordName, func() { a.saveNamedItem("environments") })
 				})
-				ui.Divider()
 			})
+			ui.ScrollView().Style(field, s.Grow(1), s.MinHeight(0)).Children(func() {
+				ui.For(a.environments, func(v namedItem) string { return v.ID }, func(v namedItem) {
+					active := func() bool { return a.activeEnvironment.Get() == v.ID }
+					ui.Button(func() string {
+						if active() {
+							return "✓  " + v.Name
+						}
+						return v.Name
+					}).Style(flatButton, field, s.SingleLine(true), s.TextAlign(s.Start), s.When(active, s.Background(s.Palette.Accent.Alpha(.12)), s.TextColor(s.Palette.Accent))).Tooltip(v.Name).OnClick(func() { a.activateEnvironment(v) })
+				})
+			})
+			ui.Button(a.tr("导入环境")).Style(flatButton).OnClick(a.importEnvironment)
+		})
+		ui.Column().Style(panel, flexible, s.Height(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
-				for _, variable := range a.variables.Get() {
-					id := text(variable, "id")
-					key := ui.NewSignal(text(variable, "key"))
-					value := ui.NewSignal(text(variable, "value"))
-					enabled := ui.NewSignal(boolean(variable["enabled"]))
-					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0), s.Align(s.Center))).Children(func() {
-						ui.Checkbox(enabled, "启用")
-						ui.TextInput(key).Placeholder(a.tr("变量名")).Style(s.Width(200))
-						ui.TextInput(value).Placeholder(a.tr("变量值")).Style(s.Grow(1), s.MinWidth(150))
-						ui.Button(a.tr("保存")).OnClick(func() { a.saveVariable(id, key.Peek(), value.Peek(), enabled.Peek()) })
-						ui.Button(a.tr("删除")).OnClick(func() { a.deleteVariable(id) })
-					})
-					ui.Divider()
+				id := a.activeEnvironment.Get()
+				for _, v := range a.environments.Get() {
+					if v.ID == id {
+						a.environmentDetails(v)
+						return
+					}
 				}
+				emptyHint(a.tr("选择环境"))
 			})
 		})
-		a.statusLine()
+	})
+}
+
+func (a *app) environmentDetails(v namedItem) {
+	name := ui.NewSignal(v.Name)
+	save := func() {
+		if name.Peek() == v.Name || a.activeEnvironment.Peek() != v.ID {
+			return
+		}
+		a.editNamedItem("environments", v)
+		a.recordName.Set(name.Peek())
+		a.saveNamedItem("environments")
+	}
+	ui.Text(a.tr("环境名称"))
+	ui.Row().Style(actionRow, s.Wrap(true)).Children(func() {
+		ui.TextInput(name).OnSubmit(save).Style(flexible, s.MinWidth(138)).OnFocusLeave(save)
+		ui.Button(a.tr("导出环境")).OnClick(a.exportEnvironment)
+		ui.Button(a.tr("删除环境")).Style(s.TextColor(s.Palette.Danger)).OnClick(func() { a.askDelete("environments", v.ID, v.Name) })
+	})
+	ui.Text(a.tr("请求发送位置"))
+	ui.SelectNamed(a.sendLocation, []string{"browser", "server"}, func(value string) string {
+		if value == "browser" {
+			return a.tr("本机发送")
+		}
+		return a.tr("服务端发送")
+	}).Style(field, s.MaxWidth(380)).OnChange(a.saveSendLocation)
+	ui.Row().Style(actionRow).Children(func() {
+		ui.Text(a.tr("环境变量")).Style(itemName)
+		ui.Button(a.tr("添加变量")).OnClick(a.addVariable)
+	})
+	ui.ScrollView().Style(field, s.Grow(1), s.MinHeight(0)).Children(func() {
+		ui.Dynamic(func() {
+			for _, variable := range a.variables.Get() {
+				id := text(variable, "id")
+				key := ui.NewSignal(text(variable, "key"))
+				value := ui.NewSignal(text(variable, "value"))
+				enabled := ui.NewSignal(boolean(variable["enabled"]))
+				persist := func() {
+					if a.activeEnvironment.Peek() == v.ID && (key.Peek() != text(variable, "key") || value.Peek() != text(variable, "value") || enabled.Peek() != boolean(variable["enabled"])) {
+						a.saveVariable(id, key.Peek(), value.Peek(), enabled.Peek())
+					}
+				}
+				ui.Row().Style(actionRow, s.Padding(5, 0)).OnFocusLeave(persist).Children(func() {
+					ui.Checkbox(enabled, "").Label(a.tr("启用")).OnChange(persist)
+					ui.TextInput(key).Placeholder(a.tr("变量名")).OnSubmit(persist).Style(flexible)
+					ui.TextInput(value).Placeholder(a.tr("变量值")).OnSubmit(persist).Style(flexible)
+					ui.Button("×").Label(a.tr("删除")).OnClick(func() { a.deleteVariable(id) })
+				})
+			}
+		})
 	})
 }
 

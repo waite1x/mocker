@@ -41,6 +41,9 @@ func (a *app) createEndpointFolder() {
 }
 
 func (a *app) createEndpoint() {
+	if a.editor == nil || a.editor.pending {
+		return
+	}
 	name := strings.TrimSpace(a.endpointName.Peek())
 	path := strings.TrimSpace(a.endpointPath.Peek())
 	if name == "" || path == "" {
@@ -60,7 +63,17 @@ func (a *app) createEndpoint() {
 	if endpointID != "" {
 		method, endpointPath, success = http.MethodPut, endpointPath+"/"+url.PathEscape(endpointID), "接口已保存"
 	}
+	session, snapshot := a.editor, a.editorSnapshot()
+	session.pending = true
 	a.async(method, endpointPath, input, func(result map[string]any, err error) {
+		session.pending = false
+		if err == nil {
+			session.baseline = snapshot
+		}
+		if session != a.editor || a.endpointTreeSelection.Peek() == "" || strings.HasPrefix(a.endpointTreeSelection.Peek(), "folder:") {
+			a.refreshEndpoints()
+			return
+		}
 		a.message.Set(errText(err, success))
 		if err == nil {
 			if endpointID == "" {
@@ -80,6 +93,8 @@ func (a *app) createEndpoint() {
 }
 
 func (a *app) editEndpoint(endpoint mockapi.TreeEndpoint) {
+	a.editor = nil
+	a.endpointEditingID.Set("")
 	a.endpointTreeSelection.Set("endpoint:" + endpoint.ID)
 	a.folderParent.Set("endpoint:" + endpoint.ID)
 	a.variantEndpoint.Set("")
@@ -93,13 +108,14 @@ func (a *app) editEndpoint(endpoint mockapi.TreeEndpoint) {
 			return
 		}
 		item, _ := result["data"].(map[string]any)
-		a.endpointEditingID.Set(endpoint.ID)
 		a.endpointName.Set(text(item, "name"))
 		a.endpointPath.Set(text(item, "path"))
 		a.endpointDescription.Set(text(item, "description"))
 		a.endpointVerb.Set(text(item, "method"))
 		a.endpointEnabled.Set(item["enabled"] == true)
 		a.endpointFolder.Set(text(item, "folderId"))
+		a.startEditor()
+		a.endpointEditingID.Set(endpoint.ID)
 	})
 }
 
@@ -156,20 +172,6 @@ func (a *app) findVariantEndpoint(variantID string) string {
 		}
 	}
 	return ""
-}
-
-func (a *app) duplicateActiveVariant() {
-	for _, endpoint := range a.endpoints.Peek() {
-		if endpoint.ID != a.variantEndpoint.Peek() {
-			continue
-		}
-		for _, variant := range endpoint.Variants {
-			if variant.ID == a.variantID.Peek() {
-				a.duplicateVariant(endpoint.ID, variant)
-				return
-			}
-		}
-	}
 }
 
 func (a *app) duplicateVariant(endpointID string, variant mockapi.TreeVariant) {

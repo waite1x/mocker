@@ -7,45 +7,52 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (a *app) collectionMenu() {
+	importOpen := ui.NewSignal(false)
+	ui.Dialog(importOpen, func(box ui.Element) {
+		box.Style(s.Width(480), s.Padding(18), s.Gap(12)).Children(func() {
+			ui.Text(a.tr("导入 OpenAPI")).Style(s.FontWeight(s.Bold), s.FontSize(18))
+			ui.TextInput(a.openAPIURL).Placeholder(a.tr("OpenAPI 文档 URL")).Style(field)
+			ui.Row().Style(actionRow).Children(func() {
+				ui.Button(a.tr("选择文件")).OnClick(func() { importOpen.Set(false); a.chooseOpenAPIFile() })
+				ui.Spacer()
+				ui.Button(a.tr("取消")).OnClick(func() { importOpen.Set(false) })
+				ui.PrimaryButton(a.tr("预览")).Disabled(func() bool { return a.openAPIURL.Get() == "" }).OnClick(func() { importOpen.Set(false); a.runOpenAPI(a.openAPIURL.Peek(), "") })
+			})
+		})
+	})
+
+	ui.Button("…").Style(flatButton).Label(a.tr("集合操作")).PopoverMenuButton(func(m *ui.Menu) {
+		m.Item(a.tr("新建集合")).OnClick(func() {
+			a.editingKind.Set("")
+			a.recordName.Set("")
+			a.prompt(a.tr("新建集合"), a.tr("创建"), a.recordName, func() { a.saveNamedItem("collections") })
+		})
+		var target namedItem
+		for _, c := range a.collections.Peek() {
+			if target.ID == "" || c.ID == a.collectionFolderTarget.Peek() {
+				target = c
+			}
+		}
+		m.Item(a.tr("新建文件夹")).Subtitle(target.Name).Disabled(target.ID == "").OnClick(func() { a.newCollectionFolder(target.ID, "") })
+		m.Separator()
+		m.Item(a.tr("导入集合")).OnClick(a.importCollection)
+		m.Item(a.tr("导入 OpenAPI")).OnClick(func() { importOpen.Set(true) })
+	})
+}
+
+func (a *app) newCollectionFolder(collection, parent string) {
+	a.collectionFolderTarget.Set(collection)
+	a.collectionFolderParent.Set(parent)
+	a.collectionFolderName.Set("")
+	a.prompt(a.tr("新建文件夹"), a.tr("创建"), a.collectionFolderName, a.createCollectionFolder)
+}
+
 func (a *app) collectionsView() {
-	ui.Column().Style(content).Children(func() {
-		ui.Text(a.tr("请求集合")).Style(s.FontSize(22), s.FontWeight(s.Bold))
-		ui.Text(a.tr("集合数据保存在所选项目中。"))
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(a.recordName).Placeholder(a.tr("集合名称")).Style(s.Grow(1), s.MinWidth(140))
-			ui.Button(a.tr("导入 Postman")).OnClick(a.importCollection)
-			ui.Button(a.tr("导入 OpenAPI 文件")).OnClick(a.chooseOpenAPIFile)
-			ui.PrimaryButton(func() string {
-				if a.editingKind.Get() == "collections" {
-					return a.tr("保存集合")
-				}
-				return a.tr("新建集合")
-			}).OnClick(func() { a.saveNamedItem("collections") })
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.TextInput(a.openAPIURL).Placeholder(a.tr("OpenAPI 文档 URL")).Style(s.Grow(1))
-			ui.Button(a.tr("从 URL 导入")).OnClick(func() { a.runOpenAPI(a.openAPIURL.Peek(), "") })
-		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.SelectNamed(a.collectionFolderTarget, func() []string {
-				ids := make([]string, 0, len(a.collections.Get()))
-				for _, item := range a.collections.Get() {
-					ids = append(ids, item.ID)
-				}
-				return ids
-			}, func(id string) string {
-				for _, item := range a.collections.Get() {
-					if item.ID == id {
-						return item.Name
-					}
-				}
-				return a.tr("选择集合")
-			}).Label(a.tr("新目录所属集合")).Style(s.Width(240))
-			ui.TextInput(a.collectionFolderName).Placeholder(a.tr("目录名称")).Style(s.Grow(1))
-			ui.Button(a.tr("创建根目录")).OnClick(a.createCollectionFolder)
-		})
+	ui.Column().Style(field, s.Grow(1), s.MinHeight(0), s.Gap(8)).Children(func() {
+		ui.SearchField(a.collectionQuery).Placeholder(a.tr("搜索")).Style(field)
 		ui.Show(func() bool { return a.collectionMoveID.Get() != "" }, func() {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
+			ui.Row().Style(actionRow, s.Wrap(true)).Children(func() {
 				ui.Text(a.tr("移动到目录")).Style(s.FontWeight(s.Medium))
 				ui.SelectNamed(a.collectionMoveParent, func() []string {
 					ids := []string{""}
@@ -62,52 +69,34 @@ func (a *app) collectionsView() {
 				ui.Button(a.tr("取消")).OnClick(a.cancelCollectionMove)
 			})
 		})
-		ui.ScrollView().Style(s.Of(s.Grow(1), s.MinHeight(0))).Children(func() {
-			ui.For(a.collections, func(v namedItem) string { return v.ID }, func(v namedItem) {
-				header := ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Padding(8, 0), s.Align(s.Center)))
-				header.OnDrop(func(source collectionGroupDrag, at ui.Point) {
-					bounds := header.Bounds()
-					if bounds.H <= 0 {
-						return
-					}
-					a.reorderCollectionGroups(source.ID, v.ID, float64(at.Y-bounds.Y)/float64(bounds.H) > .5)
-				})
-				header.Children(func() {
-					ui.Text("⠿").Style(s.TextColor(s.Palette.TextMuted)).Drag(collectionGroupDrag{ID: v.ID})
-					ui.Text(v.Name).Style(s.Grow(1))
-					ui.Button(a.tr("配置")).OnClick(func() { a.openCollectionSettings(v) })
-					ui.Button(a.tr("导出 Postman")).OnClick(func() { a.exportCollection(v) })
-					ui.Show(func() bool { return v.Raw["openApiSource"] != nil }, func() {
-						ui.Button(a.tr("同步 OpenAPI")).OnClick(func() {
-							source, _ := v.Raw["openApiSource"].(map[string]any)
-							a.runOpenAPI(text(source, "url"), v.ID)
-						})
-					})
-					ui.Button(a.tr("编辑")).OnClick(func() { a.editNamedItem("collections", v) })
-					ui.Button(a.tr("删除")).OnClick(func() { a.askDelete("collections", v.ID, v.Name) })
-				})
-				a.collectionTree(v)
-				ui.Divider()
-			})
-		})
+
+		ui.Show(func() bool { return len(a.collections.Get()) == 0 }, func() { emptyHint(a.tr("没有请求集合")) })
+		a.collectionTree()
+	})
+}
+
+func (a *app) collectionSettingsPanel() {
+	ui.Column().Style(field, s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() {
 		ui.Show(func() bool { return a.settingsCollection.Get() != "" }, func() {
 			ui.Divider()
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-				ui.Text(a.tr("集合默认设置")).Style(s.FontWeight(s.Medium))
+			ui.Row().Style(actionRow, s.Wrap(true)).Children(func() {
+				ui.Text(a.tr("集合配置")).Style(s.FontWeight(s.Medium))
 				ui.Tabs(a.collectionSection, a.tr("请求头"), a.tr("授权"))
 				ui.Spacer()
+				ui.Button(a.tr("关闭")).OnClick(func() { a.settingsCollection.Set("") })
 				ui.PrimaryButton(a.tr("保存设置")).OnClick(a.saveCollectionSettings)
 			})
 			ui.TabPanels(a.collectionSection,
 				func() { a.requestPairsFor(a.collectionHeaders, "默认请求头") },
 				func() { a.collectionAuthEditor() },
-			).Style(s.Of(s.Width(s.Fill), s.Height(190), s.MinHeight(140)))
+			).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
 		})
-		a.statusLine()
 	})
 }
 
 func (a *app) openCollectionSettings(item namedItem) {
+	a.collectionFolderTarget.Set(item.ID)
+	a.clientDrawer.Set(false)
 	a.settingsCollection.Set(item.ID)
 	settings, _ := item.Raw["settings"].(map[string]any)
 	a.collectionHeaders.Set(requestPairsFrom(settings["headers"]))

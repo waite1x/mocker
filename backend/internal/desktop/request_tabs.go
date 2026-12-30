@@ -9,49 +9,58 @@ import (
 )
 
 func (a *app) requestTabsView() {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Gap(10))).Children(func() {
-		bar := ui.TabsBase(a.requestTabIndex)
-		bar.Reorder(func(from, to int) {
-			rows := ui.MoveItems(a.tabs.Peek(), []int{from}, to)
-			active := a.activeTab.Peek()
-			a.tabs.Set(rows)
-			a.selectRequestTab(active)
-		})
-		bar.OnClose(func(index int) {
-			rows := a.tabs.Peek()
-			if index >= 0 && index < len(rows) {
-				a.closeRequestTab(rows[index])
-			}
-		})
-		bar.List.OnChange(func() {
-			rows, index := a.tabs.Peek(), a.requestTabIndex.Peek()
-			if index >= 0 && index < len(rows) {
-				a.activeTab.Set(rows[index])
-			}
-		}).Style(s.Of(s.Width(s.Fill), s.Gap(4), s.Align(s.Center))).Children(func() {
-			ui.For(a.tabs, func(d *requestDraft) string { return d.ID }, func(d *requestDraft) {
-				label := func() string {
-					label := strings.TrimSpace(d.Name.Get())
-					if label == "" {
-						return "新请求"
-					}
-					return label
+	ui.Column().Style(panel, s.Height(s.Fill), s.MinHeight(0), s.Padding(8), s.Gap(6)).Children(func() {
+		ui.Row().Style(actionRow, s.Gap(4)).Children(func() {
+			ui.Show(a.collapseLibrary.Get, func() { ui.Button("☰").Label(a.tr("集合")).OnClick(func() { a.clientDrawer.Set(true) }) })
+			bar := ui.TabsBase(a.requestTabIndex)
+			bar.Reorder(func(from, to int) {
+				rows := ui.MoveItems(a.tabs.Peek(), []int{from}, to)
+				active := a.activeTab.Peek()
+				a.tabs.Set(rows)
+				a.selectRequestTab(active)
+			})
+			bar.OnClose(func(index int) {
+				rows := a.tabs.Peek()
+				if index >= 0 && index < len(rows) {
+					a.closeRequestTab(rows[index])
 				}
-				bar.Tab().Label(label).ContextMenu(func(m *ui.Menu) { a.requestTabMenu(m, d) }).Style(s.Of(s.Gap(6), s.Padding(8, 10), s.MaxWidth(220))).Children(func() {
-					ui.Text(label).Style(s.MaxLines(1), s.MinWidth(30))
-					bar.CloseButton().Style(s.Padding(0, 4)).Children(func() { ui.Text(a.tr("×")) })
+			})
+			bar.List.OnChange(func() {
+				rows, index := a.tabs.Peek(), a.requestTabIndex.Peek()
+				if index >= 0 && index < len(rows) {
+					a.settingsCollection.Set("")
+					a.activeTab.Set(rows[index])
+				}
+			}).Style(s.Of(flexible, s.Gap(4), s.Align(s.Center), s.Overflow(s.Scroll))).Children(func() {
+				ui.For(a.tabs, func(d *requestDraft) string { return d.ID }, func(d *requestDraft) {
+					label := func() string {
+						label := strings.TrimSpace(d.Name.Get())
+						if label == "" {
+							return a.tr("新请求")
+						}
+						return label
+					}
+					bar.Tab().OnClick(func() { a.selectRequestTab(d) }).Label(label).ContextMenu(func(m *ui.Menu) { a.requestTabMenu(m, d) }).Style(s.Of(s.Gap(6), s.Padding(6, 10), s.Background(s.Palette.Surface), s.Checked(s.Background(s.Palette.Accent.Alpha(0.14)), s.TextColor(s.Palette.Accent)), s.Radius(5), s.MaxWidth(220))).Children(func() {
+						ui.Text(label).Style(s.MaxLines(1), s.MinWidth(30))
+						bar.CloseButton().Style(s.Padding(0, 4)).Children(func() { ui.Text(a.tr("×")) })
+					})
 				})
 			})
+			ui.Button("+").Label(a.tr("新建请求")).Tooltip(a.tr("新建请求")).OnClick(a.addRequestTab)
+			a.environmentPicker()
+			ui.Button("⚙").Label(a.tr("环境设置")).Style(flatButton).OnClick(func() { a.page.Set("environments") })
 		})
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Button(a.tr("+")).Label(a.tr("新建请求")).OnClick(a.addRequestTab)
-			ui.Spacer()
-			ui.Button(a.tr("保存到集合")).Disabled(func() bool { return a.activeTab.Get() == nil || len(a.collections.Get()) == 0 }).OnClick(a.saveRequestToCollection)
-		})
+		ui.Divider()
 		ui.Dynamic(func() {
+			if a.settingsCollection.Get() != "" {
+				a.collectionSettingsPanel()
+				return
+			}
 			d := a.activeTab.Get()
 			if d != nil {
 				a.requestEditor(d)
+			} else {
+				ui.PrimaryButton(a.tr("新建请求")).OnClick(a.addRequestTab)
 			}
 		})
 	})
@@ -63,6 +72,8 @@ func (a *app) selectRequestTab(d *requestDraft) {
 	}
 	for index, item := range a.tabs.Peek() {
 		if item.ID == d.ID {
+			a.settingsCollection.Set("")
+			a.clientDrawer.Set(false)
 			a.requestTabIndex.Set(index)
 			a.activeTab.Set(item)
 			return
@@ -103,7 +114,10 @@ func (a *app) closeRequestTabs(d *requestDraft, mode string) {
 		}
 	}
 	if len(kept) == 0 {
-		kept = append(kept, newRequestDraft(a.tr("新请求")))
+		a.tabs.Set(kept)
+		a.activeTab.Set(nil)
+		a.requestTabIndex.Set(0)
+		return
 	}
 	if !slices.Contains(kept, active) {
 		active = d

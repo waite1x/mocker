@@ -9,9 +9,18 @@ import (
 )
 
 func (a *app) openSavedRequest(collectionID string, raw map[string]any) {
+	for _, tab := range a.tabs.Peek() {
+		if tab.SavedID != "" && tab.SavedID == text(raw, "id") && tab.CollectionID.Peek() == collectionID {
+			a.selectRequestTab(tab)
+			return
+		}
+	}
 	d := newRequestDraft(text(raw, "name"))
+	d.Description.Set(text(raw, "description"))
 	d.Method.Set(text(raw, "method"))
 	d.URL.Set(text(raw, "url"))
+	d.PathParams.Set(requestPairsFrom(raw["pathParams"]))
+	d.syncPathParams()
 	d.Body.Set(text(raw, "body"))
 	d.BodyMode.Set(defaultString(text(raw, "bodyMode"), "raw"))
 	d.BodyFileName.Set(text(raw, "bodyFileName"))
@@ -36,8 +45,11 @@ func (a *app) openSavedRequest(collectionID string, raw map[string]any) {
 func (a *app) openHistoryRequest(entry map[string]any) {
 	request, _ := entry["request"].(map[string]any)
 	d := newRequestDraft(defaultString(text(request, "name"), "历史请求"))
+	d.Description.Set(text(request, "description"))
 	d.Method.Set(defaultString(text(request, "method"), "GET"))
 	d.URL.Set(text(request, "url"))
+	d.PathParams.Set(requestPairsFrom(request["pathParams"]))
+	d.syncPathParams()
 	d.Body.Set(text(request, "body"))
 	d.BodyMode.Set(defaultString(text(request, "bodyMode"), "raw"))
 	d.BodyFileName.Set(text(request, "bodyFileName"))
@@ -56,7 +68,7 @@ func (a *app) openHistoryRequest(entry map[string]any) {
 	}
 	a.tabs.Set(append(slices.Clone(a.tabs.Peek()), d))
 	a.selectRequestTab(d)
-	a.clientPanel.Set(0)
+	a.clientPanel.Set(1)
 }
 
 func (a *app) restoreResponse(d *requestDraft, response map[string]any) {

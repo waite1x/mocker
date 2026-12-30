@@ -15,6 +15,8 @@ func (a *app) askDelete(kind, id, name string) {
 	a.deleteName.Set(name)
 	if kind == "collections" {
 		a.deleteKind.Set("请求集合")
+	} else if kind == "request" {
+		a.deleteKind.Set("请求")
 	} else {
 		a.deleteKind.Set("环境")
 	}

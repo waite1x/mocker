@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 )
 
 type collectionTreeNode struct {
+	Item       namedItem
 	ID         string
 	Kind       string
 	Name       string
@@ -26,67 +28,138 @@ type collectionDrag struct {
 	ID           string
 }
 
-func (a *app) collectionTree(collection namedItem) {
-	ui.Tree(func() []collectionTreeNode { return buildCollectionTree(collection) }, func(node collectionTreeNode) string { return node.ID }, func(node collectionTreeNode) []collectionTreeNode {
-		return node.Children
-	}, func(node collectionTreeNode, _ ui.TreeRow) {
-		drag := collectionDrag{CollectionID: node.Collection, Kind: node.Kind, ID: text(node.Folder, "id")}
-		if node.Kind == "request" {
-			drag.ID = text(node.Request, "id")
+func filterSaved(nodes []collectionTreeNode, query string) []collectionTreeNode {
+	if query == "" {
+		return nodes
+	}
+	var matches []collectionTreeNode
+	for _, node := range nodes {
+		if !strings.Contains(strings.ToLower(node.Name+" "+text(node.Request, "url")+" "+text(node.Request, "method")), query) {
+			node.Children = filterSaved(node.Children, query)
+			if len(node.Children) == 0 {
+				continue
+			}
 		}
-		row := ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Padding(4, 8), s.Align(s.Center)))
-		row.OnDrop(func(source collectionDrag, at ui.Point) {
-			bounds := row.Bounds()
-			if bounds.H <= 0 || source.CollectionID != node.Collection {
-				return
+		matches = append(matches, node)
+	}
+	return matches
+}
+
+func (a *app) collectionTree() {
+	expanded := ui.NewSet[string]()
+	query := func() string { return strings.ToLower(strings.TrimSpace(a.collectionQuery.Get())) }
+	roots := func() []collectionTreeNode {
+		var nodes []collectionTreeNode
+		for _, c := range a.collections.Get() {
+			nodes = append(nodes, collectionTreeNode{ID: "collection:" + c.ID, Kind: "collection", Name: c.Name, Collection: c.ID, Item: c, Children: buildCollectionTree(c)})
+		}
+		return filterSaved(nodes, query())
+	}
+	ui.Effect(func() {
+		var expand func([]collectionTreeNode)
+		expand = func(nodes []collectionTreeNode) {
+			for _, n := range nodes {
+				expanded.Add(n.Collection + "/" + n.ID)
+				if query() != "" {
+					expand(n.Children)
+				}
 			}
-			ratio := float64(at.Y-bounds.Y) / float64(bounds.H)
-			a.dropCollectionNode(source, node, ratio)
-		})
-		row.Children(func() {
-			ui.Text("⠿").Style(s.TextColor(s.Palette.TextMuted)).Drag(drag)
-			if node.Kind == "folder" {
-				ui.Text(a.tr("目录")).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted), s.Width(72))
-				ui.Show(func() bool { return !a.collectionNodeEditing(node.Collection, "folder", text(node.Folder, "id")) }, func() {
-					ui.Text(node.Name).Style(s.Grow(1))
-					ui.Button(a.tr("重命名")).OnClick(func() { a.beginCollectionRename(node.Collection, "folder", text(node.Folder, "id"), node.Name) })
-				})
-				ui.Show(func() bool { return a.collectionNodeEditing(node.Collection, "folder", text(node.Folder, "id")) }, func() {
-					ui.TextInput(a.collectionEditName).Style(s.Width(200))
-					ui.Button(a.tr("保存")).OnClick(a.saveCollectionRename)
-					ui.Button(a.tr("取消")).OnClick(a.cancelCollectionRename)
-				})
-				ui.Button(a.tr("新建子目录")).OnClick(func() {
-					a.collectionFolderTarget.Set(node.Collection)
-					a.collectionFolderParent.Set(text(node.Folder, "id"))
-				})
-				ui.Button(a.tr("移动")).OnClick(func() {
-					a.beginCollectionMove(node.Collection, "folder", text(node.Folder, "id"), text(node.Folder, "parentId"))
-				})
-				ui.Button(a.tr("↑")).OnClick(func() { a.reorderCollectionNode(node.Collection, "folder", text(node.Folder, "id"), -1) })
-				ui.Button(a.tr("↓")).OnClick(func() { a.reorderCollectionNode(node.Collection, "folder", text(node.Folder, "id"), 1) })
-				ui.Button(a.tr("删除目录")).OnClick(func() { a.askDeleteCollectionFolder(node.Collection, text(node.Folder, "id"), node.Name) })
-				return
+		}
+		expand(roots())
+	})
+	ui.Tree(roots, func(n collectionTreeNode) string { return n.Collection + "/" + n.ID }, func(n collectionTreeNode) []collectionTreeNode { return n.Children }, func(n collectionTreeNode, r ui.TreeRow) {
+		row := ui.Row().Style(actionRow, s.Gap(4), s.Padding(4, 0))
+		menu := func(m *ui.Menu) { a.savedMenu(m, n) }
+		activate := func() {
+			switch n.Kind {
+			case "collection":
+				a.openCollectionSettings(n.Item)
+			case "folder":
+				r.Toggle()
+			case "request":
+				a.openSavedRequest(n.Collection, n.Request)
 			}
-			ui.Text(text(node.Request, "method")).Style(s.Font("monospace"), s.Width(72))
-			ui.Show(func() bool { return !a.collectionNodeEditing(node.Collection, "request", text(node.Request, "id")) }, func() {
-				ui.Text(node.Name).Style(s.Grow(1), s.MinWidth(0))
-				ui.Button(a.tr("重命名")).OnClick(func() { a.beginCollectionRename(node.Collection, "request", text(node.Request, "id"), node.Name) })
+		}
+		id := text(n.Folder, "id")
+		if n.Kind == "request" {
+			id = text(n.Request, "id")
+		}
+		if n.Kind == "collection" {
+			row.OnDrop(func(src collectionGroupDrag, at ui.Point) {
+				b := row.Bounds()
+				a.reorderCollectionGroups(src.ID, n.Collection, at.Y > b.Y+b.H/2)
 			})
-			ui.Show(func() bool { return a.collectionNodeEditing(node.Collection, "request", text(node.Request, "id")) }, func() {
-				ui.TextInput(a.collectionEditName).Style(s.Width(200))
-				ui.Button(a.tr("保存")).OnClick(a.saveCollectionRename)
-				ui.Button(a.tr("取消")).OnClick(a.cancelCollectionRename)
+		} else {
+			row.OnDrop(func(src collectionDrag, at ui.Point) {
+				b := row.Bounds()
+				if b.H > 0 && src.CollectionID == n.Collection {
+					a.dropCollectionNode(src, n, float64(at.Y-b.Y)/float64(b.H))
+				}
 			})
-			ui.Text(text(node.Request, "url")).Style(s.TextColor(s.Palette.TextMuted), s.Grow(2), s.MinWidth(0))
-			ui.Button(a.tr("打开")).OnClick(func() { a.openSavedRequest(node.Collection, node.Request) })
-			ui.Button(a.tr("移动")).OnClick(func() {
-				a.beginCollectionMove(node.Collection, "request", text(node.Request, "id"), text(node.Request, "folderId"))
-			})
-			ui.Button(a.tr("↑")).OnClick(func() { a.reorderCollectionNode(node.Collection, "request", text(node.Request, "id"), -1) })
-			ui.Button(a.tr("↓")).OnClick(func() { a.reorderCollectionNode(node.Collection, "request", text(node.Request, "id"), 1) })
-			ui.Button(a.tr("删除")).OnClick(func() { a.deleteSavedRequest(node.Collection, text(node.Request, "id")) })
+		}
+		row.ContextMenu(menu).Children(func() {
+			if n.Kind == "collection" {
+				ui.Text("⠿").Drag(collectionGroupDrag{ID: n.Collection})
+			} else {
+				ui.Text("⠿").Drag(collectionDrag{CollectionID: n.Collection, Kind: n.Kind, ID: id})
+			}
+			if n.Kind == "request" {
+				ui.Text(text(n.Request, "method")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
+			}
+			ui.Text(n.Name).Style(itemName).TooltipTruncated().OnClick(activate)
+			ui.Button("…").Style(flatButton, s.Padding(2, 5)).Label(a.tr("操作")).PopoverMenuButton(menu)
 		})
+	}).Expanded(expanded).Style(field, s.Grow(1), s.MinHeight(0))
+}
+
+func (a *app) savedMenu(m *ui.Menu, n collectionTreeNode) {
+	cid := n.Collection
+	if n.Kind == "collection" {
+		c := n.Item
+		if source, ok := c.Raw["openApiSource"].(map[string]any); ok {
+			m.Item(a.tr("同步 OpenAPI")).OnClick(func() { a.runOpenAPI(text(source, "url"), cid) })
+		}
+		m.Item(a.tr("新建文件夹")).OnClick(func() { a.newCollectionFolder(cid, "") })
+		m.Item(a.tr("重命名集合")).OnClick(func() {
+			a.editNamedItem("collections", c)
+			a.prompt(a.tr("重命名"), a.tr("保存"), a.recordName, func() { a.saveNamedItem("collections") })
+		})
+		m.Item(a.tr("导出集合")).OnClick(func() { a.exportCollection(c) })
+		m.Item(a.tr("删除集合")).Danger().OnClick(func() { a.askDelete("collections", cid, c.Name) })
+		return
+	}
+	id, parent := text(n.Folder, "id"), text(n.Folder, "parentId")
+	if n.Kind == "folder" {
+		m.Item(a.tr("新建文件夹")).OnClick(func() { a.newCollectionFolder(cid, id) })
+	} else {
+		id, parent = text(n.Request, "id"), text(n.Request, "folderId")
+		m.Item(a.tr("复制请求")).OnClick(func() {
+			items := slices.Clone(a.collections.Peek())
+			for i, c := range items {
+				if c.ID == cid {
+					copy := maps.Clone(n.Request)
+					copy["id"] = uuid.NewString()
+					copy["name"] = n.Name + " " + a.tr("副本")
+					items[i].Raw = maps.Clone(c.Raw)
+					items[i].Raw["requests"] = append(objects(c.Raw["requests"]), copy)
+					a.persistNamedItems("collections", items)
+					return
+				}
+			}
+		})
+	}
+	m.Item(a.tr("重命名")).OnClick(func() {
+		a.beginCollectionRename(cid, n.Kind, id, n.Name)
+		a.prompt(a.tr("重命名"), a.tr("保存"), a.collectionEditName, a.saveCollectionRename)
+	})
+	m.Item(a.tr("移动")).OnClick(func() { a.beginCollectionMove(cid, n.Kind, id, parent) })
+	m.Item(a.tr("删除")).Danger().OnClick(func() {
+		if n.Kind == "folder" {
+			a.askDeleteCollectionFolder(cid, id, n.Name)
+		} else {
+			a.deleteCollectionID.Set(cid)
+			a.askDelete("request", id, n.Name)
+		}
 	})
 }
 

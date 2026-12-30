@@ -15,31 +15,8 @@ import (
 )
 
 func (a *app) mocksView() {
+	a.mockSaveCycle()
 	a.mockLayout()
-}
-
-func (a *app) askVariantDelete() {
-	a.deleteID.Set(a.variantID.Peek())
-	a.deleteName.Set(a.variantName.Peek())
-	a.deleteKind.Set("响应")
-	a.deleteOpen.Set(true)
-}
-
-func (a *app) variantResponseEditor() {
-	ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-		ui.TextArea(a.variantBody).Placeholder(a.tr("响应正文")).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(160)))
-	})
-}
-
-func (a *app) variantConditionEditor() {
-	ui.ScrollView().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0))).Children(func() {
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(8))).Children(func() {
-			ui.SelectNamed(a.variantBodyFormat, []string{"json", "xml"}, a.option).Label(a.tr("条件正文"))
-			a.matchRows("Query 参数", a.variantQuery)
-			a.matchRows("请求头", a.variantMatches)
-			ui.Dynamic(func() { a.matchRows(strings.ToUpper(a.variantBodyFormat.Get())+" "+a.tr("正文"), a.variantBodyRules) })
-		})
-	})
 }
 
 func (a *app) matchRows(label string, rows *ui.Signal[[]*matchDraft]) {
@@ -51,9 +28,9 @@ func (a *app) matchRows(label string, rows *ui.Signal[[]*matchDraft]) {
 		})
 		ui.For(rows, func(row *matchDraft) string { return row.ID }, func(row *matchDraft) {
 			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
-				ui.TextInput(row.Key).Placeholder(a.tr("字段")).Style(s.Grow(1))
-				ui.SelectNamed(row.Operator, []string{"equals", "not_equals", "contains", "not_contains", "regex", "exists", "not_exists"}, a.option).Label(a.tr("匹配方式")).Style(s.Width(150))
-				ui.TextInput(row.Value).Placeholder(a.tr("值")).Style(s.Grow(1))
+				ui.TextInput(row.Key).Placeholder(a.tr("字段")).Style(flexible)
+				ui.SelectNamed(row.Operator, []string{"equals", "not_equals", "contains", "not_contains", "regex", "exists", "not_exists"}, a.option).Label(a.tr("匹配方式")).Style(s.MinWidth(95), s.Width(115))
+				ui.TextInput(row.Value).Placeholder(a.tr("值")).Style(flexible).Disabled(func() bool { return row.Operator.Get() == "exists" || row.Operator.Get() == "not_exists" })
 				ui.Button(a.tr("删除")).OnClick(func() {
 					rows.Set(slices.DeleteFunc(slices.Clone(rows.Peek()), func(v *matchDraft) bool { return v.ID == row.ID }))
 				})
@@ -66,42 +43,38 @@ func newMatchDraft() *matchDraft {
 	return &matchDraft{ID: uuid.NewString(), Key: ui.NewSignal(""), Operator: ui.NewSignal("equals"), Value: ui.NewSignal("")}
 }
 
-func (a *app) openEndpoint(endpoint mockapi.TreeEndpoint) {
-	a.endpointTreeSelection.Set("endpoint:" + endpoint.ID)
-	a.endpointEditingID.Set("")
-	a.revealEndpointTreeNode("endpoint", endpoint.ID, "")
-	a.variantEndpoint.Set(endpoint.ID)
-	if len(endpoint.Variants) == 0 {
-		a.variantID.Set("")
-		a.createVariant()
-		return
-	}
-	a.selectVariantNode(endpoint.ID, endpoint.Variants[0].ID)
-}
-
+func (a *app) newResponse(id string) { a.variantEndpoint.Set(id); a.createVariant() }
 func (a *app) createVariant() {
-	endpointID := a.variantEndpoint.Peek()
-	if endpointID == "" {
+	id := a.variantEndpoint.Peek()
+	if id == "" {
 		return
 	}
-	input := mockapi.VariantInput{
-		Name: "默认响应", Enabled: true, Status: 200, BodyFormat: "json", ResponseType: "json",
-		ResponseBody: "{\n  \"success\": true,\n  \"message\": \"Mock response\"\n}",
-		Query:        []mockapi.MatchCondition{}, Headers: []mockapi.MatchCondition{}, Body: []mockapi.MatchCondition{},
-		ResponseHeaders: map[string]string{},
+	var folder *string
+	for _, f := range a.folders.Peek() {
+		if a.endpointTreeSelection.Peek() == "folder:"+f.ID && f.ResponseEndpointID != nil && *f.ResponseEndpointID == id {
+			folder = &f.ID
+		}
 	}
-	a.async(http.MethodPost, a.base()+"/endpoints/"+url.PathEscape(endpointID)+"/variants", input, func(result map[string]any, err error) {
-		if err != nil {
-			a.message.Set(err.Error())
-			return
-		}
-		id := ""
-		if variant, ok := result["data"].(map[string]any); ok {
-			id = text(variant, "id")
-		}
-		a.selectVariantNode(endpointID, id)
-		a.refreshEndpoints()
-	})
+	a.variantID.Set("")
+	a.variantDetails.Set(mockapi.Variant{VariantInput: mockapi.VariantInput{FolderID: folder}})
+	a.variantName.Set("默认响应")
+	a.variantStatus.Set("200")
+	a.variantEnabled.Set(true)
+	a.variantType.Set("json")
+	a.variantDelay.Set("0")
+	a.variantBodyFormat.Set("json")
+	a.variantBody.Set("{}")
+	a.variantQuery.Set(nil)
+	a.variantMatches.Set(nil)
+	a.variantBodyRules.Set(nil)
+	a.variantHeaders.Set(nil)
+	a.variantFolder.Set("")
+	if folder != nil {
+		a.variantFolder.Set(*folder)
+	}
+	a.endpointTreeSelection.Set("new-response")
+	a.treeMoveType.Set("")
+	a.startEditor()
 }
 
 func (a *app) loadVariant(endpointID, variantID string) {
@@ -116,12 +89,20 @@ func (a *app) loadVariant(endpointID, variantID string) {
 		if a.variantEndpoint.Peek() != endpointID || a.variantID.Peek() != variantID {
 			return
 		}
-		var variant mockapi.Variant
-		if raw, marshalErr := json.Marshal(result["data"]); marshalErr == nil {
-			if unmarshalErr := json.Unmarshal(raw, &variant); unmarshalErr != nil {
-				a.message.Set(unmarshalErr.Error())
-				return
-			}
+		// VariantInput implements UnmarshalJSON, so decoding the embedded type
+		// directly would discard the surrounding variant and endpoint IDs.
+		variant := mockapi.Variant{ID: variantID, EndpointID: endpointID}
+		raw, err := json.Marshal(result["data"])
+		if err == nil {
+			err = json.Unmarshal(raw, &variant.VariantInput)
+		}
+		if err != nil {
+			a.message.Set(err.Error())
+			return
+		}
+		a.variantFolder.Set("")
+		if variant.FolderID != nil {
+			a.variantFolder.Set(*variant.FolderID)
 		}
 		a.variantDetails.Set(variant)
 		a.variantID.Set(variant.ID)
@@ -143,13 +124,17 @@ func (a *app) loadVariant(endpointID, variantID string) {
 			headerPairs = append(headerPairs, pair)
 		}
 		a.variantHeaders.Set(headerPairs)
+		a.startEditor()
 		a.message.Set(a.tr(""))
 	})
 }
 
 func (a *app) saveVariant() {
+	if a.editor == nil || a.editor.pending {
+		return
+	}
 	variant := a.variantDetails.Peek()
-	if variant.ID != a.variantID.Peek() || variant.ID == "" || a.variantEndpoint.Peek() == "" {
+	if variant.ID != a.variantID.Peek() || a.variantEndpoint.Peek() == "" {
 		a.message.Set(a.tr("请先选择一个响应"))
 		return
 	}
@@ -159,6 +144,10 @@ func (a *app) saveVariant() {
 		return
 	}
 	input := variant.VariantInput
+	input.FolderID = nil
+	if folder := a.variantFolder.Peek(); folder != "" {
+		input.FolderID = &folder
+	}
 	input.Name = strings.TrimSpace(a.variantName.Peek())
 	input.Status = status
 	input.ResponseBody = a.variantBody.Peek()
@@ -179,7 +168,34 @@ func (a *app) saveVariant() {
 			input.ResponseHeaders[header.Key.Peek()] = header.Value.Peek()
 		}
 	}
-	a.async(http.MethodPut, a.base()+"/endpoints/"+url.PathEscape(a.variantEndpoint.Peek())+"/variants/"+url.PathEscape(variant.ID), input, func(_ map[string]any, err error) {
+	id := a.variantEndpoint.Peek()
+	method, path := http.MethodPost, a.base()+"/endpoints/"+url.PathEscape(id)+"/variants"
+	if variant.ID != "" {
+		method = http.MethodPut
+		path += "/" + url.PathEscape(variant.ID)
+	}
+	session, snapshot := a.editor, a.editorSnapshot()
+	session.pending = true
+	a.async(method, path, input, func(result map[string]any, err error) {
+		session.pending = false
+		if err == nil {
+			session.baseline = snapshot
+		}
+		if session != a.editor {
+			a.refreshEndpoints()
+			return
+		}
+		if err == nil && variant.ID == "" && a.endpointTreeSelection.Peek() == "new-response" && a.variantEndpoint.Peek() == id {
+			savedID := textObject(result, "data", "id")
+			if savedID != "" {
+				variant.ID = savedID
+				variant.VariantInput = input
+				a.variantDetails.Set(variant)
+				a.variantID.Set(savedID)
+				a.endpointTreeSelection.Set("variant:" + savedID)
+				a.revealEndpointTreeNode("variant", savedID, id)
+			}
+		}
 		a.message.Set(errText(err, a.tr("响应已保存")))
 		a.refreshEndpoints()
 	})

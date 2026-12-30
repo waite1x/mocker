@@ -15,24 +15,18 @@ const clientHistoryPageSize = 20
 
 func (a *app) clientHistoryView() {
 	ui.Column().Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Gap(8))).Children(func() {
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.Text(a.tr("发送历史")).Style(s.FontWeight(s.Medium))
-			ui.Spacer()
-			ui.Button(a.tr("刷新")).OnClick(a.refreshProjectData)
-			ui.Button(a.tr("清空")).Disabled(func() bool { return len(a.clientHistory.Get()) == 0 }).OnClick(func() { a.historyClearOpen.Set(true) })
-		})
-		ui.TextInput(a.historyQuery).Placeholder(a.tr("搜索名称、URL、方法或状态")).Style(s.Of(s.Width(s.Fill), s.MinWidth(180))).OnChange(func() { a.historyPage.Set(1) })
-		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-			ui.SelectNamed(a.historyMethod, a.historyMethods, a.option).Label(a.tr("方法")).Style(s.Grow(1), s.MinWidth(120)).OnChange(func() { a.historyPage.Set(1) })
+		ui.SearchField(a.historyQuery).Placeholder(a.tr("搜索名称、URL、方法或状态")).Style(s.Of(s.Width(s.Fill), s.MinWidth(180))).OnChange(func() { a.historyPage.Set(1) })
+		ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(4), s.Align(s.Center), s.Wrap(true))).Children(func() {
+			ui.SelectNamed(a.historyMethod, a.historyMethods, a.option).Label(a.tr("方法")).Style(s.Grow(1), s.MinWidth(66)).OnChange(func() { a.historyPage.Set(1) })
 			ui.SelectNamed(a.historyStatus, func() []string { return []string{"all", "2xx", "3xx", "4xx", "5xx"} }, func(value string) string {
 				if value == "all" {
 					return a.tr("全部状态")
 				}
 				return value
-			}).Label(a.tr("状态")).Style(s.Grow(1), s.MinWidth(100)).OnChange(func() { a.historyPage.Set(1) })
-			ui.SelectNamed(a.historyPeriod, func() []string { return []string{"all", "hour", "today", "week", "month"} }, a.option).Label(a.tr("时间")).Style(s.Grow(1), s.MinWidth(120)).OnChange(func() { a.historyPage.Set(1) })
-			ui.Button(a.tr("重置")).Disabled(func() bool {
-				return a.historyQuery.Peek() == "" && a.historyMethod.Peek() == "all" && a.historyStatus.Peek() == "all" && a.historyPeriod.Peek() == "all"
+			}).Label(a.tr("状态")).Style(s.Grow(1), s.MinWidth(66)).OnChange(func() { a.historyPage.Set(1) })
+			ui.SelectNamed(a.historyPeriod, func() []string { return []string{"all", "hour", "today", "week", "month"} }, a.option).Label(a.tr("时间")).Style(s.Grow(1), s.MinWidth(66)).OnChange(func() { a.historyPage.Set(1) })
+			ui.Button("↺").Label(a.tr("重置")).Disabled(func() bool {
+				return a.historyQuery.Get() == "" && a.historyMethod.Get() == "all" && a.historyStatus.Get() == "all" && a.historyPeriod.Get() == "all"
 			}).OnClick(func() {
 				a.historyQuery.Set("")
 				a.historyMethod.Set("all")
@@ -58,14 +52,16 @@ func (a *app) clientHistoryView() {
 						if len(all) == 0 {
 							message = "尚无发送历史"
 						}
-						ui.Text(message).Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
+						ui.Text(a.tr(message)).Style(s.TextColor(s.Palette.TextMuted), s.Padding(8))
 					}
 				})
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
-					ui.Button(a.tr("上一页")).Disabled(page <= 1).OnClick(func() { a.historyPage.Set(max(1, page-1)) })
-					ui.Text(fmt.Sprintf(a.tr("%d / %d · %d 条"), page, pages, len(filtered))).Style(s.TextColor(s.Palette.TextMuted))
-					ui.Button(a.tr("下一页")).Disabled(page >= pages).OnClick(func() { a.historyPage.Set(min(pages, page+1)) })
-				})
+				if pages > 1 {
+					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Align(s.Center), s.Justify(s.Center))).Children(func() {
+						ui.Button(a.tr("上一页")).Disabled(page <= 1).OnClick(func() { a.historyPage.Set(max(1, page-1)) })
+						ui.Text(fmt.Sprintf(a.tr("%d / %d · %d 条"), page, pages, len(filtered))).Style(s.TextColor(s.Palette.TextMuted))
+						ui.Button(a.tr("下一页")).Disabled(page >= pages).OnClick(func() { a.historyPage.Set(min(pages, page+1)) })
+					})
+				}
 			})
 		})
 		ui.AlertDialog(a.historyClearOpen,
@@ -175,11 +171,14 @@ func (a *app) clientHistoryRow(entry map[string]any) {
 	if status >= 400 {
 		statusColor = s.Palette.Danger
 	}
-	ui.Button(func() string {
-		return method + "   " + name + "   " + statusLabel + "   " + created + "\n" + text(request, "url")
-	}).
-		Label(a.tr(method + " " + name + " " + statusLabel)).
-		Style(s.Of(s.Width(s.Fill), s.TextAlign(s.Start), s.Padding(8, 10), s.BorderColor(statusColor))).
-		OnClick(func() { a.openHistoryRequest(entry) })
+	ui.Column().Style(field, s.Gap(4), s.Padding(8), s.Hover(s.Background(s.Palette.SurfaceHover))).OnClick(func() { a.openHistoryRequest(entry) }).Children(func() {
+		ui.Row().Style(actionRow).Children(func() {
+			ui.Text(method).Style(s.TextColor(s.Palette.Accent))
+			ui.Text(name).Style(itemName)
+			ui.Text(statusLabel).Style(s.TextColor(statusColor))
+		})
+		ui.Text(text(request, "url")).Style(field, s.SingleLine(true)).TooltipTruncated()
+		ui.Text(created).Style(s.FontSize(12), s.TextColor(s.Palette.TextMuted))
+	})
 	ui.Divider()
 }
