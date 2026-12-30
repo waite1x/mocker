@@ -26,16 +26,22 @@ func (a *app) matchRows(label string, rows *ui.Signal[[]*matchDraft]) {
 			ui.Spacer()
 			ui.Button(a.tr("添加条件")).OnClick(func() { rows.Set(append(slices.Clone(rows.Peek()), newMatchDraft())) })
 		})
-		ui.For(rows, func(row *matchDraft) string { return row.ID }, func(row *matchDraft) {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(6), s.Align(s.Center))).Children(func() {
-				ui.TextInput(row.Key).Placeholder(a.tr("字段")).Style(flexible)
-				ui.SelectNamed(row.Operator, []string{"equals", "not_equals", "contains", "not_contains", "regex", "exists", "not_exists"}, a.option).Label(a.tr("匹配方式")).Style(s.MinWidth(95), s.Width(115))
-				ui.TextInput(row.Value).Placeholder(a.tr("值")).Style(flexible).Disabled(func() bool { return row.Operator.Get() == "exists" || row.Operator.Get() == "not_exists" })
+		ui.Table(rows, func(row *matchDraft) string { return row.ID }, []ui.TableColumn{
+			{Title: a.tr("字段")}, {Title: a.tr("匹配方式"), Width: 160}, {Title: a.tr("值")}, {Title: a.tr("操作"), Width: 74, Fixed: true},
+		}, func(row *matchDraft, col int) {
+			switch col {
+			case 0:
+				ui.TextInput(row.Key).Placeholder(a.tr("字段")).Style(tableControl)
+			case 1:
+				ui.SelectNamed(row.Operator, []string{"equals", "not_equals", "contains", "not_contains", "regex", "exists", "not_exists"}, a.option).Label(a.tr("匹配方式")).Style(tableControl)
+			case 2:
+				ui.TextInput(row.Value).Placeholder(a.tr("值")).Disabled(func() bool { return row.Operator.Get() == "exists" || row.Operator.Get() == "not_exists" }).Style(tableControl)
+			case 3:
 				ui.Button(a.tr("删除")).OnClick(func() {
 					rows.Set(slices.DeleteFunc(slices.Clone(rows.Peek()), func(v *matchDraft) bool { return v.ID == row.ID }))
 				})
-			})
-		})
+			}
+		}).RowHeight(editableTableRowHeight).Style(s.Width(s.Fill), tableContentHeight(func() int { return len(rows.Get()) }))
 	})
 }
 
@@ -72,7 +78,7 @@ func (a *app) createVariant() {
 	if folder != nil {
 		a.variantFolder.Set(*folder)
 	}
-	a.endpointTreeSelection.Set("new-response")
+	a.setMockSelection("new-response")
 	a.treeMoveType.Set("")
 	a.startEditor()
 }
@@ -81,14 +87,7 @@ func (a *app) loadVariant(endpointID, variantID string) {
 	if endpointID == "" || variantID == "" {
 		return
 	}
-	a.async(http.MethodGet, a.base()+"/endpoints/"+url.PathEscape(endpointID)+"/variants/"+url.PathEscape(variantID), nil, func(result map[string]any, err error) {
-		if err != nil {
-			a.message.Set(err.Error())
-			return
-		}
-		if a.variantEndpoint.Peek() != endpointID || a.variantID.Peek() != variantID {
-			return
-		}
+	a.fetchMockDetail("variant:"+variantID, a.base()+"/endpoints/"+url.PathEscape(endpointID)+"/variants/"+url.PathEscape(variantID), func(result map[string]any) error {
 		// VariantInput implements UnmarshalJSON, so decoding the embedded type
 		// directly would discard the surrounding variant and endpoint IDs.
 		variant := mockapi.Variant{ID: variantID, EndpointID: endpointID}
@@ -97,9 +96,11 @@ func (a *app) loadVariant(endpointID, variantID string) {
 			err = json.Unmarshal(raw, &variant.VariantInput)
 		}
 		if err != nil {
-			a.message.Set(err.Error())
-			return
+			return err
 		}
+		a.endpointEditingID.Set("")
+		a.variantEndpoint.Set(endpointID)
+		a.setVariantParent(endpointID, variantID)
 		a.variantFolder.Set("")
 		if variant.FolderID != nil {
 			a.variantFolder.Set(*variant.FolderID)
@@ -125,7 +126,7 @@ func (a *app) loadVariant(endpointID, variantID string) {
 		}
 		a.variantHeaders.Set(headerPairs)
 		a.startEditor()
-		a.message.Set(a.tr(""))
+		return nil
 	})
 }
 
@@ -192,7 +193,7 @@ func (a *app) saveVariant() {
 				variant.VariantInput = input
 				a.variantDetails.Set(variant)
 				a.variantID.Set(savedID)
-				a.endpointTreeSelection.Set("variant:" + savedID)
+				a.setMockSelection("variant:" + savedID)
 				a.revealEndpointTreeNode("variant", savedID, id)
 			}
 		}

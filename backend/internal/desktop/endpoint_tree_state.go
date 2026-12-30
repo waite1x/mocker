@@ -11,7 +11,7 @@ func (a *app) syncEndpointTreeExpansion(projectID string, tree mockapi.Managemen
 		a.endpointTreeExpanded.Clear()
 		a.endpointTreeKnown = nil
 		a.endpointTreeProject = projectID
-		a.endpointTreeSelection.Set("")
+		a.setMockSelection("")
 	}
 	current := make(map[string]bool, len(tree.Folders)+len(tree.Endpoints))
 	for _, folder := range tree.Folders {
@@ -38,11 +38,49 @@ func (a *app) syncEndpointTreeExpansion(projectID string, tree mockapi.Managemen
 	a.endpointTreeKnown = current
 }
 
+// The cursor follows the tree immediately. The editor keeps its own key
+// until the requested detail is ready, including across rapid A/B/A clicks.
+func (a *app) setMockSelection(key string) {
+	a.detailSequence++
+	a.pendingDetail = ""
+	a.endpointCursor.Set(key)
+	a.endpointTreeSelection.Set(key)
+}
+
+func (a *app) fetchMockDetail(key, path string, apply func(map[string]any) error) {
+	if a.pendingDetail == key {
+		return
+	}
+	a.detailSequence++
+	seq := a.detailSequence
+	a.pendingDetail = key
+	a.endpointCursor.Set(key)
+	a.async("GET", path, nil, func(result map[string]any, err error) {
+		if seq != a.detailSequence {
+			return
+		}
+		if err == nil {
+			err = apply(result)
+		}
+		if err != nil {
+			a.setMockSelection(a.endpointTreeSelection.Peek())
+			a.message.Set(err.Error())
+			return
+		}
+		a.setMockSelection(key)
+	})
+}
+
 func (a *app) openEndpointTreeNode(node endpointTreeNode) {
 	a.treeMoveType.Set("")
-	a.endpointTreeSelection.Set(node.ID)
+	if node.ID == a.endpointTreeSelection.Peek() && a.editor != nil && (node.Kind == "endpoint" && a.endpointEditingID.Peek() == node.Endpoint.ID && a.variantEndpoint.Peek() == "" || node.Kind == "variant" && a.variantDetails.Peek().ID == node.Variant.ID) {
+		a.setMockSelection(node.ID)
+		return
+	}
 	switch node.Kind {
 	case "folder":
+		a.setMockSelection(node.ID)
+		a.editor = nil
 		a.endpointEditingID.Set("")
 		a.variantEndpoint.Set("")
 		a.folderParent.Set("folder:" + node.Folder.ID)
@@ -54,7 +92,6 @@ func (a *app) openEndpointTreeNode(node endpointTreeNode) {
 		}
 		a.revealEndpointTreeNode("folder", node.Folder.ID, "")
 	case "endpoint":
-		a.folderParent.Set("endpoint:" + node.Endpoint.ID)
 		a.editEndpoint(*node.Endpoint)
 	case "variant":
 		a.selectVariantNode(node.VariantEndpointID(), node.Variant.ID)
@@ -187,7 +224,7 @@ func (a *app) selectionAfterTreeDelete(kind, id string) {
 	if !selectedInside {
 		return
 	}
-	a.endpointTreeSelection.Set(parentSelection)
+	a.setMockSelection(parentSelection)
 	a.endpointEditingID.Set("")
 	a.variantEndpoint.Set("")
 	a.variantID.Set("")

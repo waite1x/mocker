@@ -26,7 +26,7 @@ func (a *app) createEndpointFolder() {
 		a.message.Set(errText(err, a.tr("文件夹已创建")))
 		if err == nil {
 			if id := textObject(result, "data", "id"); id != "" {
-				a.endpointTreeSelection.Set("folder:" + id)
+				a.setMockSelection("folder:" + id)
 				a.folderParent.Set("folder:" + id)
 			}
 			if parentType == "folder" {
@@ -80,7 +80,7 @@ func (a *app) createEndpoint() {
 				endpointID = textObject(result, "data", "id")
 				if endpointID != "" {
 					a.endpointEditingID.Set(endpointID)
-					a.endpointTreeSelection.Set("endpoint:" + endpointID)
+					a.setMockSelection("endpoint:" + endpointID)
 					a.folderParent.Set("endpoint:" + endpointID)
 				}
 			}
@@ -93,20 +93,10 @@ func (a *app) createEndpoint() {
 }
 
 func (a *app) editEndpoint(endpoint mockapi.TreeEndpoint) {
-	a.editor = nil
-	a.endpointEditingID.Set("")
-	a.endpointTreeSelection.Set("endpoint:" + endpoint.ID)
-	a.folderParent.Set("endpoint:" + endpoint.ID)
-	a.variantEndpoint.Set("")
 	a.revealEndpointTreeNode("endpoint", endpoint.ID, "")
-	a.async(http.MethodGet, a.base()+"/endpoints/"+url.PathEscape(endpoint.ID), nil, func(result map[string]any, err error) {
-		if err != nil {
-			a.message.Set(err.Error())
-			return
-		}
-		if a.endpointTreeSelection.Peek() != "endpoint:"+endpoint.ID {
-			return
-		}
+	a.fetchMockDetail("endpoint:"+endpoint.ID, a.base()+"/endpoints/"+url.PathEscape(endpoint.ID), func(result map[string]any) error {
+		a.folderParent.Set("endpoint:" + endpoint.ID)
+		a.variantEndpoint.Set("")
 		item, _ := result["data"].(map[string]any)
 		a.endpointName.Set(text(item, "name"))
 		a.endpointPath.Set(text(item, "path"))
@@ -116,6 +106,7 @@ func (a *app) editEndpoint(endpoint mockapi.TreeEndpoint) {
 		a.endpointFolder.Set(text(item, "folderId"))
 		a.startEditor()
 		a.endpointEditingID.Set(endpoint.ID)
+		return nil
 	})
 }
 
@@ -150,9 +141,6 @@ func (a *app) duplicateEndpoint(endpoint mockapi.TreeEndpoint) {
 		a.message.Set(errText(err, a.tr("接口已复制")))
 		if err == nil {
 			if id := textObject(result, "data", "id"); id != "" {
-				a.endpointTreeSelection.Set("endpoint:" + id)
-				a.variantEndpoint.Set("")
-				a.endpointEditingID.Set("")
 				a.editEndpoint(mockapi.TreeEndpoint{ID: id})
 			}
 			if endpoint.FolderID != nil {

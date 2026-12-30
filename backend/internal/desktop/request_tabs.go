@@ -28,12 +28,18 @@ func (a *app) requestTabsView() {
 			bar.List.OnChange(func() {
 				rows, index := a.tabs.Peek(), a.requestTabIndex.Peek()
 				if index >= 0 && index < len(rows) {
-					a.settingsCollection.Set("")
-					a.activeTab.Set(rows[index])
+					a.selectRequestTab(rows[index])
 				}
 			}).Style(s.Of(flexible, s.Gap(4), s.Align(s.Center), s.Overflow(s.Scroll))).Children(func() {
 				ui.For(a.tabs, func(d *requestDraft) string { return d.ID }, func(d *requestDraft) {
 					label := func() string {
+						if d.CollectionSettingsID != "" {
+							for _, collection := range a.collections.Get() {
+								if collection.ID == d.CollectionSettingsID {
+									return collection.Name
+								}
+							}
+						}
 						label := strings.TrimSpace(d.Name.Get())
 						if label == "" {
 							return a.tr("新请求")
@@ -52,12 +58,12 @@ func (a *app) requestTabsView() {
 		})
 		ui.Divider()
 		ui.Dynamic(func() {
-			if a.settingsCollection.Get() != "" {
-				a.collectionSettingsPanel()
-				return
-			}
 			d := a.activeTab.Get()
 			if d != nil {
+				if d.CollectionSettingsID != "" {
+					a.collectionSettingsPanel()
+					return
+				}
 				a.requestEditor(d)
 			} else {
 				ui.PrimaryButton(a.tr("新建请求")).OnClick(a.addRequestTab)
@@ -72,10 +78,20 @@ func (a *app) selectRequestTab(d *requestDraft) {
 	}
 	for index, item := range a.tabs.Peek() {
 		if item.ID == d.ID {
-			a.settingsCollection.Set("")
+			collectionKey := ""
+			if item.CollectionSettingsID != "" {
+				a.loadCollectionSettings(item.CollectionSettingsID)
+				collectionKey = item.CollectionSettingsID + "/collection:" + item.CollectionSettingsID
+			} else {
+				a.settingsCollection.Set("")
+			}
 			a.clientDrawer.Set(false)
 			a.requestTabIndex.Set(index)
 			a.activeTab.Set(item)
+			if item.CollectionSettingsID == "" && item.SavedID != "" {
+				collectionKey = item.CollectionID.Peek() + "/request:" + item.SavedID
+			}
+			a.collectionTreeSelection.Set(collectionKey)
 			return
 		}
 	}
@@ -116,6 +132,8 @@ func (a *app) closeRequestTabs(d *requestDraft, mode string) {
 	if len(kept) == 0 {
 		a.tabs.Set(kept)
 		a.activeTab.Set(nil)
+		a.settingsCollection.Set("")
+		a.collectionTreeSelection.Set("")
 		a.requestTabIndex.Set(0)
 		return
 	}
@@ -127,4 +145,32 @@ func (a *app) closeRequestTabs(d *requestDraft, mode string) {
 	}
 	a.tabs.Set(kept)
 	a.selectRequestTab(active)
+}
+
+func (a *app) removeCollectionSettingsTabs(collectionID string) {
+	rows := a.tabs.Peek()
+	active := a.activeTab.Peek()
+	activeIndex := slices.Index(rows, active)
+	kept := make([]*requestDraft, 0, len(rows))
+	for _, row := range rows {
+		if row.CollectionSettingsID != collectionID {
+			kept = append(kept, row)
+		}
+	}
+	if len(kept) == len(rows) {
+		return
+	}
+	a.tabs.Set(kept)
+	if slices.Contains(kept, active) {
+		a.selectRequestTab(active)
+		return
+	}
+	if len(kept) == 0 {
+		a.activeTab.Set(nil)
+		a.requestTabIndex.Set(0)
+		a.settingsCollection.Set("")
+		a.collectionTreeSelection.Set("")
+		return
+	}
+	a.selectRequestTab(kept[min(max(activeIndex, 0), len(kept)-1)])
 }

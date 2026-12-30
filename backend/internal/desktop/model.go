@@ -31,42 +31,43 @@ type requestPair struct {
 }
 
 type requestDraft struct {
-	PathParams        *ui.Signal[[]*requestPair]
-	Description       *ui.Signal[string]
-	ID                string
-	Name              *ui.Signal[string]
-	Method            *ui.Signal[string]
-	URL               *ui.Signal[string]
-	Body              *ui.Signal[string]
-	BodyMode          *ui.Signal[string]
-	BodyFileName      *ui.Signal[string]
-	BodyType          *ui.Signal[string]
-	BodyBase64        *ui.Signal[string]
-	FormData          *ui.Signal[[]*requestPair]
-	Section           *ui.Signal[int]
-	Headers           *ui.Signal[[]*requestPair]
-	Params            *ui.Signal[[]*requestPair]
-	AuthType          *ui.Signal[string]
-	AuthValue         *ui.Signal[string]
-	AuthPassword      *ui.Signal[string]
-	APIKeyName        *ui.Signal[string]
-	APIKeyValue       *ui.Signal[string]
-	APIKeyPlace       *ui.Signal[string]
-	CollectionID      *ui.Signal[string]
-	SavedID           string
-	ResponseBody      *ui.Signal[string]
-	ResponseDisplay   *ui.Signal[string]
-	ResponseRaw       *ui.Signal[bool]
-	ResponseInfo      *ui.Signal[string]
-	ResponseHeaders   *ui.Signal[[]*requestPair]
-	ResponseFinalURL  *ui.Signal[string]
-	ResponseSize      *ui.Signal[int64]
-	ResponseDuration  *ui.Signal[int64]
-	ResponseTruncated *ui.Signal[bool]
-	ResponseSection   *ui.Signal[int]
-	Sending           *ui.Signal[bool]
-	SplitSize         *ui.Signal[float32]
-	SendSeq           uint64
+	PathParams           *ui.Signal[[]*requestPair]
+	Description          *ui.Signal[string]
+	ID                   string
+	Name                 *ui.Signal[string]
+	Method               *ui.Signal[string]
+	URL                  *ui.Signal[string]
+	Body                 *ui.Signal[string]
+	BodyMode             *ui.Signal[string]
+	BodyFileName         *ui.Signal[string]
+	BodyType             *ui.Signal[string]
+	BodyBase64           *ui.Signal[string]
+	FormData             *ui.Signal[[]*requestPair]
+	Section              *ui.Signal[int]
+	Headers              *ui.Signal[[]*requestPair]
+	Params               *ui.Signal[[]*requestPair]
+	AuthType             *ui.Signal[string]
+	AuthValue            *ui.Signal[string]
+	AuthPassword         *ui.Signal[string]
+	APIKeyName           *ui.Signal[string]
+	APIKeyValue          *ui.Signal[string]
+	APIKeyPlace          *ui.Signal[string]
+	CollectionID         *ui.Signal[string]
+	CollectionSettingsID string
+	SavedID              string
+	ResponseBody         *ui.Signal[string]
+	ResponseDisplay      *ui.Signal[string]
+	ResponseRaw          *ui.Signal[bool]
+	ResponseInfo         *ui.Signal[string]
+	ResponseHeaders      *ui.Signal[[]*requestPair]
+	ResponseFinalURL     *ui.Signal[string]
+	ResponseSize         *ui.Signal[int64]
+	ResponseDuration     *ui.Signal[int64]
+	ResponseTruncated    *ui.Signal[bool]
+	ResponseSection      *ui.Signal[int]
+	Sending              *ui.Signal[bool]
+	SplitSize            *ui.Signal[float32]
+	SendSeq              uint64
 }
 
 type matchDraft struct {
@@ -74,6 +75,13 @@ type matchDraft struct {
 	Key      *ui.Signal[string]
 	Operator *ui.Signal[string]
 	Value    *ui.Signal[string]
+}
+
+type serverEntry struct {
+	ID      string
+	Name    *ui.Signal[string]
+	Address *ui.Signal[string]
+	Builtin bool
 }
 
 type app struct {
@@ -88,10 +96,12 @@ type app struct {
 	promptSubmit             func()
 	clientSidebar            *ui.Signal[float32]
 	collectionQuery          *ui.Signal[string]
+	collectionTreeSelection  *ui.Signal[string]
 	clientDrawer             *ui.Signal[bool]
 	logSequence              uint64
 
 	server                     string
+	serverCurrent              *ui.Signal[string]
 	page                       *ui.Signal[string]
 	selected                   *ui.Signal[string]
 	projects                   *ui.Signal[[]project]
@@ -119,6 +129,9 @@ type app struct {
 	endpointFilterMethod       *ui.Signal[string]
 	endpointFilterStatus       *ui.Signal[string]
 	endpointTreeSelection      *ui.Signal[string]
+	endpointCursor             *ui.Signal[string]
+	detailSequence             uint64
+	pendingDetail              string
 	endpointTreeExpanded       *ui.Set[string]
 	endpointTreeKnown          map[string]bool
 	endpointTreeProject        string
@@ -157,6 +170,7 @@ type app struct {
 	historyPage                *ui.Signal[int]
 	serverDraft                *ui.Signal[string]
 	knownServers               *ui.Signal[[]string]
+	serverEntries              *ui.Signal[[]*serverEntry]
 	locale                     *ui.Signal[string]
 	theme                      *ui.Signal[string]
 	accent                     *ui.Signal[string]

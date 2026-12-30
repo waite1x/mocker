@@ -49,7 +49,13 @@ func (a *app) historyView() {
 					return
 				}
 				ui.Table(a.logs, func(row map[string]any) string { return text(row, "id") }, []ui.TableColumn{
-					{Title: a.tr("方法"), Width: 68}, {Title: a.tr("请求路径"), MinWidth: 100}, {Title: a.tr("匹配规则"), Width: 84}, {Title: a.tr("状态"), Width: 58}, {Title: a.tr("耗时"), Width: 59}, {Title: a.tr("请求时间"), Width: 163}, {Width: 44},
+					{Title: a.tr("方法"), Width: 72, MinWidth: 68, MaxWidth: 92},
+					{Title: a.tr("请求路径"), Width: 300, MinWidth: 200, MaxWidth: 420},
+					{Title: a.tr("匹配规则"), Width: 190, MinWidth: 120, MaxWidth: 280},
+					{Title: a.tr("状态"), Width: 72, MinWidth: 60, MaxWidth: 90},
+					{Title: a.tr("耗时"), Width: 84, MinWidth: 70, MaxWidth: 110},
+					{Title: a.tr("请求时间"), Width: 190, MinWidth: 160, MaxWidth: 240},
+					{Width: 48, Fixed: true},
 				}, func(row map[string]any, col int) {
 					open := func() { a.loadLogDetail(text(row, "id")) }
 					switch col {

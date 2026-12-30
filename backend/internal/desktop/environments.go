@@ -62,15 +62,21 @@ func (a *app) environmentsView() {
 			ui.Button(a.tr("导入环境")).Style(flatButton).OnClick(a.importEnvironment)
 		})
 		ui.Column().Style(panel, flexible, s.Height(s.Fill)).Children(func() {
-			ui.Dynamic(func() {
+			type environmentHeader struct{ id, name string }
+			ui.DynamicOn(func() environmentHeader {
 				id := a.activeEnvironment.Get()
 				for _, v := range a.environments.Get() {
 					if v.ID == id {
-						a.environmentDetails(v)
-						return
+						return environmentHeader{id, v.Name}
 					}
 				}
-				emptyHint(a.tr("选择环境"))
+				return environmentHeader{}
+			}, func(header environmentHeader) {
+				if header.id == "" {
+					emptyHint(a.tr("选择环境"))
+					return
+				}
+				a.environmentDetails(namedItem{ID: header.id, Name: header.name})
 			})
 		})
 	})
@@ -104,24 +110,22 @@ func (a *app) environmentDetails(v namedItem) {
 		ui.Button(a.tr("添加变量")).OnClick(a.addVariable)
 	})
 	ui.ScrollView().Style(field, s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Dynamic(func() {
-			for _, variable := range a.variables.Get() {
-				id := text(variable, "id")
-				key := ui.NewSignal(text(variable, "key"))
-				value := ui.NewSignal(text(variable, "value"))
-				enabled := ui.NewSignal(boolean(variable["enabled"]))
-				persist := func() {
-					if a.activeEnvironment.Peek() == v.ID && (key.Peek() != text(variable, "key") || value.Peek() != text(variable, "value") || enabled.Peek() != boolean(variable["enabled"])) {
-						a.saveVariable(id, key.Peek(), value.Peek(), enabled.Peek())
-					}
+		ui.For(a.variables, func(variable map[string]any) string { return text(variable, "id") }, func(variable map[string]any) {
+			id := text(variable, "id")
+			key := ui.NewSignal(text(variable, "key"))
+			value := ui.NewSignal(text(variable, "value"))
+			enabled := ui.NewSignal(boolean(variable["enabled"]))
+			persist := func() {
+				if a.activeEnvironment.Peek() == v.ID && (key.Peek() != text(variable, "key") || value.Peek() != text(variable, "value") || enabled.Peek() != boolean(variable["enabled"])) {
+					a.saveVariable(id, key.Peek(), value.Peek(), enabled.Peek())
 				}
-				ui.Row().Style(actionRow, s.Padding(5, 0)).OnFocusLeave(persist).Children(func() {
-					ui.Checkbox(enabled, "").Label(a.tr("启用")).OnChange(persist)
-					ui.TextInput(key).Placeholder(a.tr("变量名")).OnSubmit(persist).Style(flexible)
-					ui.TextInput(value).Placeholder(a.tr("变量值")).OnSubmit(persist).Style(flexible)
-					ui.Button("×").Label(a.tr("删除")).OnClick(func() { a.deleteVariable(id) })
-				})
 			}
+			ui.Row().Style(actionRow, s.Padding(5, 0)).OnFocusLeave(persist).Children(func() {
+				ui.Checkbox(enabled, "").Label(a.tr("启用")).OnChange(persist)
+				ui.TextInput(key).Placeholder(a.tr("变量名")).OnSubmit(persist).Style(flexible)
+				ui.TextInput(value).Placeholder(a.tr("变量值")).OnSubmit(persist).Style(flexible)
+				ui.Button("×").Label(a.tr("删除")).OnClick(func() { a.deleteVariable(id) })
+			})
 		})
 	})
 }

@@ -26,6 +26,84 @@ func TestWorkspaceViews(t *testing.T) {
 	}
 }
 
+func TestSettingsLayoutAndAddingServerRow(t *testing.T) {
+	for _, width := range []float32{640, 1240} {
+		a := newApp("")
+		a.locale.Set("zh-CN")
+		a.localServer = "http://127.0.0.1:8765"
+		a.page.Set("settings")
+		v := ui.NewTester(a.view, width, 820)
+		v.Frame()
+
+		display, okDisplay := v.Find("显示模式")
+		accent, okAccent := v.Find("主题色")
+		language, okLanguage := v.Find("语言")
+		system, okSystem := v.Find("跟随系统")
+		accentValue, okAccentValue := v.Find("#228be6")
+		languageValue, okLanguageValue := v.Find("简体中文")
+		if !okDisplay || !okAccent || !okLanguage || accent.Y-display.Y < 24 || language.Y-accent.Y < 24 {
+			t.Errorf("width %v: each appearance setting should occupy its own row: %v %v %v", width, display, accent, language)
+		}
+		if !okSystem || !okAccentValue || !okLanguageValue || system.Y+12 < display.Y || display.Y+12 < system.Y || accentValue.Y+12 < accent.Y || accent.Y+12 < accentValue.Y || languageValue.Y+12 < language.Y || language.Y+12 < languageValue.Y {
+			t.Errorf("width %v: setting controls are not aligned with their labels: %v %v %v", width, system, accentValue, languageValue)
+		}
+		if width == 1240 {
+			if v.HasExactText("删除") {
+				t.Fatal("server table unexpectedly has a remote row before adding one")
+			}
+			if err := v.Click("添加服务器"); err != nil {
+				t.Fatal(err)
+			}
+			v.Frame()
+			if !v.HasExactText("删除") {
+				t.Fatal("new server row and its edit controls were not rendered")
+			}
+		}
+		v.Close()
+	}
+}
+
+func TestCollectionSettingsOpenInRequestTab(t *testing.T) {
+	a := newApp("")
+	a.locale.Set("zh-CN")
+	collection := makeNamedItem("订单集合", "collections")
+	a.page.Set("client")
+	v := ui.NewTester(a.view, 1240, 820)
+	defer v.Close()
+	v.Frame()
+	a.collections.Set([]namedItem{collection})
+	v.Frame()
+	requestTab := a.activeTab.Peek()
+
+	if err := v.Click(collection.Name); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if len(a.tabs.Peek()) != 2 || a.activeTab.Peek().CollectionSettingsID != collection.ID || a.settingsCollection.Peek() != collection.ID {
+		t.Fatal("selecting a collection did not open its settings in a new tab")
+	}
+	if !v.HasText("默认请求头") {
+		t.Fatal("collection settings content was not displayed")
+	}
+	if v.HasText("集合配置") {
+		t.Fatal("collection settings tab should use only the collection name")
+	}
+	if err := v.Click("新请求"); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if a.activeTab.Peek() != requestTab || a.settingsCollection.Peek() != "" {
+		t.Fatal("switching tabs did not restore the request editor")
+	}
+	if err := v.Click(collection.Name); err != nil {
+		t.Fatal(err)
+	}
+	v.Frame()
+	if len(a.tabs.Peek()) != 2 || a.activeTab.Peek().CollectionSettingsID != collection.ID {
+		t.Fatal("reopening collection settings created a duplicate tab")
+	}
+}
+
 func TestProjectIsolation(t *testing.T) {
 	a := newApp("")
 	a.switchOpenTabs("local", "one")

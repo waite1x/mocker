@@ -3,9 +3,11 @@ package desktop
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/google/uuid"
 )
 
 func (a *app) notifications() {
@@ -43,6 +45,21 @@ func (a *app) connectServer() {
 			a.saveOpenTabsFor(a.server, a.selected.Peek())
 			a.server = server
 			a.serverDraft.Set(server)
+			a.serverCurrent.Set(server)
+			found := false
+			for _, entry := range a.serverEntries.Peek() {
+				address, normalizeErr := normalize(entry.Address.Peek())
+				if normalizeErr == nil && address == server {
+					entry.Address.Set(server)
+					found = true
+					break
+				}
+			}
+			if !found {
+				rows := slices.Clone(a.serverEntries.Peek())
+				rows = append(rows, &serverEntry{ID: uuid.NewString(), Name: ui.NewSignal(defaultServerName(server)), Address: ui.NewSignal(server)})
+				a.serverEntries.Set(rows)
+			}
 			saveErr := a.saveServerSettings()
 			rows := make([]project, 0)
 			for _, raw := range objects(result["data"]) {

@@ -62,11 +62,16 @@ func (a *app) view() {
 }
 
 func (a *app) toolbar() {
-	ui.Row().Style(s.Of(s.Width(s.Fill), s.MinWidth(0), s.Height(60), s.Padding(10, 12), s.Gap(6), s.Align(s.Center))).Children(func() {
+	bar := ui.Current().TitleBar()
+	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+		room := bar.Get()
+		height := max(room.Height, 60)
+		return s.Of(s.Width(s.Fill), s.MinWidth(0), s.Height(height), s.Padding(10, room.Right+12, 10, room.Left+12), s.Gap(6), s.Align(s.Center))
+	})).Children(func() {
 		ui.Dynamic(func() {
 			if a.compact.Get() {
 				ui.MenuButton("☰", func(m *ui.Menu) {
-					for i, p := range destinations[:6] {
+					for i, p := range destinations {
 						if i == 2 || i == 4 {
 							m.Separator()
 						}
@@ -97,8 +102,6 @@ func (a *app) toolbar() {
 			a.saveActiveProject(id)
 			a.switchOpenTabs(a.server, id)
 		})
-		a.preferenceMenus()
-		ui.Button("⚙").Label(a.tr("服务连接")).Tooltip(a.tr("服务连接")).Style(flatButton).OnClick(func() { a.page.Set("settings") })
 	})
 }
 

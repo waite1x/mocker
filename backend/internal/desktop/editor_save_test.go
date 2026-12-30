@@ -67,7 +67,9 @@ func TestDesktopMockSaveCycle(t *testing.T) {
 	if err := v.Click("已更新"); err != nil {
 		t.Fatal(err)
 	}
-	await(func() bool { return a.variantDetails.Peek().ID == id && a.editor != nil })
+	await(func() bool {
+		return a.endpointTreeSelection.Peek() == "variant:"+id && a.pendingDetail == "" && a.variantDetails.Peek().ID == id && a.editor != nil
+	})
 	if a.variantBody.Peek() != `{"id":1}` {
 		t.Fatal("response body not restored")
 	}

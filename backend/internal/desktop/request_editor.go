@@ -109,13 +109,16 @@ func (a *app) requestPairs(d *requestDraft, headers bool) {
 			ui.Show(func() bool { return len(d.PathParams.Get()) == 0 }, func() {
 				ui.Text(a.tr("在 URL 路径中添加 {name} 这样的变量后，会在这里自动列出。")).Style(s.TextColor(s.Palette.TextMuted), s.FontSize(12))
 			})
-			ui.For(d.PathParams, func(p *requestPair) string { return p.ID }, func(p *requestPair) {
-				ui.Row().Style(actionRow).Children(func() {
-					ui.Checkbox(p.Enabled, "").Label(a.tr("启用"))
-					ui.TextInput(p.Key).ReadOnly(true).Style(flexible)
-					ui.TextInput(p.Value).Placeholder(a.tr("值")).Style(flexible)
-				})
-			})
+			ui.Table(d.PathParams, func(p *requestPair) string { return p.ID }, []ui.TableColumn{{Title: a.tr("启用"), Width: 76}, {Title: a.tr("路径参数")}, {Title: a.tr("值")}}, func(p *requestPair, col int) {
+				switch col {
+				case 0:
+					ui.Checkbox(p.Enabled, "")
+				case 1:
+					ui.TextInput(p.Key).ReadOnly(true).Style(tableControl)
+				case 2:
+					ui.TextInput(p.Value).Placeholder(a.tr("值")).Style(tableControl)
+				}
+			}).RowHeight(editableTableRowHeight).Style(field, tableContentHeight(func() int { return len(d.PathParams.Get()) }))
 			a.requestPairsFor(d.Params, "查询参数")
 		})
 	})
@@ -131,18 +134,20 @@ func (a *app) requestPairsFor(pairs *ui.Signal[[]*requestPair], label string) {
 				pairs.Set(items)
 			})
 		})
-		ui.ScrollView().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)).Children(func() {
-			ui.For(pairs, func(item *requestPair) string { return item.ID }, func(item *requestPair) {
-				ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-					ui.Checkbox(item.Enabled, a.tr("启用"))
-					ui.TextInput(item.Key).Placeholder(a.tr("键")).Style(flexible)
-					ui.TextInput(item.Value).Placeholder(a.tr("值")).Style(flexible)
-					ui.Button(a.tr("删除")).OnClick(func() {
-						pairs.Set(slices.DeleteFunc(slices.Clone(pairs.Peek()), func(v *requestPair) bool { return v.ID == item.ID }))
-					})
-				})
-			})
-		})
+		ui.Table(pairs, func(item *requestPair) string { return item.ID }, []ui.TableColumn{
+			{Title: a.tr("启用"), Width: 76}, {Title: a.tr("键")}, {Title: a.tr("值")}, {Title: a.tr("操作"), Width: 74, Fixed: true},
+		}, func(item *requestPair, col int) {
+			switch col {
+			case 0:
+				ui.Checkbox(item.Enabled, "")
+			case 1:
+				ui.TextInput(item.Key).Placeholder(a.tr("键")).Style(tableControl)
+			case 2:
+				ui.TextInput(item.Value).Placeholder(a.tr("值")).Style(tableControl)
+			case 3:
+				ui.Button(a.tr("删除")).OnClick(func() { pairs.Set(filterPairs(pairs.Peek(), item.ID)) })
+			}
+		}).RowHeight(editableTableRowHeight).Style(s.Width(s.Fill), tableContentHeight(func() int { return len(pairs.Get()) }))
 	})
 }
 

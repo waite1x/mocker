@@ -8,7 +8,7 @@ import (
 )
 
 func (a *app) endpointEditorPanel() {
-	editing := a.endpointEditingID.Get() != ""
+	editing := a.endpointEditingID.Peek() != ""
 	title := a.tr("新建 API")
 	if editing {
 		title = a.tr("接口设置")
@@ -49,24 +49,26 @@ func (a *app) endpointEditorPanel() {
 		ui.PrimaryButton(a.tr("保存接口")).Disabled(func() bool { return a.selected.Get() == "" }).OnClick(a.createEndpoint)
 	})
 	if editing {
-		id := a.endpointEditingID.Peek()
-		ui.Divider()
-		ui.Row().Style(actionRow).Children(func() {
-			ui.Text(a.tr("条件响应")).Style(itemName)
-			ui.Button(a.tr("添加条件响应")).OnClick(func() { a.newResponse(id) })
-		})
-		for _, ep := range a.endpoints.Get() {
-			if ep.ID == id {
-				for i, v := range ep.Variants {
-					ui.Row().Style(actionRow).Children(func() {
-						ui.Button("↑").Disabled(i == 0).OnClick(func() { a.reorderVariant(id, v.ID, -1) })
-						ui.Button("↓").Disabled(i == len(ep.Variants)-1).OnClick(func() { a.reorderVariant(id, v.ID, 1) })
-						ui.Button(v.Name).Style(flatButton, flexible, s.SingleLine(true)).OnClick(func() { a.selectVariantNode(id, v.ID) })
-						ui.Button(a.tr("删除")).Style(flatButton, s.TextColor(s.Palette.Danger)).OnClick(func() { a.askTreeDelete("variant", v.ID, v.Name) })
-					})
+		ui.Dynamic(func() {
+			id := a.endpointEditingID.Get()
+			ui.Divider()
+			ui.Row().Style(actionRow).Children(func() {
+				ui.Text(a.tr("条件响应")).Style(itemName)
+				ui.Button(a.tr("添加条件响应")).OnClick(func() { a.newResponse(id) })
+			})
+			for _, ep := range a.endpoints.Get() {
+				if ep.ID == id {
+					for i, v := range ep.Variants {
+						ui.Row().Style(actionRow).Children(func() {
+							ui.Button("↑").Disabled(i == 0).OnClick(func() { a.reorderVariant(id, v.ID, -1) })
+							ui.Button("↓").Disabled(i == len(ep.Variants)-1).OnClick(func() { a.reorderVariant(id, v.ID, 1) })
+							ui.Button(v.Name).Style(flatButton, flexible, s.SingleLine(true)).OnClick(func() { a.selectVariantNode(id, v.ID) })
+							ui.Button(a.tr("删除")).Style(flatButton, s.TextColor(s.Palette.Danger)).OnClick(func() { a.askTreeDelete("variant", v.ID, v.Name) })
+						})
+					}
 				}
 			}
-		}
+		})
 	}
 }
 
@@ -96,12 +98,7 @@ func (a *app) folderDetails(id string) {
 }
 
 func (a *app) variantEditorPanel() {
-	id := a.variantEndpoint.Get()
-	if key := a.variantID.Get(); key != "" && a.variantDetails.Get().ID != key {
-		ui.Text(a.tr("正在加载条件响应…"))
-		a.loadVariant(id, key)
-		return
-	}
+	id := a.variantEndpoint.Peek()
 	back := func() {
 		for _, ep := range a.endpoints.Peek() {
 			if ep.ID == id {
@@ -111,18 +108,22 @@ func (a *app) variantEditorPanel() {
 		}
 	}
 	ui.Row().Style(actionRow).Children(func() {
-		title := a.tr("添加条件响应")
-		if a.variantID.Get() != "" {
-			title = a.tr("编辑条件响应")
-		}
-		ui.Text(title).Style(itemName, s.FontSize(17))
+		ui.Text(func() string {
+			if a.variantID.Get() != "" {
+				return a.tr("编辑条件响应")
+			}
+			return a.tr("添加条件响应")
+		}).Style(itemName, s.FontSize(17))
 		ui.Button(a.tr("返回接口")).OnClick(back)
 	})
-	for _, ep := range a.endpoints.Get() {
-		if ep.ID == id {
-			ui.Text(a.tr("所属接口") + "   " + ep.Method + "  " + ep.Path + "   " + ep.Name).Style(s.SingleLine(true)).TooltipTruncated()
+	ui.Text(func() string {
+		for _, ep := range a.endpoints.Get() {
+			if ep.ID == id {
+				return a.tr("所属接口") + "   " + ep.Method + "  " + ep.Path + "   " + ep.Name
+			}
 		}
-	}
+		return ""
+	}).Style(s.SingleLine(true)).TooltipTruncated()
 	ui.Column().Style(panel).Children(func() {
 		ui.Text(a.tr("条件响应信息")).Style(s.FontWeight(s.Bold))
 		ui.TextInput(a.variantName).Placeholder(a.tr("条件响应名称")).Style(field)
@@ -195,7 +196,7 @@ func (a *app) treeMoveEditor() {
 	ui.SelectNamed(a.treeMoveTarget, a.treeMoveTargets, func(id string) string { return a.treeMoveTargetName(id) }).Style(field)
 	ui.Row().Style(s.Of(s.Width(s.Fill), s.Wrap(true), s.Gap(8))).Children(func() {
 		ui.PrimaryButton(a.tr("移动")).OnClick(a.moveTreeToTarget)
-		ui.Button(a.tr("取消")).OnClick(func() { a.treeMoveType.Set("") })
+		ui.Button(a.tr("取消")).OnClick(a.cancelTreeMove)
 	})
 }
 
@@ -203,7 +204,7 @@ func (a *app) treeMoveTargets() []string {
 	kind, id := a.treeMoveType.Get(), a.treeMoveID.Get()
 	owner := ""
 	if kind == "variant" {
-		owner = a.variantEndpoint.Get()
+		owner = a.findVariantEndpoint(id)
 	} else if kind == "folder" {
 		for _, folder := range a.folders.Get() {
 			if folder.ID == id && folder.ResponseEndpointID != nil {
@@ -241,7 +242,7 @@ func (a *app) beginNewEndpoint() {
 	a.cancelEndpointEdit()
 	a.endpointFolder.Set(folder)
 	a.treeMoveType.Set("")
-	a.endpointTreeSelection.Set("new")
+	a.setMockSelection("new")
 	a.variantEndpoint.Set("")
 	a.folderParent.Set("")
 	a.startEditor()

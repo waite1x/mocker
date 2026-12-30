@@ -17,22 +17,6 @@ func (a *app) servicePath() string {
 	return strings.TrimRight(a.mockPrefix.Get(), "/") + "/" + url.PathEscape(a.selected.Get())
 }
 
-func (a *app) preferenceMenus() {
-	menu := func(title, key string, current *ui.Signal[string], options [][2]string) {
-		ui.Button(a.tr(title)).Style(flatButton).PopoverMenuButton(func(m *ui.Menu) {
-			for _, option := range options {
-				m.Item(a.tr(option[1])).Checked(current.Peek() == option[0]).OnClick(func() {
-					current.Set(option[0])
-					a.savePreference(key, option[0])
-				})
-			}
-		})
-	}
-	menu("语言", "locale", a.locale, [][2]string{{"en", "English"}, {"zh-CN", "简体中文"}, {"zh-TW", "繁體中文"}})
-	a.accentSettings()
-	menu("主题", "theme", a.theme, [][2]string{{"light", "浅色"}, {"dark", "深色"}, {"system", "跟随系统"}})
-}
-
 func (a *app) downloadButton() {
 	open := ui.NewSignal(false)
 	packages := ui.NewSignalFunc([]map[string]any{}, nil)

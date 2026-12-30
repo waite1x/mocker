@@ -67,49 +67,81 @@ func (a *app) collectionTree() {
 		}
 		expand(roots())
 	})
-	ui.Tree(roots, func(n collectionTreeNode) string { return n.Collection + "/" + n.ID }, func(n collectionTreeNode) []collectionTreeNode { return n.Children }, func(n collectionTreeNode, r ui.TreeRow) {
-		row := ui.Row().Style(actionRow, s.Gap(4), s.Padding(4, 0))
-		menu := func(m *ui.Menu) { a.savedMenu(m, n) }
-		activate := func() {
-			switch n.Kind {
-			case "collection":
+	keyOf := func(n collectionTreeNode) string { return n.Collection + "/" + n.ID }
+	open := func(n collectionTreeNode) {
+		switch n.Kind {
+		case "collection":
+			if a.settingsCollection.Peek() != n.Collection {
 				a.openCollectionSettings(n.Item)
-			case "folder":
-				r.Toggle()
-			case "request":
-				a.openSavedRequest(n.Collection, n.Request)
 			}
+		case "folder":
+			a.collectionFolderTarget.Set(n.Collection)
+		case "request":
+			a.openSavedRequest(n.Collection, n.Request)
 		}
+	}
+	var visible []collectionTreeNode
+	tree := ui.Tree(func() []collectionTreeNode { visible = roots(); return visible }, keyOf, func(n collectionTreeNode) []collectionTreeNode { return n.Children }, func(n collectionTreeNode, r ui.TreeRow) {
+		row := ui.Row().Style(actionRow, s.Gap(4))
+		if n.Kind == "request" {
+			row.Style(s.Gap(2))
+		}
+		menu := func(m *ui.Menu) { a.savedMenu(m, n) }
 		id := text(n.Folder, "id")
 		if n.Kind == "request" {
 			id = text(n.Request, "id")
 		}
+		key := keyOf(n)
+		row.OnClick(func() {
+			a.collectionTreeSelection.Set(key)
+			open(n)
+			if n.Kind == "folder" {
+				r.Toggle()
+			}
+		})
 		if n.Kind == "collection" {
-			row.OnDrop(func(src collectionGroupDrag, at ui.Point) {
-				b := row.Bounds()
-				a.reorderCollectionGroups(src.ID, n.Collection, at.Y > b.Y+b.H/2)
-			})
-		} else {
-			row.OnDrop(func(src collectionDrag, at ui.Point) {
-				b := row.Bounds()
-				if b.H > 0 && src.CollectionID == n.Collection {
-					a.dropCollectionNode(src, n, float64(at.Y-b.Y)/float64(b.H))
+			treeDrag(r.Element(), collectionGroupDrag{ID: n.Collection}, func(src collectionGroupDrag, v float64) dropHint {
+				if src.ID == n.Collection {
+					return noDrop
 				}
-			})
+				return besideNode(v)
+			}, func(src collectionGroupDrag, v float64) { a.reorderCollectionGroups(src.ID, n.Collection, v > .5) })
+		} else {
+			treeDrag(r.Element(), collectionDrag{CollectionID: n.Collection, Kind: n.Kind, ID: id}, func(src collectionDrag, v float64) dropHint {
+				if src.CollectionID != n.Collection || src.Kind == n.Kind && src.ID == id {
+					return noDrop
+				}
+				if n.Kind == "request" {
+					if src.Kind == "request" {
+						return besideNode(v)
+					}
+					return noDrop
+				}
+				if src.Kind == "folder" {
+					for _, c := range a.collections.Peek() {
+						if c.ID == n.Collection && collectionFolderWouldCycle(objects(c.Raw["folders"]), src.ID, id) {
+							return noDrop
+						}
+					}
+					if v < .25 || v > .75 {
+						return besideNode(v)
+					}
+				}
+				return intoNode
+			}, func(src collectionDrag, v float64) { a.dropCollectionNode(src, n, v) })
 		}
 		row.ContextMenu(menu).Children(func() {
-			if n.Kind == "collection" {
-				ui.Text("⠿").Drag(collectionGroupDrag{ID: n.Collection})
-			} else {
-				ui.Text("⠿").Drag(collectionDrag{CollectionID: n.Collection, Kind: n.Kind, ID: id})
-			}
-			if n.Kind == "request" {
-				ui.Text(text(n.Request, "method")).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent))
-			}
-			ui.Text(n.Name).Style(itemName).TooltipTruncated().OnClick(activate)
-			ui.Button("…").Style(flatButton, s.Padding(2, 5)).Label(a.tr("操作")).PopoverMenuButton(menu)
+			treeMark(r, n.Kind, text(n.Request, "method"))
+			ui.Text(n.Name).Style(itemName, s.SingleLine(true)).TooltipTruncated()
 		})
-	}).Expanded(expanded).Style(field, s.Grow(1), s.MinHeight(0))
+	})
+	tree.OnChange(func() {
+		n, ok := findTreeNode(visible, a.collectionTreeSelection.Peek(), func(n collectionTreeNode) (string, []collectionTreeNode) { return keyOf(n), n.Children })
+		if ok {
+			open(n)
+		}
+	})
+	tree.Expanded(expanded).Select(a.collectionTreeSelection).SelectionColor(s.Palette.SurfacePressed).RowStyle(s.Hover(s.Background(s.Palette.SurfaceHover))).Style(field, s.Grow(1), s.MinHeight(0))
 }
 
 func (a *app) savedMenu(m *ui.Menu, n collectionTreeNode) {

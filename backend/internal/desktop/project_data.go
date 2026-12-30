@@ -34,6 +34,13 @@ func (a *app) refreshProjectData() {
 		a.clientHistory.Set(historyItemsFromJSON(text(data, "history")))
 		a.historyPage.Set(1)
 		a.collections.Set(collections)
+		if active := a.activeTab.Peek(); active != nil && active.CollectionSettingsID != "" {
+			if containsNamed(collections, active.CollectionSettingsID) {
+				a.loadCollectionSettings(active.CollectionSettingsID)
+			} else {
+				a.removeCollectionSettingsTabs(active.CollectionSettingsID)
+			}
+		}
 		a.environments.Set(environments)
 		activeID := text(data, "active-environment")
 		if !containsNamed(environments, activeID) && len(environments) > 0 {

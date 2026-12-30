@@ -13,11 +13,11 @@ func (a *app) endpointNodeMenu(menu *ui.Menu, node endpointTreeNode) {
 	case "folder":
 		folder := *node.Folder
 		if folder.ResponseEndpointID != nil {
-			menu.Item(a.tr("添加条件响应")).OnClick(func() { a.endpointTreeSelection.Set(node.ID); a.newResponse(*folder.ResponseEndpointID) })
+			menu.Item(a.tr("添加条件响应")).OnClick(func() { a.setMockSelection(node.ID); a.newResponse(*folder.ResponseEndpointID) })
 		}
 		menu.Item(a.tr("新建子文件夹")).OnClick(func() { a.newFolder(node.ID) })
 		if folder.ResponseEndpointID == nil {
-			menu.Item(a.tr("新建 API")).OnClick(func() { a.endpointTreeSelection.Set(node.ID); a.beginNewEndpoint() })
+			menu.Item(a.tr("新建 API")).OnClick(func() { a.setMockSelection(node.ID); a.beginNewEndpoint() })
 		}
 		menu.Item(a.tr("重命名")).OnClick(func() {
 			a.folderEditingID.Set(folder.ID)
@@ -28,7 +28,7 @@ func (a *app) endpointNodeMenu(menu *ui.Menu, node endpointTreeNode) {
 	case "endpoint":
 		endpoint := *node.Endpoint
 		menu.Item(a.tr("新建子文件夹")).OnClick(func() { a.newFolder(node.ID) })
-		menu.Item(a.tr("添加条件响应")).OnClick(func() { a.endpointTreeSelection.Set(node.ID); a.newResponse(endpoint.ID) })
+		menu.Item(a.tr("添加条件响应")).OnClick(func() { a.setMockSelection(node.ID); a.newResponse(endpoint.ID) })
 		menu.Item(a.tr("复制接口")).OnClick(func() { a.duplicateEndpoint(endpoint) })
 		menu.Item(a.tr("复制地址")).OnClick(func() { a.copyMockAddress(endpoint.Path) })
 		toggleLabel := a.tr("停用接口")
@@ -92,12 +92,16 @@ func (a *app) saveFolderRename() {
 }
 
 func (a *app) selectVariantNode(endpointID, variantID string) {
-	a.endpointEditingID.Set("")
-	a.editor = nil
-	a.variantDetails.Set(mockapi.Variant{})
-	a.variantEndpoint.Set(endpointID)
-	a.variantID.Set(variantID)
-	a.endpointTreeSelection.Set("variant:" + variantID)
+	a.revealEndpointTreeNode("variant", variantID, endpointID)
+	key := "variant:" + variantID
+	if a.endpointTreeSelection.Peek() == key && a.variantEndpoint.Peek() == endpointID && a.variantDetails.Peek().ID == variantID && a.editor != nil {
+		a.setMockSelection(key)
+		return
+	}
+	a.loadVariant(endpointID, variantID)
+}
+
+func (a *app) setVariantParent(endpointID, variantID string) {
 	a.folderParent.Set("endpoint:" + endpointID)
 	for _, endpoint := range a.endpoints.Peek() {
 		if endpoint.ID != endpointID {
@@ -109,5 +113,5 @@ func (a *app) selectVariantNode(endpointID, variantID string) {
 			}
 		}
 	}
-	a.revealEndpointTreeNode("variant", variantID, endpointID)
+
 }

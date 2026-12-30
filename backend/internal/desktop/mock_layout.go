@@ -22,7 +22,7 @@ func (a *app) mockLayout() {
 func (a *app) mockToolbar() {
 	ui.Row().Style(actionRow).Children(func() {
 		ui.Button(a.tr("文件夹")).Style(flatButton, s.FontWeight(s.Bold)).OnClick(func() {
-			a.endpointTreeSelection.Set("")
+			a.setMockSelection("")
 			a.variantEndpoint.Set("")
 			a.folderParent.Set("")
 			a.treeMoveType.Set("")
@@ -99,30 +99,38 @@ func (a *app) mockTreePanel() {
 
 func (a *app) mockDetailPanel() {
 	ui.ScrollView().Style(s.Of(frame, panel, s.Padding(0))).Children(func() {
-		ui.Column().Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Padding(8, 14))).Children(func() {
-			ui.Dynamic(func() {
+		ui.Column().DimDisabled(false).Disabled(func() bool { return a.endpointCursor.Get() != a.endpointTreeSelection.Get() }).Style(s.Of(s.Width(s.Fill), s.Gap(10), s.Padding(8, 14))).Children(func() {
+			ui.DynamicOn(func() string {
 				if a.treeMoveType.Get() != "" {
-					a.treeMoveEditor()
-					return
+					return "move:" + a.treeMoveID.Get()
 				}
 				key := a.endpointTreeSelection.Get()
-				if strings.HasPrefix(key, "folder:") {
-					a.folderDetails(strings.TrimPrefix(key, "folder:"))
-					return
+				switch {
+				case key == "new":
+					return "endpoint:new"
+				case strings.HasPrefix(key, "endpoint:"):
+					if a.endpointEditingID.Get() == "" {
+						return "endpoint:new"
+					}
+					return "endpoint:edit"
+				case strings.HasPrefix(key, "variant:") || key == "new-response":
+					return "response:" + a.variantEndpoint.Get()
+				default:
+					return key
 				}
-				if a.variantEndpoint.Get() != "" {
+			}, func(key string) {
+				switch {
+				case strings.HasPrefix(key, "move:"):
+					a.treeMoveEditor()
+				case key == "" || strings.HasPrefix(key, "folder:"):
+					ui.Dynamic(func() { a.folderDetails(strings.TrimPrefix(key, "folder:")) })
+				case strings.HasPrefix(key, "response:"):
 					a.variantEditorPanel()
-					return
-				}
-				if key == "" {
+				case strings.HasPrefix(key, "endpoint:"):
+					a.endpointEditorPanel()
+				default:
 					a.folderDetails("")
-					return
 				}
-				if strings.HasPrefix(key, "endpoint:") && key != "endpoint:"+a.endpointEditingID.Get() {
-					ui.Text(a.tr("加载中…"))
-					return
-				}
-				a.endpointEditorPanel()
 			})
 		})
 	})

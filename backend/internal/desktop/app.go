@@ -66,12 +66,14 @@ func Run() {
 	mygo.App.OnQuit(func() { a.saveOpenTabsFor(a.server, a.selected.Peek()) })
 	mygo.App.WhenReady(func() {
 		window := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "ReqMocker",
-			Width:     1240,
-			Height:    820,
-			MinWidth:  640,
-			MinHeight: 620,
-			Content:   ui.View(a.view),
+			Title:          "ReqMocker",
+			Width:          1240,
+			Height:         820,
+			MinWidth:       640,
+			MinHeight:      620,
+			TitleBarStyle:  mygo.TitleBarHidden,
+			TitleBarHeight: 60,
+			Content:        ui.View(a.view),
 		})
 		width, _ := window.Size()
 		a.resize(width)
@@ -99,6 +101,7 @@ func newApp(server string) *app {
 		collapseLibrary:            ui.NewSignal(false),
 		clientSidebar:              ui.NewSignal(float32(288)),
 		collectionQuery:            ui.NewSignal(""),
+		collectionTreeSelection:    ui.NewSignal(""),
 		clientDrawer:               ui.NewSignal(false),
 		server:                     server,
 		page:                       ui.NewSignal("mocks"),
@@ -128,6 +131,7 @@ func newApp(server string) *app {
 		endpointFilterMethod:       ui.NewSignal("all"),
 		endpointFilterStatus:       ui.NewSignal("all"),
 		endpointTreeSelection:      ui.NewSignal(""),
+		endpointCursor:             ui.NewSignal(""),
 		endpointTreeExpanded:       ui.NewSet[string](),
 		treeMoveType:               ui.NewSignal(""),
 		treeMoveID:                 ui.NewSignal(""),
@@ -152,7 +156,7 @@ func newApp(server string) *app {
 		variantBodyRules:           ui.NewSignalFunc([]*matchDraft{}, nil),
 		variantHeaders:             ui.NewSignalFunc([]*requestPair{}, nil),
 		tabs:                       ui.NewSignalFunc([]*requestDraft{newRequestDraft("新请求")}, nil),
-		activeTab:                  ui.NewSignalFunc[*requestDraft](nil, nil),
+		activeTab:                  ui.NewSignal[*requestDraft](nil),
 		clientPanel:                ui.NewSignal(0),
 		clientHistory:              ui.NewSignalFunc([]map[string]any{}, nil),
 		historyClearOpen:           ui.NewSignal(false),
@@ -166,7 +170,9 @@ func newApp(server string) *app {
 		compact:                    ui.NewSignal(false),
 		mockSplitSize:              ui.NewSignal[float32](320),
 		serverDraft:                ui.NewSignal(server),
+		serverCurrent:              ui.NewSignal(server),
 		knownServers:               ui.NewSignalFunc([]string{}, nil),
+		serverEntries:              ui.NewSignalFunc([]*serverEntry{}, nil),
 		locale:                     ui.NewSignal(""),
 		theme:                      ui.NewSignal("system"),
 		accent:                     ui.NewSignal("#228be6"),

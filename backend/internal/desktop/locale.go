@@ -17,6 +17,8 @@ func (a *app) tr(key string) string {
 
 func (a *app) option(value string) string {
 	labels := map[string]string{
+		"system": "跟随系统", "light": "浅色", "dark": "深色",
+		"zh-CN": "简体中文", "zh-TW": "繁體中文", "en": "English",
 		"equals": "等于", "not_equals": "不等于", "contains": "包含", "not_contains": "不包含", "regex": "正则匹配", "exists": "存在", "not_exists": "不存在",
 		"json": "JSON", "xml": "XML", "form-urlencoded": "URL 编码表单",
 		"all": "全部", "inherit": "继承集合", "none": "无", "bearer": "Bearer 令牌", "basic": "Basic 认证", "api-key": "API 密钥",

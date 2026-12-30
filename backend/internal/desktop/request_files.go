@@ -29,14 +29,23 @@ func (a *app) requestFormFields(d *requestDraft, urlEncoded bool) {
 				d.FormData.Set(append(append([]*requestPair(nil), d.FormData.Peek()...), newRequestPair()))
 			})
 		})
-		ui.For(d.FormData, func(item *requestPair) string { return item.ID }, func(item *requestPair) {
-			ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-				ui.Checkbox(item.Enabled, "启用")
-				ui.TextInput(item.Key).Placeholder(a.tr("键")).Style(s.Grow(1))
+		columns := []ui.TableColumn{{Title: a.tr("启用"), Width: 76}, {Title: a.tr("键")}}
+		if !urlEncoded {
+			columns = append(columns, ui.TableColumn{Title: a.tr("字段类型"), Width: 130})
+		}
+		columns = append(columns, ui.TableColumn{Title: a.tr("值")}, ui.TableColumn{Title: a.tr("操作"), Width: 74, Fixed: true})
+		ui.Table(d.FormData, func(item *requestPair) string { return item.ID }, columns, func(item *requestPair, col int) {
+			switch {
+			case col == 0:
+				ui.Checkbox(item.Enabled, "")
+			case col == 1:
+				ui.TextInput(item.Key).Placeholder(a.tr("键")).Style(tableControl)
+			case !urlEncoded && col == 2:
+				ui.SelectNamed(item.FieldType, []string{"text", "file"}, a.option).Style(tableControl)
+			case col == len(columns)-2:
 				if urlEncoded {
-					ui.TextInput(item.Value).Placeholder(a.tr("值")).Style(s.Grow(1))
+					ui.TextInput(item.Value).Placeholder(a.tr("值")).Style(tableControl)
 				} else {
-					ui.SelectNamed(item.FieldType, []string{"text", "file"}, a.option).Label(a.tr("字段类型")).Style(s.Width(130))
 					ui.Dynamic(func() {
 						if item.FieldType.Get() == "file" {
 							ui.Button(func() string {
@@ -44,20 +53,19 @@ func (a *app) requestFormFields(d *requestDraft, urlEncoded bool) {
 									return a.tr("选择文件")
 								}
 								if item.FileBase64.Get() == "" {
-									return "重新选择：" + item.FileName.Get()
+									return a.tr("重新选择") + "：" + item.FileName.Get()
 								}
 								return item.FileName.Get()
-							}).OnClick(func() { a.chooseFormFile(item) })
+							}).Style(tableControl).TooltipTruncated().OnClick(func() { a.chooseFormFile(item) })
 						} else {
-							ui.TextInput(item.Value).Placeholder(a.tr("值")).Style(s.Grow(1))
+							ui.TextInput(item.Value).Placeholder(a.tr("值")).Style(tableControl)
 						}
 					})
 				}
-				ui.Button(a.tr("删除")).OnClick(func() {
-					d.FormData.Set(filterPairs(d.FormData.Peek(), item.ID))
-				})
-			})
-		})
+			case col == len(columns)-1:
+				ui.Button(a.tr("删除")).OnClick(func() { d.FormData.Set(filterPairs(d.FormData.Peek(), item.ID)) })
+			}
+		}).RowHeight(editableTableRowHeight).Style(s.Width(s.Fill), tableContentHeight(func() int { return len(d.FormData.Get()) }))
 	})
 }
 

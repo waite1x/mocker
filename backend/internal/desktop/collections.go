@@ -77,36 +77,57 @@ func (a *app) collectionsView() {
 
 func (a *app) collectionSettingsPanel() {
 	ui.Column().Style(field, s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() {
-		ui.Show(func() bool { return a.settingsCollection.Get() != "" }, func() {
-			ui.Divider()
-			ui.Row().Style(actionRow, s.Wrap(true)).Children(func() {
-				ui.Text(a.tr("集合配置")).Style(s.FontWeight(s.Medium))
-				ui.Tabs(a.collectionSection, a.tr("请求头"), a.tr("授权"))
-				ui.Spacer()
-				ui.Button(a.tr("关闭")).OnClick(func() { a.settingsCollection.Set("") })
-				ui.PrimaryButton(a.tr("保存设置")).OnClick(a.saveCollectionSettings)
-			})
-			ui.TabPanels(a.collectionSection,
-				func() { a.requestPairsFor(a.collectionHeaders, "默认请求头") },
-				func() { a.collectionAuthEditor() },
-			).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
+		ui.Row().Style(actionRow, s.Wrap(true)).Children(func() {
+			ui.Tabs(a.collectionSection, a.tr("请求头"), a.tr("授权"))
+			ui.Spacer()
+			ui.Button(a.tr("关闭")).OnClick(func() { a.closeRequestTab(a.activeTab.Peek()) })
+			ui.PrimaryButton(a.tr("保存设置")).OnClick(a.saveCollectionSettings)
 		})
+		ui.TabPanels(a.collectionSection,
+			func() { a.requestPairsFor(a.collectionHeaders, "默认请求头") },
+			func() { a.collectionAuthEditor() },
+		).Style(s.Of(s.Width(s.Fill), s.Grow(1), s.MinHeight(0)))
 	})
 }
 
 func (a *app) openCollectionSettings(item namedItem) {
-	a.collectionFolderTarget.Set(item.ID)
-	a.clientDrawer.Set(false)
-	a.settingsCollection.Set(item.ID)
-	settings, _ := item.Raw["settings"].(map[string]any)
-	a.collectionHeaders.Set(requestPairsFrom(settings["headers"]))
-	auth, _ := settings["auth"].(map[string]any)
-	a.collectionAuthType.Set(defaultString(text(auth, "type"), "none"))
-	a.collectionAuthVal.Set(text(auth, "authValue"))
-	a.collectionAuthPass.Set(text(auth, "authPassword"))
-	a.collectionAPIName.Set(text(auth, "apiKeyName"))
-	a.collectionAPIValue.Set(text(auth, "apiKeyValue"))
-	a.collectionAPIPlace.Set(defaultString(text(auth, "apiKeyLocation"), "header"))
+	for _, tab := range a.tabs.Peek() {
+		if tab.CollectionSettingsID == item.ID {
+			a.selectRequestTab(tab)
+			return
+		}
+	}
+	tab := newRequestDraft(item.Name)
+	tab.CollectionSettingsID = item.ID
+	a.tabs.Set(append(slices.Clone(a.tabs.Peek()), tab))
+	a.selectRequestTab(tab)
+}
+
+func (a *app) loadCollectionSettings(id string) {
+	a.collectionFolderTarget.Set(id)
+	a.settingsCollection.Set(id)
+	for _, item := range a.collections.Peek() {
+		if item.ID != id {
+			continue
+		}
+		settings, _ := item.Raw["settings"].(map[string]any)
+		a.collectionHeaders.Set(requestPairsFrom(settings["headers"]))
+		auth, _ := settings["auth"].(map[string]any)
+		a.collectionAuthType.Set(defaultString(text(auth, "type"), "none"))
+		a.collectionAuthVal.Set(text(auth, "authValue"))
+		a.collectionAuthPass.Set(text(auth, "authPassword"))
+		a.collectionAPIName.Set(text(auth, "apiKeyName"))
+		a.collectionAPIValue.Set(text(auth, "apiKeyValue"))
+		a.collectionAPIPlace.Set(defaultString(text(auth, "apiKeyLocation"), "header"))
+		return
+	}
+	a.collectionHeaders.Set(requestPairsFrom(nil))
+	a.collectionAuthType.Set("none")
+	a.collectionAuthVal.Set("")
+	a.collectionAuthPass.Set("")
+	a.collectionAPIName.Set("")
+	a.collectionAPIValue.Set("")
+	a.collectionAPIPlace.Set("header")
 }
 
 func (a *app) collectionAuthEditor() {

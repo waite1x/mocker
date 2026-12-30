@@ -40,7 +40,7 @@ func (a *app) saveEditor(automatic bool) {
 		}
 		return
 	}
-	if a.page.Peek() != "mocks" || a.selected.Peek() == "" || a.treeMoveType.Peek() != "" || a.editor == nil || a.editor.pending {
+	if a.pendingDetail != "" || a.page.Peek() != "mocks" || a.selected.Peek() == "" || a.treeMoveType.Peek() != "" || a.editor == nil || a.editor.pending {
 		return
 	}
 	key := a.endpointTreeSelection.Peek()

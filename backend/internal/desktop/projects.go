@@ -232,8 +232,8 @@ func (a *app) confirmDelete() {
 				filtered = append(filtered, item)
 			}
 		}
-		if key == "collections" && a.settingsCollection.Peek() == id {
-			a.settingsCollection.Set("")
+		if key == "collections" {
+			a.removeCollectionSettingsTabs(id)
 		}
 		if key == "environments" && len(filtered) == 0 {
 			filtered = append(filtered, makeNamedItem(a.tr("开发环境"), "environments"))

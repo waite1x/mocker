@@ -2,45 +2,196 @@ package desktop
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/google/uuid"
 )
 
 func (a *app) settingsView() {
 	ui.ScrollView().Style(field, s.Grow(1), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(field, s.MaxWidth(760), s.Padding(18), s.Gap(18)).Children(func() {
+		ui.Column().Style(field, s.MaxWidth(900), s.Padding(18), s.Gap(18)).Children(func() {
+			ui.Fieldset(a.tr("外观与语言"), func() {
+				ui.Column().Style(panel).Children(func() {
+					ui.Row().Style(actionRow, s.Justify(s.SpaceBetween)).Children(func() {
+						ui.Text(a.tr("显示模式")).Style(s.Width(120), s.MinWidth(100), s.FontWeight(s.Medium))
+						ui.Spacer()
+						ui.SelectNamed(a.theme, []string{"system", "light", "dark"}, a.option).Style(s.Width(220)).OnChange(func() { a.savePreference("theme", a.theme.Peek()) })
+					})
+					ui.Row().Style(actionRow, s.Justify(s.SpaceBetween)).Children(func() {
+						ui.Text(a.tr("主题色")).Style(s.Width(120), s.MinWidth(100), s.FontWeight(s.Medium))
+						ui.Spacer()
+						ui.Row().Style(s.Of(s.Width(220), s.Gap(8), s.Align(s.Center), s.Justify(s.End))).Children(func() {
+							a.accentSettings()
+							ui.Text(a.accent.Get()).Style(s.Font("monospace"), s.TextColor(s.Palette.TextMuted), s.TextAlign(s.End))
+						})
+					})
+					ui.Row().Style(actionRow, s.Justify(s.SpaceBetween)).Children(func() {
+						ui.Text(a.tr("语言")).Style(s.Width(120), s.MinWidth(100), s.FontWeight(s.Medium))
+						ui.Spacer()
+						ui.SelectNamed(a.locale, []string{"zh-CN", "zh-TW", "en"}, a.option).Style(s.Width(220)).OnChange(func() { a.savePreference("locale", a.locale.Peek()) })
+					})
+				})
+			})
 			ui.Fieldset(a.tr("服务连接"), func() {
 				ui.Column().Style(panel).Children(func() {
 					ui.Row().Style(actionRow).Children(func() {
-						ui.Text(a.tr("后端 API 地址")).Style(s.FontWeight(s.Medium))
+						ui.Text(a.tr("远程服务器")).Style(s.FontWeight(s.Medium))
 						ui.Spacer()
 						ui.Text(func() string {
-							a.knownServers.Get()
-							return a.tr("当前服务") + " · " + a.server
+							return a.tr("当前服务") + " · " + a.serverCurrent.Get()
 						}).Style(s.MinWidth(0), s.SingleLine(true), s.TextColor(s.Palette.TextMuted)).TooltipTruncated()
+						ui.PrimaryButton(a.tr("添加服务器")).OnClick(a.addServerEntry)
 					})
-					ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-						ui.TextInput(a.serverDraft).Placeholder(a.tr("http://127.0.0.1:3000")).Style(s.Grow(1))
-						ui.PrimaryButton(a.tr("连接")).OnClick(a.connectServer)
-						ui.Button(a.tr("本机服务")).Disabled(func() bool { return a.localServer == "" }).OnClick(a.connectLocal)
-					})
-					ui.Show(func() bool { return len(a.knownServers.Get()) > 0 }, func() { ui.Divider(); ui.Text(a.tr("已保存的服务")).Style(s.FontWeight(s.Medium)) })
-					ui.For(a.knownServers, func(server string) string { return server }, func(server string) {
-						ui.Row().Style(s.Of(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))).Children(func() {
-							ui.Text(server).Style(flexible, s.SingleLine(true), s.Font("monospace")).TooltipTruncated()
-							ui.Button(a.tr("连接")).OnClick(func() { a.serverDraft.Set(server); a.connectServer() })
-							ui.Button(a.tr("移除")).Disabled(func() bool { a.knownServers.Get(); return a.server == server }).OnClick(func() { a.removeServer(server) })
-						})
+					ui.DynamicOn(func() string {
+						rows := a.serverRows()
+						parts := []string{a.serverCurrent.Get()}
+						for _, row := range rows {
+							parts = append(parts, row.ID)
+						}
+						return strings.Join(parts, "\x00")
+					}, func(string) {
+						ui.Table(a.serverRows(), func(row *serverEntry) string { return row.ID }, []ui.TableColumn{
+							{Title: a.tr("名称"), Width: 180}, {Title: a.tr("服务器地址")}, {Title: a.tr("状态"), Width: 110}, {Title: a.tr("操作"), Width: 220, Fixed: true},
+						}, func(row *serverEntry, col int) {
+							switch col {
+							case 0:
+								if row.Builtin {
+									ui.Text(a.tr("本应用服务"))
+								} else {
+									ui.TextInput(row.Name).Placeholder(a.tr("服务器名称")).Style(tableControl)
+								}
+							case 1:
+								if row.Builtin {
+									ui.Text(row.Address.Get()).Style(s.Font("monospace"))
+								} else {
+									ui.TextInput(row.Address).Placeholder(a.tr("https://api.example.com")).Style(tableControl, s.Font("monospace"))
+								}
+							case 2:
+								ui.DynamicOn(func() string { return row.Address.Get() + "\x00" + a.serverCurrent.Get() }, func(string) {
+									if row.Address.Peek() == a.serverCurrent.Peek() {
+										ui.Text(a.tr("当前连接")).Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Medium))
+									} else if row.Builtin {
+										ui.Text(a.tr("本机"))
+									} else {
+										ui.Text(a.tr("未连接")).Style(s.TextColor(s.Palette.TextMuted))
+									}
+								})
+							case 3:
+								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+									if !row.Builtin {
+										ui.Button(a.tr("保存")).OnClick(func() { a.saveServerEntry(row) })
+									}
+									ui.Button(a.tr("连接")).OnClick(func() {
+										if row.Builtin {
+											a.connectLocal()
+										} else {
+											a.serverDraft.Set(row.Address.Peek())
+											a.connectServer()
+										}
+									})
+									if !row.Builtin {
+										ui.Button(a.tr("删除")).OnClick(func() { a.deleteServerEntry(row) })
+									}
+								})
+							}
+						}).RowHeight(editableTableRowHeight).Style(field, tableContentHeight(func() int {
+							count := len(a.serverEntries.Get())
+							if a.localServer != "" {
+								count++
+							}
+							return count
+						}))
 					})
 				})
 			})
 		})
 	})
+}
+
+type savedServer struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+func (a *app) serverRows() []*serverEntry {
+	a.knownServers.Get()
+	rows := make([]*serverEntry, 0, len(a.serverEntries.Get())+1)
+	if a.localServer != "" {
+		rows = append(rows, &serverEntry{ID: "builtin-local", Name: ui.NewSignal(a.tr("本应用服务")), Address: ui.NewSignal(a.localServer), Builtin: true})
+	}
+	return append(rows, a.serverEntries.Get()...)
+}
+
+func (a *app) addServerEntry() {
+	rows := slices.Clone(a.serverEntries.Peek())
+	rows = append(rows, &serverEntry{ID: uuid.NewString(), Name: ui.NewSignal(""), Address: ui.NewSignal("")})
+	a.serverEntries.Set(rows)
+}
+
+func (a *app) saveServerEntry(row *serverEntry) {
+	address, err := normalize(row.Address.Peek())
+	if err != nil {
+		a.message.Set(err.Error())
+		return
+	}
+	if address == a.localServer {
+		a.message.Set(a.tr("该地址由本应用管理"))
+		return
+	}
+	for _, existing := range a.serverEntries.Peek() {
+		existingAddress, existingErr := normalize(existing.Address.Peek())
+		if existing.ID != row.ID && existingErr == nil && existingAddress == address {
+			a.message.Set(a.tr("服务器地址已存在"))
+			return
+		}
+	}
+	row.Address.Set(address)
+	name := strings.TrimSpace(row.Name.Peek())
+	if name == "" {
+		name = defaultServerName(address)
+	}
+	row.Name.Set(name)
+	if err := a.saveServerSettings(); err != nil {
+		a.message.Set(err.Error())
+		return
+	}
+	a.message.Set(a.tr("服务器配置已保存"))
+}
+
+func (a *app) deleteServerEntry(row *serverEntry) {
+	if row.Builtin {
+		return
+	}
+	if row.Address.Peek() == a.serverCurrent.Peek() && a.localServer == "" {
+		a.message.Set(a.tr("请先连接其他服务器再删除"))
+		return
+	}
+	a.serverEntries.Set(slices.DeleteFunc(slices.Clone(a.serverEntries.Peek()), func(entry *serverEntry) bool { return entry.ID == row.ID }))
+	if row.Address.Peek() == a.serverCurrent.Peek() && a.localServer != "" {
+		a.connectLocal()
+		a.message.Set(a.tr("服务器已删除"))
+		return
+	}
+	if err := a.saveServerSettings(); err != nil {
+		a.message.Set(err.Error())
+		return
+	}
+	a.message.Set(a.tr("服务器已删除"))
+}
+
+func defaultServerName(address string) string {
+	parsed, err := url.Parse(address)
+	if err == nil && parsed.Hostname() != "" {
+		return parsed.Hostname()
+	}
+	return address
 }
 
 func (a *app) applyPreferences(values map[string]any) {
@@ -151,22 +302,40 @@ func (a *app) loadServerSettings() {
 			a.accentColor.Set(s.Hex(color))
 		}
 	}
-	var saved []string
+	var saved []json.RawMessage
 	if raw, err := os.ReadFile(a.serverPath + ".servers"); err == nil {
 		_ = json.Unmarshal(raw, &saved)
 	}
 	servers := make([]string, 0, len(saved)+1)
-	for _, candidate := range saved {
+	entries := make([]*serverEntry, 0, len(saved)+1)
+	for _, rawServer := range saved {
+		candidate := ""
+		name := ""
+		if len(rawServer) > 0 && rawServer[0] == '"' {
+			_ = json.Unmarshal(rawServer, &candidate)
+		} else {
+			var item savedServer
+			if json.Unmarshal(rawServer, &item) == nil {
+				candidate, name = item.URL, item.Name
+			}
+		}
 		address, err := normalize(candidate)
 		if err == nil && address != a.localServer && !slices.Contains(servers, address) {
 			servers = append(servers, address)
+			if strings.TrimSpace(name) == "" {
+				name = defaultServerName(address)
+			}
+			entries = append(entries, &serverEntry{ID: uuid.NewString(), Name: ui.NewSignal(name), Address: ui.NewSignal(address)})
 		}
 	}
 	if a.server != "" && a.server != a.localServer && !slices.Contains(servers, a.server) {
 		servers = append(servers, a.server)
+		entries = append(entries, &serverEntry{ID: uuid.NewString(), Name: ui.NewSignal(defaultServerName(a.server)), Address: ui.NewSignal(a.server)})
 	}
 	a.knownServers.Set(servers)
+	a.serverEntries.Set(entries)
 	a.serverDraft.Set(a.server)
+	a.serverCurrent.Set(a.server)
 }
 
 func (a *app) saveServerSettings() error {
@@ -183,11 +352,27 @@ func (a *app) saveServerSettings() error {
 	if err := os.WriteFile(a.serverPath, []byte(active), 0o600); err != nil {
 		return err
 	}
-	servers := a.knownServers.Peek()
-	if a.server != "" && a.server != a.localServer && !slices.Contains(servers, a.server) {
-		servers = append(slices.Clone(servers), a.server)
+	entries := a.serverEntries.Peek()
+	servers := make([]string, 0, len(entries)+1)
+	saved := make([]savedServer, 0, len(entries)+1)
+	for _, entry := range entries {
+		address, normalizeErr := normalize(entry.Address.Peek())
+		if normalizeErr != nil || address == a.localServer {
+			continue
+		}
+		if slices.Contains(servers, address) {
+			continue
+		}
+		name := strings.TrimSpace(entry.Name.Peek())
+		if name == "" {
+			name = defaultServerName(address)
+		}
+		entry.Address.Set(address)
+		entry.Name.Set(name)
+		servers = append(servers, address)
+		saved = append(saved, savedServer{Name: name, URL: address})
 	}
-	raw, err := json.Marshal(servers)
+	raw, err := json.Marshal(saved)
 	if err != nil {
 		return err
 	}
@@ -206,6 +391,7 @@ func (a *app) connectLocal() {
 	a.saveOpenTabsFor(a.server, a.selected.Peek())
 	a.server = a.localServer
 	a.serverDraft.Set(a.localServer)
+	a.serverCurrent.Set(a.localServer)
 	if err := a.saveServerSettings(); err != nil {
 		a.message.Set(err.Error())
 		return
@@ -214,14 +400,4 @@ func (a *app) connectLocal() {
 	a.switchOpenTabs(a.server, a.selected.Peek())
 	a.loadPreferences()
 	a.refreshProjects()
-}
-
-func (a *app) removeServer(address string) {
-	servers := slices.DeleteFunc(slices.Clone(a.knownServers.Peek()), func(value string) bool { return value == address })
-	a.knownServers.Set(servers)
-	if err := a.saveServerSettings(); err != nil {
-		a.message.Set(err.Error())
-		return
-	}
-	a.message.Set(a.tr("服务器地址已移除"))
 }

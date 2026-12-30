@@ -13,38 +13,39 @@ type savedProjectTabs struct {
 }
 
 type savedTab struct {
-	PathParams        []map[string]any `json:"pathParams"`
-	Description       string           `json:"description"`
-	ID                string           `json:"id"`
-	Name              string           `json:"name"`
-	Method            string           `json:"method"`
-	URL               string           `json:"url"`
-	Body              string           `json:"body"`
-	BodyMode          string           `json:"bodyMode"`
-	BodyFileName      string           `json:"bodyFileName"`
-	BodyType          string           `json:"bodyType"`
-	FormData          []map[string]any `json:"formData"`
-	Section           int              `json:"section"`
-	Headers           []map[string]any `json:"headers"`
-	Params            []map[string]any `json:"params"`
-	AuthType          string           `json:"authType"`
-	AuthValue         string           `json:"authValue"`
-	AuthPassword      string           `json:"authPassword"`
-	APIKeyName        string           `json:"apiKeyName"`
-	APIKeyValue       string           `json:"apiKeyValue"`
-	APIKeyPlace       string           `json:"apiKeyPlace"`
-	CollectionID      string           `json:"collectionId"`
-	SavedID           string           `json:"savedId"`
-	ResponseBody      string           `json:"responseBody"`
-	ResponseDisplay   string           `json:"responseDisplay"`
-	ResponseRaw       bool             `json:"responseRaw"`
-	ResponseInfo      string           `json:"responseInfo"`
-	ResponseHeaders   []map[string]any `json:"responseHeaders"`
-	ResponseFinalURL  string           `json:"responseFinalUrl"`
-	ResponseSize      int64            `json:"responseSize"`
-	ResponseDuration  int64            `json:"responseDuration"`
-	ResponseTruncated bool             `json:"responseTruncated"`
-	ResponseSection   int              `json:"responseSection"`
+	PathParams           []map[string]any `json:"pathParams"`
+	Description          string           `json:"description"`
+	ID                   string           `json:"id"`
+	Name                 string           `json:"name"`
+	Method               string           `json:"method"`
+	URL                  string           `json:"url"`
+	Body                 string           `json:"body"`
+	BodyMode             string           `json:"bodyMode"`
+	BodyFileName         string           `json:"bodyFileName"`
+	BodyType             string           `json:"bodyType"`
+	FormData             []map[string]any `json:"formData"`
+	Section              int              `json:"section"`
+	Headers              []map[string]any `json:"headers"`
+	Params               []map[string]any `json:"params"`
+	AuthType             string           `json:"authType"`
+	AuthValue            string           `json:"authValue"`
+	AuthPassword         string           `json:"authPassword"`
+	APIKeyName           string           `json:"apiKeyName"`
+	APIKeyValue          string           `json:"apiKeyValue"`
+	APIKeyPlace          string           `json:"apiKeyPlace"`
+	CollectionID         string           `json:"collectionId"`
+	CollectionSettingsID string           `json:"collectionSettingsId,omitempty"`
+	SavedID              string           `json:"savedId"`
+	ResponseBody         string           `json:"responseBody"`
+	ResponseDisplay      string           `json:"responseDisplay"`
+	ResponseRaw          bool             `json:"responseRaw"`
+	ResponseInfo         string           `json:"responseInfo"`
+	ResponseHeaders      []map[string]any `json:"responseHeaders"`
+	ResponseFinalURL     string           `json:"responseFinalUrl"`
+	ResponseSize         int64            `json:"responseSize"`
+	ResponseDuration     int64            `json:"responseDuration"`
+	ResponseTruncated    bool             `json:"responseTruncated"`
+	ResponseSection      int              `json:"responseSection"`
 }
 
 func (a *app) saveOpenTabsFor(server, projectID string) {
@@ -129,11 +130,12 @@ func (a *app) switchOpenTabs(server, projectID string) {
 	if a.tabsProject != "" {
 		a.saveOpenTabsFor(a.tabsServer, a.tabsProject)
 	}
-	a.endpointTreeSelection.Set("")
+	a.setMockSelection("")
 	a.beginNewEndpoint()
-	a.endpointTreeSelection.Set("")
+	a.setMockSelection("")
 	a.promptOpen.Set(false)
 	a.collectionQuery.Set("")
+	a.collectionTreeSelection.Set("")
 	a.clientDrawer.Set(false)
 	a.endpointTreeProject = ""
 	a.endpointFilterMethod.Set("all")
@@ -174,7 +176,7 @@ func saveTab(d *requestDraft) savedTab {
 		BodyFileName: d.BodyFileName.Peek(), BodyType: d.BodyType.Peek(),
 		FormData: serializePairs(d.FormData.Peek()), Section: d.Section.Peek(), Headers: serializePairs(d.Headers.Peek()), Params: serializePairs(d.Params.Peek()),
 		AuthType: d.AuthType.Peek(), AuthValue: d.AuthValue.Peek(), AuthPassword: d.AuthPassword.Peek(), APIKeyName: d.APIKeyName.Peek(),
-		APIKeyValue: d.APIKeyValue.Peek(), APIKeyPlace: d.APIKeyPlace.Peek(), CollectionID: d.CollectionID.Peek(), SavedID: d.SavedID,
+		APIKeyValue: d.APIKeyValue.Peek(), APIKeyPlace: d.APIKeyPlace.Peek(), CollectionID: d.CollectionID.Peek(), CollectionSettingsID: d.CollectionSettingsID, SavedID: d.SavedID,
 		ResponseBody: d.ResponseBody.Peek(), ResponseDisplay: d.ResponseDisplay.Peek(), ResponseRaw: d.ResponseRaw.Peek(), ResponseInfo: d.ResponseInfo.Peek(),
 		ResponseHeaders: serializePairs(d.ResponseHeaders.Peek()), ResponseFinalURL: d.ResponseFinalURL.Peek(), ResponseSize: d.ResponseSize.Peek(),
 		ResponseDuration: d.ResponseDuration.Peek(), ResponseTruncated: d.ResponseTruncated.Peek(), ResponseSection: d.ResponseSection.Peek(),
@@ -204,6 +206,7 @@ func restoreTab(tab savedTab) *requestDraft {
 	d.APIKeyValue.Set(tab.APIKeyValue)
 	d.APIKeyPlace.Set(defaultString(tab.APIKeyPlace, "header"))
 	d.CollectionID.Set(tab.CollectionID)
+	d.CollectionSettingsID = tab.CollectionSettingsID
 	d.SavedID = tab.SavedID
 	d.ResponseBody.Set(tab.ResponseBody)
 	d.ResponseDisplay.Set(defaultString(tab.ResponseDisplay, prettyResponse(tab.ResponseBody)))

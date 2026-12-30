@@ -71,18 +71,25 @@ func (a *app) endpointDragParent(ref endpointDragRef) string {
 	return ""
 }
 
-func (a *app) dropEndpointTreeNode(source, target endpointDragRef, ratio float64) {
+func (a *app) endpointDropHint(source, target endpointDragRef, ratio float64) dropHint {
 	if source.ID == "" || target.ID == "" || source == target {
+		return noDrop
+	}
+	parent := a.endpointDragParent(source)
+	if source.Kind == target.Kind && (source.Kind != "folder" || ratio < .25 || ratio > .75) && parent == a.endpointDragParent(target) {
+		return besideNode(ratio)
+	}
+	if parent != target.Kind+":"+target.ID && a.endpointDragCanEnter(source, target) {
+		return intoNode
+	}
+	return noDrop
+}
+func (a *app) dropEndpointTreeNode(source, target endpointDragRef, ratio float64) {
+	switch a.endpointDropHint(source, target, ratio) {
+	case noDrop:
 		return
-	}
-	if source.Kind == target.Kind && a.endpointDragParent(source) == a.endpointDragParent(target) {
-		sort := source.Kind != "folder" || ratio < .25 || ratio > .75
-		if sort {
-			a.reorderEndpointTreeBeside(source, target, ratio > .5)
-			return
-		}
-	}
-	if !a.endpointDragCanEnter(source, target) {
+	case beforeNode, afterNode:
+		a.reorderEndpointTreeBeside(source, target, ratio > .5)
 		return
 	}
 	a.moveTreeNode(mockapi.TreeMoveInput{

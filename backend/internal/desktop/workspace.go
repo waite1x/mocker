@@ -11,9 +11,10 @@ var (
 	content   = s.Of(field, s.Grow(1), s.MinHeight(0), s.Padding(14, 16), s.Gap(10))
 	actionRow = s.Of(field, s.Gap(8), s.Align(s.Center))
 
-	flexible = s.Of(s.Grow(1), s.MinWidth(0))
-	itemName = s.Of(flexible, s.SingleLine(true), s.FontWeight(s.Medium))
-	panel    = s.Of(field, s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8), s.Padding(12), s.Gap(10))
+	flexible     = s.Of(s.Grow(1), s.MinWidth(0))
+	itemName     = s.Of(flexible, s.SingleLine(true), s.FontWeight(s.Medium))
+	panel        = s.Of(field, s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(8), s.Padding(12), s.Gap(10))
+	tableControl = s.Of(s.Width(s.Fill), s.MinWidth(0))
 )
 
 type destination struct {
@@ -35,7 +36,7 @@ var destinations = []destination{
 	{"environments", "环境设置", lineIcon("M3 7H7 M11 7H21 M7 5H11V9H7Z M3 17H13 M17 17H21 M13 15H17V19H13Z"), (*app).environmentsView},
 	{"projects", "项目", projectIcon, (*app).projectsView},
 	{"help", "帮助", lineIcon("M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20"), (*app).helpView},
-	{"settings", "偏好设置", lineIcon("M12 2L21 7V17L12 22L3 17V7Z M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12"), (*app).settingsView},
+	{"settings", "设置", lineIcon("M12 2L21 7V17L12 22L3 17V7Z M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12"), (*app).settingsView},
 }
 
 func pageFor(id string) destination {
@@ -60,7 +61,7 @@ func (a *app) navigation() {
 					}
 				})
 			}
-			for _, p := range destinations[4:6] {
+			for _, p := range destinations[4:] {
 				ui.SidebarItem(p.id, p.icon, a.tr(p.title)).Style(s.Height(38))
 			}
 		}).Style(field, s.Grow(1), s.MinHeight(0))
@@ -112,3 +113,11 @@ func heading(title string, actions func()) {
 func emptyHint(label string) {
 	ui.Text(label).Style(field, s.Padding(24, 12), s.TextColor(s.Palette.TextMuted))
 }
+
+func tableContentHeight(count func() int) s.Attr {
+	return s.Dynamic(func() s.Attr {
+		return s.Height(float32(max(count(), 0))*editableTableRowHeight + 33)
+	})
+}
+
+const editableTableRowHeight float32 = 44
