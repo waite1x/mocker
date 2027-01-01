@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <mask id="code">
+    <rect width="32" height="32" fill="white"/>
+    <path d="M11.5 12.5 8 16l3.5 3.5m4.5-7 3.5 3.5-3.5 3.5" fill="none" stroke="black" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </mask>
+  <path d="M0 21V8Q0 5 4 4L17 1Q21 0 21 4L6 7.5Q2 8.5 2 13V24Q0 23.5 0 21Z"/>
+  <path mask="url(#code)" d="M4 13Q4 10 7 9.4L23 5.7Q27 5 27 9V16H26Q22 16 22 20V29L8 31Q4 31.5 4 27Z"/>
+  <path fill-rule="evenodd" d="M26 18h4q2 0 2 2v1q0 2-2 2h-4q-2 0-2-2v-1q0-2 2-2Z M30.5 20.5a1 1 0 1 0-2 0 1 1 0 1 0 2 0 M26 25h4q2 0 2 2v1q0 2-2 2h-4q-2 0-2-2v-1q0-2 2-2Z M30.5 27.5a1 1 0 1 0-2 0 1 1 0 1 0 2 0"/>
+</svg>

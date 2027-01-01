@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -15,6 +16,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/waite1x/mocker/internal/application"
 	"github.com/waite1x/mocker/internal/mockapi"
+	"github.com/waite1x/mocker/internal/trayicon"
 )
 
 var frame = s.Of(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
@@ -86,10 +88,15 @@ func Run() {
 				window.Hide()
 			}
 		})
+		icon := trayIcon
+		if runtime.GOOS == "darwin" {
+			icon = trayicon.Template
+		}
 		tray, trayErr := mygo.NewTray(mygo.TrayOptions{
-			ID:      "reqmocker-desktop",
-			Icon:    trayIcon,
-			ToolTip: "ReqMocker",
+			ID:             "reqmocker-desktop",
+			Icon:           icon,
+			IconIsTemplate: runtime.GOOS == "darwin",
+			ToolTip:        "ReqMocker",
 			Menu: mygo.NewMenu([]*mygo.MenuItem{
 				{Label: "显示窗口", Click: func(*mygo.MenuItem, *mygo.Window) {
 					window.Show()

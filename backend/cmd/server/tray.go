@@ -13,6 +13,7 @@ import (
 
 	"fyne.io/systray"
 	"github.com/waite1x/mocker/internal/application"
+	"github.com/waite1x/mocker/internal/trayicon"
 )
 
 //go:embed assets/reqmocker.ico assets/reqmocker-icon.png
@@ -45,7 +46,7 @@ func runTray(app *application.Application) bool {
 	defer signal.Stop(signals)
 
 	systray.Run(func() {
-		systray.SetIcon(icon)
+		systray.SetTemplateIcon(trayicon.Template, icon)
 		systray.SetTitle("ReqMocker")
 		systray.SetTooltip("ReqMocker")
 
